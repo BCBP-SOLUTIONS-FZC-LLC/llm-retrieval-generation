@@ -3,19 +3,48 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+from fastapicommon.logging import get_logger
+
 from rag.application.retrieval.ports import SearchHalfError, half_failure
-from rag.corpusscope import DenseHit, QdrantScopedReader, ScopeToken
+from rag.corpusscope import (
+    DenseHit,
+    PhysicalCollectionMissing,
+    QdrantScopedReader,
+    ScopeToken,
+)
+from rag.corpusscope.model import TYPE_REFERENCE
 from rag.domain.retrieval.candidate import Candidate
 from rag.domain.retrieval.plan import StructuralFilters
 from rag.domain.retrieval.scope import ResolvedScope
 from rag.infrastructure.resilience import CircuitBreaker
 
 SEARCH_TIMEOUT = 0.2  # §14.3: Qdrant search and the entity count, no retry
+LOG_EVERY_SECONDS = 60.0
+log = get_logger(__name__)
+_last_missing_logged = float("-inf")
+
+
+def _reference_not_loaded(missing: PhysicalCollectionMissing) -> None:
+    """A ``reference`` collection with no vector collection is an empty corpus (SCOPE-12).
+
+    The seed (migration ``0005``) makes the row exist for every tenant from the start, but the
+    platform loads the corpus only when it decides to (COL-3, COL-5), so until then Qdrant has no
+    collection of that name. Anything else that is missing is a fault and is not handled here.
+    Logged at most once a minute: it is true of every search until the corpus is loaded.
+    """
+    global _last_missing_logged  # noqa: PLW0603 - a process-wide throttle, like the cache's
+    if missing.collection_type != TYPE_REFERENCE:
+        raise missing
+    now = time.monotonic()
+    if now - _last_missing_logged >= LOG_EVERY_SECONDS:
+        _last_missing_logged = now
+        log.warning("reference_collection_not_loaded", collection_id=str(missing.collection_id))
 
 
 def _token(scope: ResolvedScope) -> ScopeToken:
@@ -78,15 +107,19 @@ class QdrantDenseSearch:
 
         async def fan_out() -> list[tuple[UUID, list[DenseHit]]]:
             async def one(cid: UUID) -> tuple[UUID, list[DenseHit]]:
-                hits = await reader.dense_search(
-                    token,
-                    cid,
-                    vector,
-                    limit,
-                    now=now,
-                    document_roles=filters.document_roles,
-                    language=filters.language,
-                )
+                try:
+                    hits = await reader.dense_search(
+                        token,
+                        cid,
+                        vector,
+                        limit,
+                        now=now,
+                        document_roles=filters.document_roles,
+                        language=filters.language,
+                    )
+                except PhysicalCollectionMissing as missing:
+                    _reference_not_loaded(missing)  # re-raises unless it is the reference
+                    return cid, []
                 return cid, hits
 
             return list(await asyncio.gather(*(one(c.id) for c in scope.searchable)))
@@ -135,15 +168,16 @@ class QdrantPointInspector:
         token, now = _token(scope), self._clock()
 
         async def total() -> int:
-            counts = await asyncio.gather(
-                *(
-                    reader.count(
-                        token, c.id, now=now, entity_type=entity_type, document_role=document_role
+            async def one(cid: UUID) -> int:
+                try:
+                    return await reader.count(
+                        token, cid, now=now, entity_type=entity_type, document_role=document_role
                     )
-                    for c in scope.searchable
-                )
-            )
-            return sum(counts)
+                except PhysicalCollectionMissing as missing:
+                    _reference_not_loaded(missing)  # re-raises unless it is the reference
+                    return 0
+
+            return sum(await asyncio.gather(*(one(c.id) for c in scope.searchable)))
 
         try:
             return await self._breaker.call(lambda: asyncio.wait_for(total(), SEARCH_TIMEOUT))

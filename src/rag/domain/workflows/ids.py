@@ -55,15 +55,20 @@ def task_queue_for(
     enterprise: str,
     strict: str,
     enterprise_plans: frozenset[str] = ENTERPRISE_PLANS,
+    dedicated: bool | None = None,
 ) -> str:
     """The queue for the tenant (WP-10): strict residency, then enterprise, else shared.
 
     Strict residency wins over plan: a strict tenant needs a queue of its own whatever it pays.
     A missing or unknown plan is refused first, for every residency (``require_known_plan``).
+
+    ``dedicated`` is the choice made at run start from the tenant's grant (``DedicatedQueueChoice``)
+    and stored with the run. Where it is ``None`` (a run from before it was stored, or no grant
+    source) the plan decides, as it always did.
     """
     tier = require_known_plan(plan)
     if residency_mode != "standard":
         return strict
-    if tier in enterprise_plans:
+    if (tier in enterprise_plans) if dedicated is None else dedicated:
         return enterprise
     return default

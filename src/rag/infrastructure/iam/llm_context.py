@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from uuid import UUID
 
 import httpx
 from fastapicommon.logging import get_logger
@@ -55,6 +56,11 @@ def _text(body: dict[str, Any]) -> UserContext | None:
     return UserContext("\n".join(lines), str(model) if model else None)
 
 
+def user_context_key(tenant_id: UUID, principal_id: UUID | None) -> str:
+    """The cache key of one user's context, tenant-prefixed (§4.10). One definition, two users."""
+    return f"{tenant_id}:llmctx:{principal_id}"
+
+
 class HttpUserContext:
     """``UserContextProvider`` over IAM. Any failure is ``UserContextUnavailable``."""
 
@@ -64,7 +70,7 @@ class HttpUserContext:
 
     async def get(self, identity: RequestIdentity) -> UserContext | None:
         """The caller's layer-3 context, or ``None`` where IAM holds none."""
-        key = f"{identity.tenant_id}:llmctx:{identity.principal_id}"
+        key = user_context_key(identity.tenant_id, identity.principal_id)
         if self._cache is not None and (hit := await self._cache.get(key)) is not None:
             try:
                 return _text(json.loads(hit))

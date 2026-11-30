@@ -21,6 +21,7 @@ from tests.support_scope import (
 )
 
 from rag.corpusscope import (
+    PLATFORM,
     Level,
     ScopeLevelInsufficient,
     ScopeNotFound,
@@ -319,3 +320,111 @@ async def test_token_round_trips_through_the_cache_form() -> None:
     r, _ = resolver([row("tender"), row("reference")])
     token = await r.resolve(principal("member"), ScopeRequest())
     assert ScopeToken.from_json(token.to_json()) == token
+
+
+# --- the corpus version (§11.1): a collection write is never served from the cache -------------
+
+
+async def test_a_collection_write_drops_the_cached_scope_at_once_not_after_60_seconds() -> None:
+    """Without this the entry would serve the old collections until its TTL ran out."""
+    cache = DictCache()
+    first, second = row("tenant"), row("tender")
+    r, store = resolver([first], cache=cache)
+    one = await r.resolve(principal("member"), ScopeRequest())
+    store.rows.append(second)
+    assert await r.resolve(principal("member"), ScopeRequest()) == one  # still cached
+    await cache.invalidate_scope(TENANT)
+    fresh = await r.resolve(principal("member"), ScopeRequest())
+    assert len(fresh.collections) == 2 and store.calls == 2
+
+
+async def test_a_resolution_that_raced_a_write_is_never_served() -> None:
+    """The write commits and drops the cache while a resolution is between its reads.
+
+    That caller gets what it loaded, but what it stored carries the version it read *before* the
+    write, so the next caller finds a mismatch and resolves again. A plain delete would have let
+    the stale entry be written after it and served for the rest of the minute.
+    """
+    cache = DictCache()
+    first, second = row("tenant"), row("tender")
+    r, store = resolver([first], cache=cache)
+    real_load = store.load
+
+    async def load_then_a_write_lands(tenant_id):  # type: ignore[no-untyped-def]
+        rows = await real_load(tenant_id)  # the stale read ...
+        store.rows.append(second)  # ... then the write commits ...
+        await cache.invalidate_scope(tenant_id)  # ... and drops the cache
+        return rows
+
+    store.load = load_then_a_write_lands  # type: ignore[method-assign]
+    racing = await r.resolve(principal("member"), ScopeRequest())
+    assert len(racing.collections) == 1  # what it loaded
+    store.load = real_load  # type: ignore[method-assign]
+    later = await r.resolve(principal("member"), ScopeRequest())
+    assert len(later.collections) == 2  # the stale entry was not served
+
+
+async def test_a_write_to_the_reference_collection_reaches_every_tenants_entries() -> None:
+    cache = DictCache()
+    r, store = resolver([row("tenant")], cache=cache)
+    await r.resolve(principal("member"), ScopeRequest())
+    await cache.invalidate_scope(PLATFORM)  # the platform's own version, in every tenant's
+    await r.resolve(principal("member"), ScopeRequest())
+    assert store.calls == 2
+
+
+async def test_a_write_for_another_tenant_leaves_this_tenants_entries_alone() -> None:
+    cache = DictCache()
+    r, store = resolver([row("tenant")], cache=cache)
+    await r.resolve(principal("member"), ScopeRequest())
+    await cache.invalidate_scope(OTHER_TENANT)
+    await r.resolve(principal("member"), ScopeRequest())
+    assert store.calls == 1
+
+
+async def test_with_no_version_the_cache_is_neither_read_nor_written() -> None:
+    """A cache that cannot vouch for an entry is bypassed, never trusted."""
+
+    class Unversioned(DictCache):
+        async def scope_version(self, tenant_id):  # type: ignore[no-untyped-def]
+            return None
+
+    cache = Unversioned()
+    r, store = resolver([row("tenant")], cache=cache)
+    await r.resolve(principal("member"), ScopeRequest())
+    await r.resolve(principal("member"), ScopeRequest())
+    assert store.calls == 2 and cache.data == {}
+
+
+async def test_an_entry_from_before_versions_began_is_a_miss() -> None:
+    """A deploy leaves old-format entries behind; they must not be served."""
+    cache = DictCache()
+    r, store = resolver([row("tenant")], cache=cache)
+    token = await r.resolve(principal("member"), ScopeRequest())
+    (key,) = cache.data
+    cache.data[key] = token.to_json()  # no version prefix: the format before this change
+    await r.resolve(principal("member"), ScopeRequest())
+    assert store.calls == 2
+
+
+# --- a tenant with nothing of its own, once migration 0005 has seeded the reference collection ---
+
+
+async def test_a_tenant_with_only_the_seeded_reference_searches_but_cannot_answer_or_generate() -> (
+    None
+):
+    """What the seed changed for a request that names no tender and no collection.
+
+    Before it, the tenant's scope was empty: every such request was a 404 (SCOPE-6). Now the
+    reference collection is in scope, so ``search`` resolves (to an empty corpus until the platform
+    loads one) and the levels above it are refused with 403, because reference confers no standing
+    (§6.2). A request that names a tender is unchanged: that tender has no collection, so 404.
+    """
+    r, _ = resolver([row("reference")])
+    token = await r.resolve(principal("member"), ScopeRequest(), required=Level.SEARCH)
+    assert [c.type for c in token.collections] == ["reference"] and token.level is Level.SEARCH
+    for level in (Level.ANSWER, Level.GENERATE):
+        with pytest.raises(ScopeLevelInsufficient):
+            await r.resolve(principal("member"), ScopeRequest(), required=level)
+    with pytest.raises(ScopeNotFound):
+        await r.resolve(principal("member"), ScopeRequest(tender_id=row("tender").tender_id))

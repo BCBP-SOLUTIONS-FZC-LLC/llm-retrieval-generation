@@ -79,6 +79,9 @@ class Settings(PlatformSettings):
     retrieval_set_orphan_min_age_days: PosInt = 30
     stalled_generating_seconds: PosInt = 900
     quiet_async_run_seconds: PosInt = 3600
+    zombie_run_seconds: PosInt = 3600
+    orphan_object_min_age_seconds: Annotated[int, Field(ge=3600)] = 86400
+    """Floor of an hour: below it an object between its put and its commit could be deleted."""
     groundedness_partial_threshold: Unit = 0.70
     groundedness_supported_threshold: Unit = 0.95
     idempotency_ttl_seconds: PosInt = 3600
@@ -162,6 +165,13 @@ class Settings(PlatformSettings):
     """IAM's Tender ACL service (TAC-4); empty uses ``iam_base_url``."""
     user_profile_base_url: str = ""
     """IAM's User Profile service (``llm-context``); empty uses ``iam_base_url``."""
+    entitlements_base_url: str = ""
+    """Commercial Entitlements (ENT-I1), read at a long run's start to choose its queue. Empty means
+    the plan alone decides, with no alert. Set it in an environment only once Entitlements has
+    deployed its admission of this service there and Platform has confirmed the mesh sidecar on
+    ``tender-app`` (LLD OQ-118): until then every call would be refused."""
+    entitlements_timeout_ms: PosInt = 800
+    """ENT-I1 client timeout: short, because a run start waits on it (one read, no retry)."""
     # The Model Gateway's wire details live here, not in the code, so a different gateway is a
     # configuration change. The task classes (the seven virtual model names) are the contract and
     # stay constants. Defaults are Agent Router's (it serves rerank as Cohere's v2 API).

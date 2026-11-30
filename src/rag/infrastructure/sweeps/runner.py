@@ -8,10 +8,10 @@ Postgres advisory lock for its duration, on the instance it targets, and **skips
 transaction held for the sweep, because session locks do not survive PgBouncer's transaction mode.
 
 Sweeps use their own small pools, never the request pools (§18.8), and the enumeration pools log
-in as a member of ``rag_sweeper`` (``directory``). Of §21.2's eleven, ten are here, plus
-``quiet-async-runs`` (an alert on silent async runs that reads only the database). The zombie-run
-sweep needs Temporal's liveness and the orphan-rendered-objects sweep needs an S3 listing; neither
-dependency exists yet, so they are not faked.
+in as a member of ``rag_sweeper`` (``directory``). Besides §21.2's table it runs
+``quiet-async-runs`` (an alert on silent async runs that reads only the database) and
+``zombie-runs`` (an alert on a parked run whose workflow is gone: the one sweep that asks Temporal,
+through a read-only liveness call).
 """
 
 from __future__ import annotations
@@ -63,6 +63,8 @@ NAMES = (
     s.ORPHAN_ARTEFACTS,
     s.STALLED_GENERATIONS,
     s.QUIET_ASYNC_RUNS,
+    s.ZOMBIE_RUNS,
+    s.ORPHAN_OBJECTS,
     s.IDEMPOTENCY_KEYS,
     s.RETRIEVAL_SETS,
     s.GRAPH_CHECKPOINTS,
@@ -145,6 +147,15 @@ def build_sweep(settings: Settings, pools: Pools, name: str) -> Any:
         "dr_mode": settings.dr_mode,
     }
     sweeps = PgSweepRepository()
+
+    def content_store() -> S3ArtefactContentStore:
+        return S3ArtefactContentStore(
+            settings.s3_bucket,
+            region=settings.s3_region,
+            endpoint_url=settings.s3_endpoint_url,
+            kms_key_id=settings.s3_kms_key_id,
+        )
+
     factories: dict[str, Callable[[], Any]] = {
         s.ORPHAN_ARTEFACTS: lambda: s.OrphanPendingArtefacts(
             generation_tx,
@@ -168,6 +179,20 @@ def build_sweep(settings: Settings, pools: Pools, name: str) -> Any:
         s.QUIET_ASYNC_RUNS: lambda: s.QuietAsyncRuns(
             generation_tx, sweeps, quiet_seconds=settings.quiet_async_run_seconds, **common
         ),
+        s.ZOMBIE_RUNS: lambda: s.ZombieRuns(
+            generation_tx,
+            sweeps,
+            build_workflow_client(settings),
+            waiting_seconds=settings.zombie_run_seconds,
+            **common,
+        ),
+        s.ORPHAN_OBJECTS: lambda: s.OrphanRenderedObjects(
+            generation_tx,
+            sweeps,
+            content_store(),
+            min_age_seconds=settings.orphan_object_min_age_seconds,
+            **{**common, "directory": s.S3TenantDirectory(content_store())},
+        ),
         s.IDEMPOTENCY_KEYS: lambda: s.ClearIdempotencyKeys(
             generation_tx, sweeps, ttl_seconds=settings.idempotency_ttl_seconds, **common
         ),
@@ -187,12 +212,7 @@ def build_sweep(settings: Settings, pools: Pools, name: str) -> Any:
                 generation_tx,
                 PgArtefactPurgeRepository(),
                 audit,
-                S3ArtefactContentStore(
-                    settings.s3_bucket,
-                    region=settings.s3_region,
-                    endpoint_url=settings.s3_endpoint_url,
-                    kms_key_id=settings.s3_kms_key_id,
-                ),
+                content_store(),
                 SystemClock(),
                 WorkflowCanceller(build_workflow_client(settings)),
             ),

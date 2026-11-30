@@ -28,3 +28,7 @@ class UnwiredWorkflowClient:
     ) -> None:
         """Always refused."""
         raise DomainError(ErrorCode.WORKFLOW_ENGINE_UNAVAILABLE, "No workflow engine is wired.")
+
+    async def is_running(self, workflow_id: str) -> bool:
+        """Always refused: with no engine there is no verdict, never "not running"."""
+        raise DomainError(ErrorCode.WORKFLOW_ENGINE_UNAVAILABLE, "No workflow engine is wired.")

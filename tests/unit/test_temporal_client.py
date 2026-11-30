@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import types
 from typing import Any
 
 import pytest
+from temporalio.client import WorkflowExecutionStatus
 from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
@@ -41,6 +43,14 @@ class FakeHandle:
         if self.client.signal_errors:
             raise self.client.signal_errors.pop(0)
 
+    async def describe(self, *, rpc_timeout: Any = None) -> Any:
+        self.client.describe_calls.append(self.workflow_id)
+        if self.client.hang:
+            await asyncio.sleep(3600)
+        if self.client.describe_errors:
+            raise self.client.describe_errors.pop(0)
+        return types.SimpleNamespace(status=self.client.status)
+
 
 class FakeTemporal:
     """The two calls of ``temporalio.client.Client`` the adapter uses."""
@@ -50,6 +60,9 @@ class FakeTemporal:
         self.start_errors: list[Exception] = []
         self.signal_calls: list[tuple[str, str, Any]] = []
         self.signal_errors: list[Exception] = []
+        self.describe_calls: list[str] = []
+        self.describe_errors: list[Exception] = []
+        self.status: Any = None
         self.hang = False
 
     async def start_workflow(self, workflow: str, arg: Any, **kw: Any) -> None:
@@ -355,3 +368,79 @@ async def test_the_purge_canceller_signals_every_workflow_and_swallows_every_fai
     down.fail_signal = engine_down()  # engine down or workflow gone: the erasure still goes on
     await WorkflowCanceller(down).cancel(["a", "b"], "tender_purged")
     await WorkflowCanceller(UnwiredWorkflowClient()).cancel(["a"], "tenant_purged")
+
+
+# --- liveness (the zombie sweep's one read) -------------------------------------------------------
+@pytest.mark.parametrize(
+    ("status", "live"),
+    [
+        (WorkflowExecutionStatus.RUNNING, True),
+        (WorkflowExecutionStatus.CONTINUED_AS_NEW, True),  # the successor carries the workflow on
+        (WorkflowExecutionStatus.COMPLETED, False),
+        (WorkflowExecutionStatus.FAILED, False),
+        (WorkflowExecutionStatus.CANCELED, False),
+        (WorkflowExecutionStatus.TERMINATED, False),
+        (WorkflowExecutionStatus.TIMED_OUT, False),
+    ],
+)
+async def test_only_a_running_execution_is_live(
+    status: WorkflowExecutionStatus, live: bool
+) -> None:
+    r = Rig()
+    r.temporal.status = status
+    assert await r.client.is_running("wf-1") is live
+    assert r.temporal.describe_calls == ["wf-1"]  # one id, no run id: the latest execution
+
+
+async def test_an_id_the_engine_never_held_is_not_running() -> None:
+    r = Rig()
+    r.temporal.describe_errors = [rpc(RPCStatusCode.NOT_FOUND)]
+    assert await r.client.is_running("wf-1") is False
+    assert r.sleeps == []  # a missing workflow is an answer, not a failure to retry
+
+
+async def test_an_unreachable_engine_is_never_not_running() -> None:
+    """The caller alerts on ``False``: "cannot say" must raise, after the usual retries."""
+    r = Rig()
+    r.temporal.describe_errors = [rpc(RPCStatusCode.UNAVAILABLE)] * 3
+    with pytest.raises(DomainError) as caught:
+        await r.client.is_running("wf-1")
+    assert caught.value.code is ErrorCode.WORKFLOW_ENGINE_UNAVAILABLE
+    assert len(r.temporal.describe_calls) == 3 and len(r.sleeps) == 2
+
+
+async def test_a_slow_engine_and_a_missing_status_are_both_cannot_say() -> None:
+    slow = Rig(timeout_seconds=0.01)
+    slow.temporal.hang = True
+    with pytest.raises(DomainError):
+        await slow.client.is_running("wf-1")
+    unknown = Rig()
+    unknown.temporal.status = None
+    with pytest.raises(DomainError):
+        await unknown.client.is_running("wf-1")
+
+
+async def test_one_transient_failure_is_retried_and_then_answers() -> None:
+    r = Rig()
+    r.temporal.status = WorkflowExecutionStatus.RUNNING
+    r.temporal.describe_errors = [rpc(RPCStatusCode.UNAVAILABLE)]
+    assert await r.client.is_running("wf-1") is True
+
+
+async def test_with_no_engine_wired_liveness_is_refused_never_not_running() -> None:
+    with pytest.raises(DomainError):
+        await UnwiredWorkflowClient().is_running("wf-1")
+
+
+async def test_an_unknown_namespace_is_cannot_say_not_a_lost_workflow() -> None:
+    """NOT_FOUND also means a wrong namespace; that must not make every parked run a zombie."""
+    r = Rig()
+    r.temporal.describe_errors = [
+        RPCError("Namespace llm-x is not found.", RPCStatusCode.NOT_FOUND, b"")
+    ]
+    with pytest.raises(DomainError):
+        await r.client.is_running("wf-1")
+    r.temporal.describe_errors = [
+        RPCError("workflow execution not found", RPCStatusCode.NOT_FOUND, b"")
+    ]
+    assert await r.client.is_running("wf-1") is False

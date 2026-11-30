@@ -278,10 +278,10 @@ async def test_resolver_over_the_real_store_admits_active_only(dsn: str) -> None
         PgCollectionStore(AppTx(dsn, TENANT)), NoTac(), store_timeout_seconds=5
     )
     principal = Principal(TENANT, uuid4(), frozenset({"member"}), ())
-    # a tenant-wide or reference collection is absent here and the tender needs a department,
-    # so a member without one resolves nothing: SCOPE-6, never a fallback
-    with pytest.raises(Exception, match="nothing is in scope"):
-        await resolver.resolve(principal, ScopeRequest())
+    # the tender needs a department, so a member without one gets the seeded reference collection
+    # (0005) and nothing of the tender's: SCOPE-6, never a fallback
+    token = await resolver.resolve(principal, ScopeRequest())
+    assert [c.type for c in token.collections] == ["reference"]
     assert active.status is CollectionStatus.ACTIVE
 
 

@@ -13,7 +13,7 @@ from datetime import timedelta
 from typing import Any
 
 from fastapicommon.logging import get_logger
-from temporalio.client import Client
+from temporalio.client import Client, WorkflowExecutionStatus
 from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode, TLSConfig
@@ -28,6 +28,8 @@ RETRIES = 2
 BACKOFF_SECONDS = (0.2, 0.5)
 
 type Sleep = Callable[[float], Awaitable[None]]
+
+_LIVE = frozenset({WorkflowExecutionStatus.RUNNING, WorkflowExecutionStatus.CONTINUED_AS_NEW})
 
 
 def _unavailable(detail: str) -> DomainError:
@@ -140,3 +142,32 @@ class TemporalWorkflowClient:
             raise _unavailable(
                 "No workflow answers to the run's id; an operator can rematerialise it."
             ) from exc
+
+    async def is_running(self, workflow_id: str) -> bool:
+        """Whether the latest run of ``workflow_id`` is running; the zombie sweep's one question.
+
+        The handle names no run id, so it describes the latest execution under the id (after a
+        continue-as-new, the new one). ``RUNNING`` is live, and so is ``CONTINUED_AS_NEW``: that
+        run ended by starting its successor, so the workflow goes on, and seeing it by id alone is
+        a moment's race with the successor's start. Every closed status is not live. ``NOT_FOUND``
+        is an id the engine has never held: not running. Every other failure, and a status the
+        engine did not report, is "cannot say" and raises, because the caller alerts on ``False``.
+        """
+
+        async def call(client: Client) -> WorkflowExecutionStatus | None:
+            described = await client.get_workflow_handle(workflow_id).describe(
+                rpc_timeout=timedelta(seconds=self._timeout)
+            )
+            return described.status
+
+        try:
+            status = await self._with_retries("describe", call)
+        except RPCError as exc:  # only NOT_FOUND escapes the retries
+            if "namespace" in str(exc.message).lower():
+                # The engine answers NOT_FOUND for an unknown namespace too. A wrong namespace (or
+                # another cluster after a restore) would make every parked run look lost.
+                raise _unavailable("The workflow engine does not know this namespace.") from exc
+            return False
+        if status is None:
+            raise _unavailable("The workflow engine did not report a status.")
+        return status in _LIVE

@@ -259,6 +259,84 @@ async def test_the_one_iam_queue_routes_each_event_type_to_its_handler() -> None
     assert bench.world.state.lifecycle[TENANT].purged and rig.dlq.sent == []
 
 
+USER_ID = UUID("0a3f0000-0000-7000-8000-0000000000b1")
+
+
+def revoked(user: object = USER_ID, tenant: UUID = TENANT, **extra: Any) -> Any:
+    return envelope(c.MEMBERSHIP_REVOKED, {"user_id": str(user), **extra}, tenant)
+
+
+async def test_a_revoked_member_drops_the_tenants_scopes_and_the_users_context() -> None:
+    """Eviction of this service's own caches: IAM's I-8 cache is IAM's and is not touched."""
+    bench = Bench()
+    rig = Rig(bench, h.membership)
+    await rig.send(revoked(actor_id="00000000-0000-0000-0000-000000000001"))
+    assert bench.members.user_entries == [(TENANT, USER_ID)]
+    assert bench.members.scope_drops == [TENANT]
+    assert rig.dlq.sent == [] and rig.ledger.done  # ledgered under the queue's one name
+
+
+async def test_a_revocation_changes_no_collection_no_run_and_no_row() -> None:
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    before = dict(bench.world.state.collections)
+    rig = Rig(bench, h.membership)
+    await rig.send(revoked())
+    assert bench.world.state.collections == before and col.id in before
+    assert bench.world.state.lifecycle == {} and bench.world.state.outbox == []
+    assert bench.runs.resumed == [] and bench.pause.calls == [] and bench.resume.calls == []
+
+
+async def test_a_redelivered_revocation_is_a_noop() -> None:
+    bench = Bench()
+    rig = Rig(bench, h.membership)
+    env = revoked()
+    await rig.send(env)
+    await rig.send(env)
+    assert bench.members.scope_drops == [TENANT]  # the ledger stopped the second
+
+
+async def test_a_failing_user_context_cache_does_not_fail_the_message_or_skip_the_scopes() -> None:
+    """The entry expires in 300 s anyway; the scope drop matters more, so it still runs."""
+    bench = Bench()
+    bench.members.fail_user_context = True
+    rig = Rig(bench, h.membership)
+    await rig.send(revoked())
+    assert bench.members.scope_drops == [TENANT] and rig.dlq.sent == []
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        envelope(c.MEMBERSHIP_REVOKED, {"user_id": "not-a-uuid"}),
+        envelope(c.MEMBERSHIP_REVOKED, {}),
+        envelope(c.MEMBERSHIP_REVOKED, {"user_id": str(USER_ID), "tenant_id": str(uuid4())}),
+        envelope(c.MEMBERSHIP_REVOKED, {"user_id": str(USER_ID)}, tenant="system"),
+    ],
+    ids=["bad user id", "no user id", "forged tenant", "system tenant"],
+)
+async def test_a_revocation_that_can_never_succeed_is_dead_lettered_and_evicts_nothing(
+    env: Any,
+) -> None:
+    bench = Bench()
+    rig = Rig(bench, h.membership)
+    await rig.send(env)
+    assert len(rig.dlq.sent) == 1
+    assert bench.members.user_entries == [] and bench.members.scope_drops == []
+
+
+async def test_the_other_membership_types_still_reach_their_handlers_beside_it() -> None:
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.membership)
+    await rig.send(revoked())
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": "suspended"}))
+    assert bench.world.state.collections[col.id].status is CollectionStatus.FROZEN
+    assert bench.members.scope_drops == [
+        TENANT
+    ]  # the revocation's alone: a freeze evicts none here
+
+
 # --- tender_lifecycle -----------------------------------------------------------------------
 async def test_tender_restricted_promotes_once() -> None:
     bench = Bench()

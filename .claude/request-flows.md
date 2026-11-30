@@ -46,7 +46,7 @@ Each SQS message: decode (Glue on the two IAM queues) → tenant must be a UUID 
 
 ## 8.9 Sweeps
 
-`python -m rag.infrastructure.sweeps <name>|all`: orphan-artefacts, stalled-generations (synchronous runs only), quiet-async-runs (alert, database only, exit 2), idempotency-keys, retrieval-sets, graph-checkpoints, outbox, processed-events (per-consumer retention), audit-chain (alert, exit 2), tenant-purge phase two, stalled-promotions. Each holds `pg_try_advisory_xact_lock` per instance and skips if it cannot. `DR_MODE` disables the four destructive-under-skew sweeps and tenant purge. Not built: zombie-run (needs Temporal liveness), orphan-S3-object, retention. A tender or tenant purge sends a best-effort `cancel` to the live workflows of its scope before it deletes the rows.
+`python -m rag.infrastructure.sweeps <name>|all`: orphan-artefacts, stalled-generations (synchronous runs only), quiet-async-runs (alert, database only, exit 2), zombie-runs (alert, asks Temporal whether the workflow runs, exit 2), idempotency-keys, retrieval-sets, graph-checkpoints, orphan-objects (S3 clean-up, alerts instead of deleting when a tenant looks wrong), outbox, processed-events (per-consumer retention), audit-chain (alert, exit 2), tenant-purge phase two, stalled-promotions. Each holds `pg_try_advisory_xact_lock` per instance and skips if it cannot. `DR_MODE` disables the four destructive-under-skew sweeps and tenant purge. Not built: retention. Restarting a lost run stays a human decision (W-8). A tender or tenant purge sends a best-effort `cancel` to the live workflows of its scope before it deletes the rows.
 
 ## 8.10 Concurrency
 

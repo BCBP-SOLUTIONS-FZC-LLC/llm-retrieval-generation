@@ -54,6 +54,18 @@ class ScopeResolver(Protocol):
         ...
 
 
+class ScopeInvalidator(Protocol):
+    """Drops the tenant's cached scope resolutions after a write to its collections (§11.1).
+
+    Called once the write has committed, never inside the transaction, and never raises: a failure
+    is the adapter's to log, and the cache's 60 s TTL is then the bound.
+    """
+
+    async def invalidate_scope(self, tenant_id: UUID) -> None:
+        """Make every resolution cached for ``tenant_id`` before now a miss."""
+        ...
+
+
 class PointCounter(Protocol):
     """Counts a tender's points in its source collection (Qdrant read, §5.7.16 C-I8)."""
 

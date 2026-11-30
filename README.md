@@ -19,7 +19,7 @@ The Retrieval & Generation Service of the LLM subsystem — the **only component
 | `retrieval_sets`, `retrieval_set_chunks`, `query_refinements`, `instruction_refinements` — what was retrieved and refined | Model weights, provider credentials, routing, residency enforcement, quota (the Model Gateway) |
 | `groundedness_reports`, `claim_verifications`, `completeness_checks`, `document_facts`, `fact_conflicts`, `artefact_audit_chain` | Workflow and activity **logic**, including the LangGraph graphs (the Worker Pool; this service starts and signals the run and owns the tables its activities write) |
 | `processed_events` ledger, the outbox on both databases, `corpusscope` (scope resolution and every Qdrant filter) | Users, tenants, roles, memberships (IAM — this service is identity-agnostic and stores only UUID references) |
-| Eleven sweeps (orphans, stalls, quiet async runs, idempotency keys, retrieval sets, checkpoints, outbox, ledger, audit chain, tenant purge, promotions) | Domain Profiles and Language Packs (Tender — pulled and cached, never stored) |
+| Thirteen sweeps (orphans, stalls, quiet async runs, zombie runs, idempotency keys, retrieval sets, checkpoints, orphan objects, outbox, ledger, audit chain, tenant purge, promotions) | Domain Profiles and Language Packs (Tender — pulled and cached, never stored) |
 
 Every request carries identity as `x-*` headers injected by the gateway after authentication; the service trusts nothing else (API-1). Tenant isolation is enforced by Postgres row-level security (`FORCE` on, no `BYPASSRLS` role) **and** by a mandatory compound Qdrant filter built in one place (`corpusscope`).
 
@@ -153,7 +153,7 @@ schemas/events/                   JSON Schemas derived from the event contracts
 
 1. **Tender** calls the public routes (R-, A-, W-, P-), serves Domain Profile / Language Pack resolution (pulled, cache-fronted), publishes `TenderRestricted` / `TenderPurged` and the six terminal outcomes, and consumes `llm-generation-events`.
 2. **Ingestion** calls the C-I routes. It creates the Qdrant collections, builds and verifies index generations, and reports each state to this service, which writes it. Promotion point-copy (C-I7) and source purge (C-I10) are *required of Ingestion*, not routes here.
-3. **IAM** is called for principal memberships (`GET /users/:id/memberships`), the user LLM context, and the Tender ACL overlay (TAC-4); it publishes `TenantStateChanged` and `TenantMembershipsPurged`.
+3. **IAM** is called for principal memberships (`GET /users/:id/memberships`), the user LLM context, and the Tender ACL overlay (TAC-4); it publishes `TenantStateChanged`, `TenantMembershipsPurged` and `MembershipRevoked` (consumed as cache eviction only; IAM's filter does not deliver it yet, LLD OQ-119).
 4. **Model Gateway** (Agent Router, formerly Envoy AI Gateway; run by this team) is the only path to inference: seven task classes (`embed`, `rerank`, `draft`, `judge`, `extract`, `refine-query`, `refine-instruction`). `preferred_model` is a hint; `x-residency-mode` and `x-payer` (`tenant`, or `platform` when the call has no tenant) are sent on every call.
 5. **Worker Pool** runs long-form workflows and their LangGraph steps; the contract is [`docs/worker-pool-contract.md`](docs/worker-pool-contract.md).
 6. **Usage & Metering** emits `TenantQuotaRestored`, which resumes suspended runs.
@@ -164,7 +164,7 @@ Peer contracts that the LLD does not fix (Tender pack JSON, IAM bodies, Gateway 
 
 Published (17): `llm-generation-events` — `GenerationStarted`, `GenerationGapReported`, `OutlineReady`, `SectionCompleted`, `GenerationProgressed`, `GenerationCompleted`, `GenerationFailed`, `GenerationCancelled`, `ArtefactRegenerated`, `ExtractionCompleted`; `llm-index-events` — `IndexGenerationActivated`, `IndexGenerationFailed`, `CorpusConflictDetected`, `CollectionProvisioned`, `CollectionPromoted`, `CollectionStatusChanged`, `ProfileCacheRefreshed`.
 
-Consumed (14 types on 5 queues): `llm-document-rag-q`, `domainprofile-llm-invalidate-q`, `membership-rag-q`, `tender-rag-q`, `usage-rag-q`. Poison messages go to the queue's DLQ at the fourth receive and are acknowledged.
+Consumed (15 types on 5 queues): `llm-document-rag-q`, `domainprofile-llm-invalidate-q`, `membership-rag-q`, `tender-rag-q`, `usage-rag-q`. Poison messages go to the queue's DLQ at the fourth receive and are acknowledged.
 
 Events are written to the outbox **in the same transaction** as the state change (EVT-8) and relayed by one claim loop per database through a routing publisher. An unregistered type or an off-schema payload fails closed inside that transaction.
 
@@ -295,7 +295,7 @@ Names are the upper-cased `Settings` fields (`src/rag/infrastructure/config.py`)
 | Databases | `CORPUS_DATABASE_URL`, `GENERATION_DATABASE_URL` (via PgBouncer, non-superuser), `CORPUS_MIGRATION_DATABASE_URL`, `GENERATION_MIGRATION_DATABASE_URL` (direct, DDL), `PG_BOUNCER_MODE` (**exactly** `true`), `PG_MAX_CONNS` (= PgBouncer pool size) Optional pool tuning is `pgcommon`'s own `PG_*` set, read from the process environment (`make run` exports `.env`): `PG_STATEMENT_TIMEOUT`, `PG_LOCK_TIMEOUT`, `PG_ACQUIRE_TIMEOUT`, `PG_SLOW_QUERY_THRESHOLD`, `PG_MAX_CONN_LIFETIME`, `PG_MAX_CONN_IDLE_TIME`, `PG_HEALTH_CHECK_PERIOD`, `PG_MIN_CONNS`; a bad value becomes the library's default plus a logged `pgcommon_config_warning`. |
 | Sweeps | `CORPUS_SWEEP_DATABASE_URL`, `GENERATION_SWEEP_DATABASE_URL` (login roles in `rag_sweeper`; the runner refuses to start without them), `SWEEP_POOL_MAX_CONNS` |
 | Stores | `VALKEY_URL`, `QDRANT_URL`, `QDRANT_API_KEY`, `S3_BUCKET`, `S3_REGION`, `S3_ENDPOINT_URL`, `S3_KMS_KEY_ID` |
-| Peers | `GATEWAY_BASE_URL`, `GATEWAY_*_PATH` and `GATEWAY_*_HEADER` (the gateway's paths and header names; defaults are Agent Router's), `TENDER_BASE_URL`, `IAM_BASE_URL` (Org & Membership), `TENDER_ACL_BASE_URL` and `USER_PROFILE_BASE_URL` (each falls back to `IAM_BASE_URL` when empty), `TEMPORAL_ADDRESS` (empty: async routes answer `503 WORKFLOW_ENGINE_UNAVAILABLE`), `TEMPORAL_NAMESPACE`, `TEMPORAL_TASK_QUEUE*` |
+| Peers | `GATEWAY_BASE_URL`, `GATEWAY_*_PATH` and `GATEWAY_*_HEADER` (the gateway's paths and header names; defaults are Agent Router's), `TENDER_BASE_URL`, `IAM_BASE_URL` (Org & Membership), `TENDER_ACL_BASE_URL` and `USER_PROFILE_BASE_URL` (each falls back to `IAM_BASE_URL` when empty), `ENTITLEMENTS_BASE_URL` (empty: the plan alone chooses a run's queue; `ENTITLEMENTS_TIMEOUT_MS`), `TEMPORAL_ADDRESS` (empty: async routes answer `503 WORKFLOW_ENGINE_UNAVAILABLE`), `TEMPORAL_NAMESPACE`, `TEMPORAL_TASK_QUEUE*` |
 | Events | `EVENTS_ENABLED`, `AWS_REGION`, `AWS_ENDPOINT_URL`, `GENERATION_TOPIC_ARN`, `INDEX_TOPIC_ARN`, the six `*_QUEUE_URL`, `OUTBOX_*`, `SQS_*` |
 | Behaviour | the LLD §17 set: `SCOPE_TOKEN_TTL_SECONDS`, `RRF_K`, `RERANK_*`, `FANOUT_MAX_*`, `IDEMPOTENCY_TTL_SECONDS`, `REQUEST_TIMEOUT_SECONDS`, `DR_MODE`, … |
 | Platform | `APP_ENV`, `APP_NAME`, `OBSERVABILITY_DOMAIN`, `ENABLE_METRICS`, `ENABLE_TRACING`, `PROBLEM_TYPE_BASE` |
@@ -378,7 +378,7 @@ For Claude Code, `.claude/settings.json` registers two hooks (`format-python.sh`
 | Outbound, sync | Temporal | Start and signal | Async routes `503 WORKFLOW_ENGINE_UNAVAILABLE`; admission rows stay `pending` and a repeat of the same key restarts them |
 | Outbound, sync | Qdrant, Valkey, S3 | Vectors, caches, section text | Qdrant: scope store refuses (`503`); Valkey: cache miss; S3: content `503` |
 | Inbound | Tender, Ingestion, Worker Pool, operators | Public, C-I, activity writes, W-8 | — |
-| Async | SNS / SQS | 17 published, 14 consumed event types | Outbox retries; poison messages dead-letter |
+| Async | SNS / SQS | 17 published, 15 consumed event types | Outbox retries; poison messages dead-letter |
 
 ---
 
@@ -388,7 +388,7 @@ For Claude Code, `.claude/settings.json` registers two hooks (`format-python.sh`
 - **Ingestion's write path** — parsing, chunking, embedding, Qdrant writes, the lexical table (S-2, DEP-5).
 - **Model Gateway configuration** — only the HTTP client and adapter live here (S-3).
 - **Output content safety** — Tender's, not ours (§15.3).
-- **Not built:** the retention sweep (LLD-deferred), the zombie-run and orphan-S3-object sweeps, the corpus-wide conflict check (LD-52, deferred past v1), REGEN-5 reuse, the Glue event encoder (LD-82), scope-cache invalidation on collection writes, tenant purge reaching Valkey keys and evaluation samples.
+- **Not built:** the retention sweep (LLD-deferred), the corpus-wide conflict check (LD-52, deferred past v1), REGEN-5 reuse, the Glue event encoder (LD-82), tenant purge reaching Valkey keys and evaluation samples, restarting a lost run automatically (a human decision, W-8; the workers propose it, LLD rev 2.165).
 
 Full list, with the assumptions about peer contracts: [`docs/implementation-plan.md`](docs/implementation-plan.md).
 

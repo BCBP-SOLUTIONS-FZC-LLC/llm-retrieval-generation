@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
+from datetime import UTC
 from typing import Any
 from uuid import UUID
 
@@ -16,6 +18,7 @@ from botocore.exceptions import (  # type: ignore[import-untyped]
 )
 from fastapicommon.logging import get_logger
 
+from rag.application.sweeps.sweeps import RenderedObject, RenderedPage
 from rag.domain.shared.errors import DomainError, ErrorCode
 
 log = get_logger(__name__)
@@ -41,6 +44,27 @@ def section_version_key(
 ) -> str:
     """The ``content_ref`` an activity writes for a section version."""
     return f"{artefact_prefix(tenant_id, artefact_id)}sections/{section_id}/v{version_no}.md"
+
+
+_UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+_SECTION_KEY = re.compile(
+    rf"^artefacts/(?P<artefact>{_UUID})/sections/(?P<section>{_UUID})/v(?P<version>[1-9][0-9]*)\.md$"
+)
+
+
+def parse_section_key(tenant_id: UUID, key: str) -> tuple[UUID, UUID, int] | None:
+    """``(artefact_id, section_id, version_no)`` of a key ``section_version_key`` could have made.
+
+    ``None`` for anything else under the tenant's prefix (a diagnostic, a stray object, a key of
+    another tenant): the orphan sweep must never take such an object for a rendered one.
+    """
+    prefix = tenant_prefix(tenant_id)
+    if not key.startswith(prefix):
+        return None
+    m = _SECTION_KEY.fullmatch(key[len(prefix) :])  # fullmatch: `$` would admit a trailing newline
+    if m is None:
+        return None
+    return UUID(m["artefact"]), UUID(m["section"]), int(m["version"])
 
 
 def _unavailable() -> DomainError:
@@ -117,6 +141,76 @@ class S3ArtefactContentStore:
             else artefact_prefix(tenant_id, artefact_id)
         )
         return await asyncio.to_thread(self._delete_prefix_sync, prefix)
+
+    # --- the orphan-object sweep (§21.2): read and delete rendered objects only ----------------
+
+    async def tenants(self) -> list[UUID]:
+        """Tenants with a top-level prefix in the bucket."""
+        return await asyncio.to_thread(self._tenants_sync)
+
+    def _tenants_sync(self) -> list[UUID]:
+        found: list[UUID] = []
+        pages = self._s3.get_paginator("list_objects_v2").paginate(
+            Bucket=self._bucket, Prefix="tenants/", Delimiter="/"
+        )
+        for page in pages:
+            for p in page.get("CommonPrefixes", []):
+                try:
+                    found.append(UUID(p["Prefix"][len("tenants/") :].rstrip("/")))
+                except ValueError:
+                    continue  # not a tenant's prefix: none of this service's business
+        return found
+
+    async def rendered_page(self, tenant_id: UUID, token: str | None, limit: int) -> RenderedPage:
+        """One page of the tenant's objects; only the rendered ones are returned."""
+        return await asyncio.to_thread(self._rendered_page_sync, tenant_id, token, limit)
+
+    def _rendered_page_sync(self, tenant_id: UUID, token: str | None, limit: int) -> RenderedPage:
+        args: dict[str, Any] = {
+            "Bucket": self._bucket,
+            "Prefix": f"{tenant_prefix(tenant_id)}artefacts/",
+            "MaxKeys": limit,
+        }
+        if token:
+            args["ContinuationToken"] = token
+        response = self._s3.list_objects_v2(**args)
+        objects: list[RenderedObject] = []
+        for o in response.get("Contents", []):
+            parsed = parse_section_key(tenant_id, o["Key"])
+            if parsed is None:
+                continue
+            _, section_id, version_no = parsed
+            stamp = o["LastModified"]
+            objects.append(
+                RenderedObject(
+                    o["Key"],
+                    section_id,
+                    version_no,
+                    stamp if stamp.tzinfo else stamp.replace(tzinfo=UTC),
+                )
+            )
+        more = response.get("NextContinuationToken") if response.get("IsTruncated") else None
+        return RenderedPage(objects, more)
+
+    async def delete_rendered(self, tenant_id: UUID, keys: list[str]) -> int:
+        """Delete rendered objects of this tenant; any other key is refused, not skipped."""
+        for key in keys:
+            if parse_section_key(tenant_id, key) is None:
+                raise ValueError("not a rendered object of this tenant")
+        return await asyncio.to_thread(self._delete_keys_sync, keys)
+
+    def _delete_keys_sync(self, keys: list[str]) -> int:
+        deleted = 0
+        for start in range(0, len(keys), _DELETE_BATCH):
+            batch = [{"Key": k} for k in keys[start : start + _DELETE_BATCH]]
+            response = self._s3.delete_objects(
+                Bucket=self._bucket, Delete={"Objects": batch, "Quiet": True}
+            )
+            failed = len(response.get("Errors", ())) if isinstance(response, dict) else 0
+            if failed:  # Quiet mode reports failures in the body, not as an exception
+                log.warning("rendered_object_delete_failed", objects=failed)
+            deleted += len(batch) - failed
+        return deleted
 
     def _delete_prefix_sync(self, prefix: str) -> int:
         deleted = 0

@@ -17,7 +17,7 @@ from fastapicommon.logging import get_logger
 
 from rag.application.corpus.generations import BumpPurgeEpoch
 from rag.application.corpus.lifecycle import BeginTenderPurge, CloseTender
-from rag.application.corpus.ports import Clock, CorpusRepositories, utc_now
+from rag.application.corpus.ports import Clock, CorpusRepositories, ScopeInvalidator, utc_now
 from rag.application.events.contracts import (
     TOKEN_QUOTA_RESOURCES,
     ProfileCacheRefreshed,
@@ -30,6 +30,7 @@ from rag.application.events.ports import (
     RunDirectory,
     RunResumer,
     SuspendedRun,
+    UserContextCache,
 )
 from rag.application.generation.commands import AppendAuditEntry, PurgeArtefacts
 from rag.application.shared.events import EventPublisher
@@ -107,6 +108,34 @@ class ProjectDocumentPurge:
             )
 
         await once(markers)
+
+
+@dataclass(frozen=True, slots=True)
+class EvictRevokedMember:
+    """``MembershipRevoked`` -> drop what this service cached about the tenant and the user.
+
+    This is **eviction and nothing more**. IAM's I-8 answer is cached on IAM's side for up to
+    300 s, and nothing here can shorten that; this only keeps this service from serving a removed
+    member from its own caches on top of it: the tenant's cached scope resolutions (60 s, any
+    member's may have been built from the removed user's department) and the user's cached prompt
+    context (300 s). Their runs are not touched: the next section's re-resolution reads IAM and
+    ends the run ``scope_revoked`` when the membership is gone (ASYNC-6).
+
+    Best effort in both caches, like the placement eviction: the entries expire on their own, and
+    a redelivery would only repeat this.
+    """
+
+    scope: ScopeInvalidator | None
+    user_context: UserContextCache
+
+    async def execute(self, *, tenant_id: UUID, user_id: UUID) -> None:
+        """Evict both; neither failure fails the message."""
+        try:
+            await self.user_context.evict(tenant_id, user_id)
+        except Exception:  # noqa: BLE001 - the entry expires within 300 s anyway
+            log.warning("user_context_cache_eviction_failed", exc_info=True)
+        if self.scope is not None:
+            await self.scope.invalidate_scope(tenant_id)  # never raises, logs its own failure
 
 
 @dataclass(frozen=True, slots=True)

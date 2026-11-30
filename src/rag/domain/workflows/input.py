@@ -17,6 +17,8 @@ from rag.domain.generation.exceptions import InvariantViolation
 
 FORBIDDEN_KEYS = frozenset({"departments", "roles", "scope_token", "token", "content", "prompt"})
 """Names that would mean authority or content in a run input (ASYNC-6, ASYNC-11, ASYNC-12)."""
+DEDICATED_QUEUE = "dedicated_queue"
+"""The stored queue choice: the API's own, read back on a restart, never put on the wire."""
 INSTRUCTION_REF = "instruction_ref"
 """What replaces ``instruction`` on the wire: the run's own id, whose row holds the words."""
 MAX_SCALAR_CHARS = 512
@@ -85,6 +87,12 @@ class WorkflowInput:
     """Further identifiers (``schema_ref`` of W-6). Scalars only."""
     recipients: tuple[tuple[str, str], ...] = ()
     """``(kind, id)`` echoed on every event of the run (LD-83); identifiers only."""
+    dedicated_queue: bool | None = None
+    """The queue choice made at start (rule 7 of the reply to Entitlements): API-internal.
+
+    Stored so a restart or a W-8 rematerialise reuses it; never sent to Temporal (``for_wire``).
+    ``None`` where there was no choice to make (strict residency) or none was recorded.
+    """
 
     def __post_init__(self) -> None:
         for key, value in self.extras.items():
@@ -129,6 +137,8 @@ class WorkflowInput:
             out["instruction"] = self.instruction
         if self.recipients:
             out["recipients"] = [{"kind": k, "id": i} for k, i in self.recipients]
+        if self.dedicated_queue is not None:
+            out[DEDICATED_QUEUE] = self.dedicated_queue
         out.update(self.extras)
         return out
 
@@ -140,10 +150,12 @@ def for_wire(run_input: dict[str, Any]) -> dict[str, Any]:
     restart reads it from there). Temporal history is outside purge and erasure, so what is sent
     carries ``instruction_ref`` (the generation run id) and the worker reads the words back through
     the engine. Every start (W-1, W-6, A-5, the orphan restart, W-8) goes through the one client
-    that applies this, so no path can send the text.
+    that applies this, so no path can send the text. The stored queue choice is not sent either:
+    the start already names its queue, and the choice is the API's to read back.
     """
-    if "instruction" not in run_input:
+    if "instruction" not in run_input and DEDICATED_QUEUE not in run_input:
         return run_input
-    out = {k: v for k, v in run_input.items() if k != "instruction"}
-    out[INSTRUCTION_REF] = run_input["generation_run_id"]
+    out = {k: v for k, v in run_input.items() if k not in ("instruction", DEDICATED_QUEUE)}
+    if "instruction" in run_input:
+        out[INSTRUCTION_REF] = run_input["generation_run_id"]
     return out

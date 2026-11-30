@@ -14,7 +14,7 @@ confirmed by the Worker Pool owner.
 | Namespace | `llm-generation` (`TEMPORAL_NAMESPACE`). **Required outside `local`, `dev` and `test`** (one namespace per environment on the shared cluster). mTLS with `TEMPORAL_TLS_CERT_PATH` and `TEMPORAL_TLS_KEY_PATH`, the system certificate store is trusted and there is no CA path (WE-3); a certificate needs its key. The names are this service's choice until the Workflow team confirms theirs |
 | Workflow type | `GenerationWorkflow` (W-1, A-5) or `ExtractionWorkflow` (W-6). Fixed by the workers LLD (LW-2) |
 | `workflow_id` | `generation_runs.workflow_id` (RUN-2): `{artefact_id}` for an original, `regen:{base_version_id}` for an A-5 regeneration. Unique per tenant (`uq_run_workflow`) |
-| Task queue (WP-10) **(names assumed until the platform team names the namespaces and confirms them, workers LLD PL-9)** | Six, by run kind then tier: generation `llm-generation`, `llm-generation-enterprise` (`plan = enterprise`, compared in lower case against `ENTERPRISE_PLANS`), `llm-generation-strict` (any non-standard `residency_mode`; strict wins over plan); extraction (W-6, `kind = extraction`) `llm-extraction`, `llm-extraction-enterprise`, `llm-extraction-strict`. Names come from `TEMPORAL_TASK_QUEUE*`. A missing or unknown `plan` (anything but `starter`, `pro`, `enterprise`) is refused, `403 PLAN_NOT_RECOGNISED`, for every residency, before a queue is chosen (H-9, rev 2.156) |
+| Task queue (WP-10) **(names assumed until the platform team names the namespaces and confirms them, workers LLD PL-9)** | Six, by run kind then tier: generation `llm-generation`, `llm-generation-enterprise` (the tenant's grant, `dedicated_workflow_queue` in Entitlements' `feature_flags`, read once at run start and stored as `run_input.dedicated_queue`; **where it cannot be read, or no address is configured, `plan = enterprise`**, compared in lower case against `ENTERPRISE_PLANS`; rev 2.169), `llm-generation-strict` (any non-standard `residency_mode`; strict wins over plan); extraction (W-6, `kind = extraction`) `llm-extraction`, `llm-extraction-enterprise`, `llm-extraction-strict`. Names come from `TEMPORAL_TASK_QUEUE*`. A missing or unknown `plan` (anything but `starter`, `pro`, `enterprise`) is refused, `403 PLAN_NOT_RECOGNISED`, for every residency, before a queue is chosen (H-9, rev 2.156). **The worker follows the queue the run is on and reads neither the grant nor `dedicated_queue`** (the key is API-internal, never sent to Temporal, and is in the worker input's known keys from engine 1.3.2) |
 | Id reuse / conflict policy | W-1, W-6, A-5, orphan sweep: `REJECT_DUPLICATE` + `FAIL`; `WorkflowAlreadyStarted` is treated as success (ASYNC-2). W-8 only: `ALLOW_DUPLICATE` + `FAIL` (a closed id may be reused, a live one answers `409`) |
 | Timeout / retry | 2 s per call, 2 retries with backoff (0.2 s, 0.5 s); failure is `503 WORKFLOW_ENGINE_UNAVAILABLE` and leaves the run `pending` (recoverable by the orphan sweep) |
 | Input | `GenerationWorkflowInput`, below. The same JSON is stored in `generation_runs.run_input`, so a lost workflow restarts with it (RUN-8). **What Temporal receives differs in one key:** the reviewer's `instruction` is replaced by `instruction_ref` (the generation run id) on every start, so the words never reach Temporal history (ASYNC-12). The Worker Pool decodes both forms with `llm_models.workers.GenerationWorkflowInput.from_dict` and reads the words back through `rag.engine.refine_instruction` |
@@ -42,7 +42,7 @@ per section and re-resolve scope (WP-4, SCOPE-3). A-6 (section regeneration) is 
 ## 2. Signals (all raised **after** the row transaction commits, LD-88)
 
 Addressed to the run's `workflow_id`. A signal to a workflow that no longer exists is reported to the caller as `503`
-(the run is a zombie; W-8 restarts it).
+(the run is a zombie; W-8 restarts it). The `zombie-runs` sweep (LLD §21.2, rev 2.165) alerts on such a run: a `suspended` or `awaiting_outline_approval` run whose workflow is not running.
 
 | Signal (names fixed by the workers LLD, LW-2) | Payload | Raised by | What the workflow does |
 |---|---|---|---|
@@ -133,8 +133,10 @@ principal and the `recipients` from the run input.
 * **Signal lost after commit.** A repeat of W-3, W-4 (same `outline_version` and outline) or W-5 re-raises the signal while the
   row still reads the post-state. W-7 does not: a lost W-7 signal leaves the run `generating`, indistinguishable from a normal one,
   and an operator can restart it with W-8, which now accepts a `generating` run (§5.7.14). The quiet-async-runs sweep (§21.2,
-  `QUIET_ASYNC_RUN_SECONDS`) alerts when such a run has no run or section write for an hour; the zombie-run sweep for
-  `suspended` / `awaiting_outline_approval` runs is still not built (it needs Temporal's liveness). Recorded in the implementation plan.
+  `QUIET_ASYNC_RUN_SECONDS`) alerts when such a run has no run or section write for an hour; the `zombie-runs` sweep
+  (hourly, LLD §21.2, rev 2.165) alerts on a `suspended` / `awaiting_outline_approval` run whose workflow is not running, by asking
+  the engine whether the id's latest execution is running (read-only; the one read of Temporal, a recorded deviation from LD-88). It alerts and
+  never restarts: restarting is W-8, an operator's call. The workers' proposal that the sweep restart lost runs itself is open for the TL.
 * **Purge and offboarding.** A tender purge and a tenant purge send a best-effort `cancel` to the live workflows of the scope
   before they delete the rows (`WorkflowCanceller`); a failed signal never blocks the erasure. A worker whose rows are gone gets
   `RunGone` from the engine and ends quietly.

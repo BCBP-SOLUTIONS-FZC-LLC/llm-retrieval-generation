@@ -41,3 +41,13 @@ class ScopeCache(Protocol):
     async def set(self, key: str, value: str, ttl_seconds: int) -> None:
         """Store ``value`` for ``ttl_seconds``."""
         ...
+
+    async def scope_version(self, tenant_id: UUID) -> str | None:
+        """The tenant's current corpus version, or ``None`` where it cannot be read.
+
+        An opaque token that changes whenever the tenant's collections change (§11.1). A resolution
+        is cached with the version read *before* it loaded its rows and served only while the
+        version is unchanged, so an entry that raced a write is never served. ``None`` means the
+        cache cannot vouch for an entry: the resolver then neither reads nor writes it.
+        """
+        ...

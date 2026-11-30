@@ -1,4 +1,4 @@
-"""The scheduled sweeps of §21.2 (ten of the eleven, plus the quiet-async-runs alert).
+"""The scheduled sweeps of §21.2, the quiet-async-runs alert and the tenant purge.
 
 All are idempotent, tenant-scoped (none publishes under a system tenant, LD-19) and off the
 request path. A per-tenant sweep asks a ``TenantDirectory`` which tenants have work, binds each
@@ -10,7 +10,7 @@ themselves, whatever the runner does.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -29,9 +29,10 @@ from rag.application.shared.events import EventPublisher
 from rag.application.shared.ports import TransactionRunner, TxHandle
 from rag.domain.generation import audit
 from rag.domain.generation.audit import AuditEntryDraft, first_break
-from rag.domain.generation.ops import FailedArtefact, StuckArtefact, SweepRepository
+from rag.domain.generation.ops import FailedArtefact, StuckArtefact, SweepRepository, WaitingRun
 from rag.domain.generation.repositories import AuditChainRepository
 from rag.domain.shared.enums import AuditActorType, RunFailureReason, RunStage
+from rag.domain.shared.errors import DomainError, ErrorCode
 
 log = get_logger(__name__)
 
@@ -47,6 +48,8 @@ AUDIT_CHAIN = "audit-chain"
 TENANT_PURGE = "tenant-purge"
 STALLED_PROMOTIONS = "stalled-promotions"
 QUIET_ASYNC_RUNS = "quiet-async-runs"
+ZOMBIE_RUNS = "zombie-runs"
+ORPHAN_OBJECTS = "orphan-objects"
 
 
 class TenantScopeFactory(Protocol):
@@ -68,6 +71,58 @@ class TenantDirectory(Protocol):
     async def tenants_with_work(self, sweep: str, before: datetime) -> list[UUID]:
         """Tenants with candidates older than ``before`` for ``sweep``."""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class RenderedObject:
+    """A section-version object in the bucket, already recognised as one (never a diagnostic)."""
+
+    key: str
+    section_id: UUID
+    version_no: int
+    last_modified: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class RenderedPage:
+    """One page of a tenant's rendered objects; ``next_token`` is ``None`` on the last."""
+
+    objects: list[RenderedObject]
+    next_token: str | None
+
+
+class RenderedObjectStore(Protocol):
+    """The bucket as the orphan-object sweep sees it: it reads and deletes rendered objects only.
+
+    It lists only keys of the section-version form (``section_version_key``): a diagnostic, or any
+    other object under the tenant's prefix, is never returned, so the sweep cannot delete it.
+    """
+
+    async def tenants(self) -> list[UUID]:
+        """Tenants that have anything in the bucket (their top-level prefixes)."""
+        ...
+
+    async def rendered_page(self, tenant_id: UUID, token: str | None, limit: int) -> RenderedPage:
+        """Up to ``limit`` of the tenant's rendered objects, after ``token``."""
+        ...
+
+    async def delete_rendered(self, tenant_id: UUID, keys: list[str]) -> int:
+        """Delete these keys, each of which must be a rendered object of ``tenant_id``."""
+        ...
+
+
+class S3TenantDirectory:
+    """``TenantDirectory`` for the sweep whose work is in the bucket, not in a table.
+
+    An orphan has no row, so no query can name the tenants that have one: the bucket does.
+    """
+
+    def __init__(self, store: RenderedObjectStore) -> None:
+        self._store = store
+
+    async def tenants_with_work(self, sweep: str, before: datetime) -> list[UUID]:
+        """Every tenant with an object in the bucket (the sweep re-checks each under its scope)."""
+        return await self._store.tenants()
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +181,22 @@ class _PerTenantSweep:
                 failed += 1
                 log.exception("sweep_failed_for_tenant", sweep=self.name, tenant_id=str(tenant_id))
         return SweepOutcome(self.name, len(tenants), affected, failed)
+
+
+class _AlertingSweep(_PerTenantSweep):
+    """A sweep that raises an alert for what it finds and changes nothing (exit code 2)."""
+
+    def __init__(self, **kw: object) -> None:
+        super().__init__(**kw)  # type: ignore[arg-type]
+        self._found: list[str] = []
+
+    async def run(self) -> SweepOutcome:
+        """Run once; every finding is an alert."""
+        self._found.clear()
+        out = await super().run()
+        return SweepOutcome(
+            out.name, out.tenants, out.affected, out.failed_tenants, out.skipped, tuple(self._found)
+        )
 
 
 async def _fail_and_announce(
@@ -324,13 +395,14 @@ class StalledGeneratingArtefacts(_PerTenantSweep):
         return await self._tx.run_in_tx(work)
 
 
-class QuietAsyncRuns(_PerTenantSweep):
+class QuietAsyncRuns(_AlertingSweep):
     """Alert on async ``generating`` runs silent past ``QUIET_ASYNC_RUN_SECONDS`` (LLD P0-1).
 
     Silent means no write to the run row and to any of its sections. It reads the database only
-    (LD-88, ASYNC-5: this service never asks Temporal), so it cannot tell a lost workflow from a
-    slow one. It alerts and never acts: an operator decides, and W-8 restarts a ``generating`` run
-    (a live workflow answers ``409``). Not destructive, so it also runs under ``DR_MODE``.
+    (ASYNC-5), so it cannot tell a lost workflow from a slow one; ``ZombieRuns`` is the one sweep
+    that asks the engine, and it watches the runs that wait. It alerts and never acts: an operator
+    decides, and W-8 restarts a ``generating`` run (a live workflow answers ``409``). Not
+    destructive, so it also runs under ``DR_MODE``.
     """
 
     name = QUIET_ASYNC_RUNS
@@ -338,9 +410,8 @@ class QuietAsyncRuns(_PerTenantSweep):
     def __init__(
         self, tx: TransactionRunner, repo: SweepRepository, *, quiet_seconds: int, **kw: object
     ) -> None:
-        super().__init__(**kw)  # type: ignore[arg-type]
+        super().__init__(**kw)
         self._tx, self._repo, self._seconds = tx, repo, quiet_seconds
-        self._quiet: list[str] = []
 
     def _cutoff(self) -> datetime:
         return self._clock() - timedelta(seconds=self._seconds)
@@ -358,18 +429,230 @@ class QuietAsyncRuns(_PerTenantSweep):
                 stage=run.current_stage,
                 quiet_since=run.quiet_since.isoformat(),
             )
-            self._quiet.append(
+            self._found.append(
                 f"run {run.run_id} of tenant {tenant_id} quiet since {run.quiet_since}"
             )
         return len(runs)
 
+
+class WorkflowLiveness(Protocol):
+    """The zombie sweep's one question to the engine (``WorkflowClient`` satisfies it)."""
+
+    @property
+    def available(self) -> bool:
+        """``False`` while no engine is configured: the sweep then has no verdict to give."""
+        ...
+
+    async def is_running(self, workflow_id: str) -> bool:
+        """Whether the workflow is running; raises where the engine cannot say."""
+        ...
+
+
+class ZombieRuns(_AlertingSweep):
+    """Alert on a parked run (``suspended`` or ``awaiting_outline_approval``) with no workflow.
+
+    A Temporal loss leaves such a run without the workflow that would resume it, and nothing else
+    ever reaps it (§21.2). It alerts and never acts: restarting a lost run is an operator's
+    decision, made with W-8 (§18.9). Not destructive, so it also runs under ``DR_MODE``.
+
+    The run row cannot say whether its workflow is alive (a live one may wait thirty days at a gate
+    with no write), so this is the one sweep that asks the engine, with a read-only liveness call
+    that is never on a request path (a recorded deviation from LD-88 and ASYNC-5, LLD rev 2.165).
+    The rules that keep an alert true:
+
+    * Only a running workflow is live. A closed one, and an id the engine never held, are not.
+    * An engine that cannot answer is never "not running": the call raises, the sweep fails (exit
+      1) and nothing is alerted. After the first such failure the rest of the run does not try.
+    * Before alerting, the run is read again. If its status or version moved while the engine was
+      being asked, it resumed or ended, and it is not a zombie.
+    * With no engine wired the sweep does nothing and says so; it gives no verdict either way.
+    """
+
+    name = ZOMBIE_RUNS
+    PAGE = 100
+
+    def __init__(
+        self,
+        tx: TransactionRunner,
+        repo: SweepRepository,
+        engine: WorkflowLiveness,
+        *,
+        waiting_seconds: int,
+        **kw: object,
+    ) -> None:
+        super().__init__(**kw)
+        self._tx, self._repo, self._engine, self._seconds = tx, repo, engine, waiting_seconds
+        self._engine_failed = False
+
+    def _cutoff(self) -> datetime:
+        return self._clock() - timedelta(seconds=self._seconds)
+
+    def _unavailable(self) -> str | None:
+        return None if self._engine.available else "no workflow client is wired"
+
     async def run(self) -> SweepOutcome:
-        """Run once; every quiet run is an alert."""
-        self._quiet.clear()
-        out = await super().run()
-        return SweepOutcome(
-            out.name, out.tenants, out.affected, out.failed_tenants, out.skipped, tuple(self._quiet)
+        """Run once; an engine failure in one tenant is the same failure in the rest."""
+        self._engine_failed = False
+        return await super().run()
+
+    async def _tenant(self, tenant_id: UUID) -> int:
+        if self._engine_failed:
+            raise DomainError(
+                ErrorCode.WORKFLOW_ENGINE_UNAVAILABLE, "The workflow engine could not be asked."
+            )
+        zombies, after = 0, None
+        while True:
+            page = await self._page(after)
+            if not page:
+                return zombies
+            for run in page:
+                zombies += int(await self._check(tenant_id, run))
+            after = page[-1].run_id
+
+    async def _page(self, after: UUID | None) -> list[WaitingRun]:
+        before = self._cutoff()
+
+        async def read(tx: TxHandle) -> list[WaitingRun]:
+            return await self._repo.waiting_async_runs(tx, before, after, self.PAGE)
+
+        return await self._tx.run_in_tx(read, read_only=True)
+
+    async def _check(self, tenant_id: UUID, run: WaitingRun) -> bool:
+        try:
+            running = await self._engine.is_running(run.workflow_id)
+        except DomainError:
+            self._engine_failed = True  # no verdict; never an alert
+            raise
+        if running:
+            return False
+        now = await self._tx.run_in_tx(
+            lambda tx: self._repo.waiting_async_run(tx, run.run_id), read_only=True
         )
+        if now is None or (now.status, now.record_version) != (run.status, run.record_version):
+            return False  # it moved while the engine was being asked
+        log.warning(
+            "ALERT zombie_run",
+            tenant_id=str(tenant_id),
+            run_id=str(run.run_id),
+            artefact_id=str(run.artefact_id),
+            status=run.status,
+            failure_reason=run.failure_reason,
+            waiting_since=run.waiting_since.isoformat(),
+        )
+        self._found.append(
+            f"run {run.run_id} of tenant {tenant_id} {run.status} since {run.waiting_since} "
+            "with no workflow: restart it with W-8 if it should go on"
+        )
+        return True
+
+
+class OrphanRenderedObjects(_AlertingSweep):
+    """Delete rendered section objects that no ``artefact_section_versions`` row references (§21.2).
+
+    ``content_ref`` is ``NOT NULL``, so the object is written before the transaction that records
+    it, and a failed transaction leaves the object behind; nothing else ever collects it. This is
+    the one sweep that deletes customer content outside a purge, so it is the most guarded:
+
+    * **Only rendered objects.** The store lists keys of the section-version form and nothing else,
+      so a diagnostic or anything unrecognised under the prefix is never a candidate.
+    * **An age floor.** An object younger than ``min_age_seconds`` may be between its put and its
+      commit, so it is never considered.
+    * **Referenced means a row holds that exact key**, read inside the tenant's own scope, and read
+      again for each batch just before it is deleted.
+    * **A tenant that looks wrong is not touched.** No artefact row at all (a purged tenant's
+      leftovers, an unbound scope, a restore that lost the tenant), more than half of its aged
+      objects unreferenced (restore skew, not failed puts), or none of them referenced while the
+      tenant has section versions (whatever its size) is an alert and no deletion.
+    * **Bounded.** At most ``MAX_DELETES`` per tenant per run; the next run continues.
+    * Destructive, so ``DR_MODE`` disables it (§18.9): after a restore the database and the bucket
+      are at different points in time, and an object the restored database has not heard of yet is
+      not garbage.
+    """
+
+    name = ORPHAN_OBJECTS
+    destructive = True
+    PAGE = 1000
+    MAX_DELETES = 5000
+    SAMPLE = 20
+    """Fewer aged objects than this say nothing about a ratio, so the ratio guard is not applied."""
+    MAX_UNREFERENCED = 0.5
+
+    def __init__(
+        self,
+        tx: TransactionRunner,
+        repo: SweepRepository,
+        store: RenderedObjectStore,
+        *,
+        min_age_seconds: int,
+        **kw: object,
+    ) -> None:
+        super().__init__(**kw)
+        self._tx, self._repo, self._store, self._seconds = tx, repo, store, min_age_seconds
+
+    def _cutoff(self) -> datetime:
+        return self._clock() - timedelta(seconds=self._seconds)
+
+    async def _tenant(self, tenant_id: UUID) -> int:
+        orphans, aged = await self._find(tenant_id)
+        if not orphans:
+            return 0
+        if not await self._read(lambda tx: self._repo.has_artefacts(tx)):
+            return self._refuse(tenant_id, len(orphans), aged, "the tenant has no artefact row")
+        if aged >= self.SAMPLE and len(orphans) / aged > self.MAX_UNREFERENCED:
+            return self._refuse(tenant_id, len(orphans), aged, "most of its objects look orphaned")
+        if len(orphans) == aged and await self._read(
+            lambda tx: self._repo.has_section_versions(tx)
+        ):
+            # No sample is too small for this: not one aged object is referenced, yet the tenant
+            # has versions. A mis-bound scope, a lagging read or a key-form mismatch looks like it.
+            return self._refuse(
+                tenant_id, len(orphans), aged, "none of its aged objects is referenced"
+            )
+        deleted = 0
+        for start in range(0, min(len(orphans), self.MAX_DELETES), self.PAGE):
+            batch = orphans[start : min(start + self.PAGE, self.MAX_DELETES)]
+            still = await self._unreferenced(batch)  # a row may have appeared since the listing
+            if still:
+                deleted += await self._store.delete_rendered(tenant_id, [o.key for o in still])
+        if deleted:
+            log.info("orphan_objects_deleted", tenant_id=str(tenant_id), objects=deleted)
+        return deleted
+
+    async def _read[T](self, fn: Callable[[TxHandle], Awaitable[T]]) -> T:
+        return await self._tx.run_in_tx(fn, read_only=True)
+
+    async def _unreferenced(self, objects: list[RenderedObject]) -> list[RenderedObject]:
+        sections = list({o.section_id for o in objects})
+        held = await self._read(lambda tx: self._repo.referenced_content_refs(tx, sections))
+        return [o for o in objects if o.key not in held]
+
+    async def _find(self, tenant_id: UUID) -> tuple[list[RenderedObject], int]:
+        """``(orphans, aged objects examined)``, stopping once ``MAX_DELETES`` orphans are found."""
+        cutoff, token = self._cutoff(), None
+        orphans: list[RenderedObject] = []
+        aged = 0
+        while True:
+            page = await self._store.rendered_page(tenant_id, token, self.PAGE)
+            old = [o for o in page.objects if o.last_modified < cutoff]
+            aged += len(old)
+            orphans += await self._unreferenced(old)
+            token = page.next_token
+            if token is None or len(orphans) >= self.MAX_DELETES:
+                return orphans, aged
+
+    def _refuse(self, tenant_id: UUID, orphans: int, aged: int, why: str) -> int:
+        log.warning(
+            "ALERT orphan_objects_not_deleted",
+            tenant_id=str(tenant_id),
+            unreferenced=orphans,
+            aged=aged,
+            reason=why,
+        )
+        self._found.append(
+            f"tenant {tenant_id}: {orphans} of {aged} aged rendered objects are unreferenced and "
+            f"were not deleted ({why})"
+        )
+        return 0
 
 
 class ClearIdempotencyKeys(_PerTenantSweep):

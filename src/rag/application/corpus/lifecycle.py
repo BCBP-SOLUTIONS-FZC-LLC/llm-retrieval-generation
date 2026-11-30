@@ -20,7 +20,7 @@ from rag.application.corpus.events import (
     collection_provisioned,
     collection_status_changed,
 )
-from rag.application.corpus.ports import Clock, CorpusRepositories, utc_now
+from rag.application.corpus.ports import Clock, CorpusRepositories, ScopeInvalidator, utc_now
 from rag.application.shared.events import EventPublisher
 from rag.application.shared.ports import TransactionRunner, TxHandle
 from rag.domain.corpus.collection import COLLECTION_NAMESPACE, Collection
@@ -53,8 +53,18 @@ class _Base:
         events: EventPublisher,
         *,
         clock: Clock = utc_now,
+        scope_cache: ScopeInvalidator | None = None,
     ) -> None:
         self._tx, self._r, self._events, self._clock = tx, repos, events, clock
+        self._scope_cache = scope_cache
+
+    async def _scope_changed(self, tenant_id: UUID) -> None:
+        """After the commit: the tenant's cached scope resolutions are stale (§11.1).
+
+        ``None`` is no cache configured. The call never raises (``ScopeInvalidator``).
+        """
+        if self._scope_cache is not None:
+            await self._scope_cache.invalidate_scope(tenant_id)
 
     async def _move(
         self, tx: TxHandle, before: Collection, after: Collection, reason: StatusReason
@@ -102,6 +112,8 @@ class ApplyTenantState(_Base):
             return True
 
         applied = await self._tx.run_in_tx(work)
+        if applied:  # a freeze or a restore (a redelivery too: `work` is True on a repeat)
+            await self._scope_changed(tenant_id)
         return action if applied else TenantAction.IGNORE
 
 
@@ -131,6 +143,7 @@ class OffboardTenant(_Base):
             await self._r.lifecycle.upsert(tx, purged)
 
         await self._tx.run_in_tx(work)
+        await self._scope_changed(tenant_id)
 
 
 class PurgeTenantCorpus:
@@ -186,13 +199,20 @@ class RestrictTender(_Base):
         *,
         namespace: UUID = COLLECTION_NAMESPACE,
         clock: Clock = utc_now,
+        scope_cache: ScopeInvalidator | None = None,
     ) -> None:
-        super().__init__(tx, repos, events, clock=clock)
+        super().__init__(tx, repos, events, clock=clock, scope_cache=scope_cache)
         self._namespace = namespace
 
     async def execute(self, tenant_id: UUID, tender_id: UUID) -> RestrictionOutcome:
-        """One transaction; a redelivery is a no-op through ``uq_coll_tender`` (LD-33)."""
-        return await self._tx.run_in_tx(lambda tx: self._run(tx, tenant_id, tender_id))
+        """One transaction; a redelivery is a no-op through ``uq_coll_tender`` (LD-33).
+
+        Every outcome may have changed authorization (the announcement switches it, COL-8), so the
+        tenant's cached scopes are dropped whichever one it was.
+        """
+        outcome = await self._tx.run_in_tx(lambda tx: self._run(tx, tenant_id, tender_id))
+        await self._scope_changed(tenant_id)
+        return outcome
 
     async def _run(self, tx: TxHandle, tenant_id: UUID, tender_id: UUID) -> RestrictionOutcome:
         rows = await self._r.collections.find_by_tender(
@@ -263,7 +283,11 @@ class BeginTenderPurge(_Base):
             await self._r.tender_departments.delete_for_tender(tx, tenant_id, tender_id)
             return moved
 
-        return await self._tx.run_in_tx(work)
+        moved = await self._tx.run_in_tx(work)
+        # Always: a redelivery after a crash between the commit and the eviction moves nothing and
+        # must still evict. The drop is idempotent and a purge is rare.
+        await self._scope_changed(tenant_id)
+        return moved
 
 
 class ApplyTenderDepartments(_Base):
@@ -313,7 +337,11 @@ class ApplyTenderDepartments(_Base):
                 )
             return stored
 
-        return await self._tx.run_in_tx(work)
+        stored = await self._tx.run_in_tx(work)
+        # Always, for the same reason as a Tender purge: a redelivery stores nothing, and cannot be
+        # told from an older version, so both evict (the standing of departments, CG-1).
+        await self._scope_changed(tenant_id)
+        return stored
 
 
 class CloseTender(_Base):

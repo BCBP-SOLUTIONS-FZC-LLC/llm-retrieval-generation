@@ -70,6 +70,19 @@ def test_build_sweep_wires_every_named_sweep(name: str) -> None:
     assert runner.build_sweep(Settings(), pools, name) is not None
 
 
+def test_the_zombie_and_orphan_object_sweeps_are_wired_with_their_own_inputs() -> None:
+    """Zombie runs ask the engine; orphan objects find their tenants in the bucket, not a table."""
+    from rag.application.sweeps import sweeps as s
+
+    pools = MagicMock()
+    zombie = runner.build_sweep(Settings(), pools, s.ZOMBIE_RUNS)
+    assert isinstance(zombie, s.ZombieRuns) and zombie._seconds == 3600
+    assert zombie._unavailable() == "no workflow client is wired"  # TEMPORAL_ADDRESS is empty
+    objects = runner.build_sweep(Settings(), pools, s.ORPHAN_OBJECTS)
+    assert isinstance(objects, s.OrphanRenderedObjects) and objects.destructive
+    assert isinstance(objects._directory, s.S3TenantDirectory) and objects._seconds == 86400
+
+
 async def test_run_exclusive_skips_when_the_lock_is_held(monkeypatch: pytest.MonkeyPatch) -> None:
     """``pg_try_advisory_xact_lock`` false: the sweep is skipped, not run."""
     sweep = MagicMock(run=AsyncMock(return_value=s.SweepOutcome("x")))

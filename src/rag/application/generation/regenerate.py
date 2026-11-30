@@ -204,6 +204,7 @@ class RegenerateDocument:
         rules.require_regenerable(artefact)
         self._starter.require_engine()
         self._starter.require_plan(identity.plan)
+        dedicated = await self._starter.choose_dedicated(identity)
         instruction = (cmd.instruction or "").strip() or None
         request = AdmissionRequest(
             kind=artefact.kind,
@@ -218,6 +219,7 @@ class RegenerateDocument:
             recipients=cmd.recipients,
             domain=cmd.domain,
             pinned_pack_version=cmd.profile_version,
+            dedicated_queue=dedicated,
         )
         try:
             prep = await self._admit.prepare(identity, request)
@@ -291,6 +293,7 @@ class RegenerateDocument:
             base_version_id=cmd.base_version_id,
             instruction=instruction,
             recipients=tuple((r.kind, r.id) for r in cmd.recipients),
+            dedicated_queue=request.dedicated_queue,
         )
         run = GenerationRun(
             id=run_id,

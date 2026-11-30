@@ -227,8 +227,8 @@ async def test_two_concurrent_first_documents_create_one_row(dsn: str) -> None:
     assert sorted(r.created for r in results) == [False, True]
     assert results[0].placement.collection_id == results[1].placement.collection_id
 
-    async def count(tx: Any) -> int:
-        return int(await tx.fetchval("SELECT count(*) FROM collections"))
+    async def count(tx: Any) -> int:  # the seeded reference row is not a tender's (0005)
+        return int(await tx.fetchval("SELECT count(*) FROM collections WHERE type = 'tender'"))
 
     assert await app(dsn).run_in_tx(count) == 1
 
@@ -240,8 +240,8 @@ async def test_tenant_a_cannot_see_or_write_tenant_b_rows(dsn: str) -> None:
     """RLS-3 on collections: zero rows across tenants, and a foreign insert is rejected."""
     c = await _seed(dsn)
 
-    async def visible(tx: Any) -> list[Any]:
-        return list(await tx.fetch("SELECT id FROM collections"))
+    async def visible(tx: Any) -> list[Any]:  # the reference row is every tenant's (0005)
+        return list(await tx.fetch("SELECT id FROM collections WHERE type <> 'reference'"))
 
     assert await app(dsn, OTHER).run_in_tx(visible) == []
     assert await app(dsn, None).run_in_tx(visible) == []  # no GUC: nothing matches
@@ -279,15 +279,12 @@ async def test_every_table_isolates_by_tenant(dsn: str) -> None:
 async def test_reference_collection_is_readable_by_every_tenant_and_writable_by_none(
     dsn: str,
 ) -> None:
-    """The read/write pair (§4.8.1): the PLATFORM sentinel is admitted on SELECT only."""
-    admin = await asyncpg.connect(dsn)
+    """The read/write pair (§4.8.1): the PLATFORM sentinel is admitted on SELECT only.
+
+    The row is the one migration 0005 seeds, so these tests start with it in place.
+    """
     ref = Collection.create(tenant_id=TENANT, tender_id=REFERENCE, restricted=False)
     assert ref.tenant_id == PLATFORM
-    await admin.execute("SELECT set_config('app.tenant_id', $1, false)", str(PLATFORM))
-    await admin.execute("SET ROLE rag_app")
-    inserted = await REPOS.collections.insert(admin, ref)  # rag_app with the sentinel bound
-    await admin.close()
-    assert inserted  # the platform itself (GUC = PLATFORM) may write; no tenant can
 
     async def read(tx: Any) -> Any:
         return await REPOS.collections.get(tx, ref.id)
@@ -298,7 +295,16 @@ async def test_reference_collection_is_readable_by_every_tenant_and_writable_by_
     async def write(tx: Any) -> Any:
         return await tx.execute("UPDATE collections SET purge_epoch = 9 WHERE id = $1", ref.id)
 
-    assert (await app(dsn, TENANT).run_in_tx(write)) == "UPDATE 0"
+    assert (await app(dsn, TENANT).run_in_tx(write)) == "UPDATE 0"  # no tenant can write it
+    assert (await app(dsn, PLATFORM).run_in_tx(write)) == "UPDATE 1"  # the platform itself may
+
+    async def forge(tx: Any) -> Any:  # a tenant cannot plant a second reference row
+        return await REPOS.collections.insert(
+            tx, replace(ref, id=uuid4(), tender_id=uuid4(), restricted=True)
+        )
+
+    with pytest.raises(asyncpg.PostgresError):
+        await app(dsn, TENANT).run_in_tx(forge)
 
 
 # --- triggers and constraints ---------------------------------------------------------------
@@ -463,7 +469,9 @@ async def test_activation_writes_state_and_event_row_in_one_transaction(dsn: str
     admin = await asyncpg.connect(dsn)
     rows = await admin.fetch("SELECT event_type FROM outbox_events")
     states = await admin.fetch(
-        "SELECT generation, status FROM index_generations ORDER BY generation"
+        "SELECT generation, status FROM index_generations WHERE collection_id = $1 "
+        "ORDER BY generation",
+        c.id,
     )
     await admin.close()
     assert [r["event_type"] for r in rows] == ["IndexGenerationActivated"]
@@ -531,7 +539,7 @@ async def test_tenant_row_deletion_handles_the_promotion_foreign_key(dsn: str) -
 
     async def left(tx: Any) -> tuple[int, int]:
         return (
-            int(await tx.fetchval("SELECT count(*) FROM collections")),
+            int(await tx.fetchval("SELECT count(*) FROM collections WHERE type <> 'reference'")),
             int(await tx.fetchval("SELECT count(*) FROM tenant_lifecycle")),
         )
 
@@ -676,7 +684,7 @@ async def test_working_members_get_their_role_level_shared_ones_search_and_other
 ) -> None:
     from tests.support_scope import FakeTac4, principal
 
-    from rag.corpusscope import Level, ScopeNotFound, ScopeRequest, ScopeResolver
+    from rag.corpusscope import Level, ScopeRequest, ScopeResolver
     from rag.infrastructure.scope.store import PgCollectionStore
 
     c = await _seed(dsn, status=C.ACTIVE)
@@ -688,28 +696,29 @@ async def test_working_members_get_their_role_level_shared_ones_search_and_other
         token = await resolver.resolve(
             principal("tender_admin", departments=(department,)), ScopeRequest()
         )
-        assert [x.id for x in token.collections] == [c.id]
+        assert c.id in [x.id for x in token.collections]
         assert token.level is level  # a shared department searches and acts on nothing
-    with pytest.raises(ScopeNotFound):  # a member of some other department has nothing
-        await resolver.resolve(principal("tender_admin", departments=(DEPT_C,)), ScopeRequest())
+    # a member of some other department has the reference collection only, never the Tender
+    token = await resolver.resolve(principal("tender_admin", departments=(DEPT_C,)), ScopeRequest())
+    assert c.id not in [x.id for x in token.collections]
     await _apply(dsn, 2)  # the list is emptied
-    with pytest.raises(ScopeNotFound):
-        await resolver.resolve(principal("tender_admin", departments=(DEPT_A,)), ScopeRequest())
+    token = await resolver.resolve(principal("tender_admin", departments=(DEPT_A,)), ScopeRequest())
+    assert c.id not in [x.id for x in token.collections]
 
 
 async def test_a_restricted_tender_never_reads_its_departments(dsn: str) -> None:
     from tests.support_scope import FakeTac4, principal
 
-    from rag.corpusscope import ScopeNotFound, ScopeRequest, ScopeResolver
+    from rag.corpusscope import ScopeRequest, ScopeResolver
     from rag.infrastructure.scope.store import PgCollectionStore
 
-    await _seed(dsn, restricted=True, status=C.ACTIVE)
+    c = await _seed(dsn, restricted=True, status=C.ACTIVE)
     await _apply(dsn, 1, DEPT_A)  # a list for a restricted Tender: stored, never read
     resolver = ScopeResolver(
         store=PgCollectionStore(app(dsn)), tac4=FakeTac4(), store_timeout_seconds=5.0
     )
-    with pytest.raises(ScopeNotFound):
-        await resolver.resolve(principal("tender_admin", departments=(DEPT_A,)), ScopeRequest())
+    token = await resolver.resolve(principal("tender_admin", departments=(DEPT_A,)), ScopeRequest())
+    assert c.id not in [x.id for x in token.collections]  # only the reference collection is left
 
 
 async def test_a_tender_purge_and_a_tenant_purge_delete_the_lists(dsn: str) -> None:

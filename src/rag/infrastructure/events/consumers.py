@@ -41,6 +41,7 @@ from rag.application.corpus.lifecycle import (
 from rag.application.events import contracts as c
 from rag.application.events.consumers import (
     CloseTenderCorpus,
+    EvictRevokedMember,
     ForgedEvent,
     InvalidateProfileCache,
     ProjectDocumentPurge,
@@ -70,6 +71,7 @@ class ConsumerServices:
     pause_runs: PauseTenantRuns
     resume_runs: ResumeTenantRuns
     offboard_tenant: OffboardTenant
+    membership_revoked: EvictRevokedMember
     restrict_tender: RestrictTender
     tender_departments: ApplyTenderDepartments
     close_tender: CloseTenderCorpus
@@ -203,17 +205,38 @@ def tenant_state(svc: ConsumerServices, store: Store) -> Handler:
     return ledger_handler(store, handle)
 
 
-def membership(svc: ConsumerServices, store: Store) -> Handler:
-    """``membership-rag-q`` (IAM CD-44): one queue carrying both of IAM's tenant events.
+def member_revoked(svc: ConsumerServices, store: Store) -> Handler:
+    """``MembershipRevoked``: drop this service's caches for the tenant and the removed user.
 
-    The offboarding and state handlers each ignore a type that is not theirs, so the queue
-    routes on ``Envelope.type`` and both share the one ledger name.
+    Eviction only, never a run or a row (``EvictRevokedMember``). Registered here from IAM's own
+    LLD; whether IAM's filter policy for ``membership-rag-q`` delivers it is IAM's to confirm, and
+    until it does this handler is never called.
     """
-    offboarding = tenant_offboarding(svc, store)
-    state = tenant_state(svc, store)
 
     async def handle(env: Envelope[Any]) -> None:
-        await (offboarding if env.type == c.TENANT_MEMBERSHIPS_PURGED else state)(env)
+        if env.type != c.MEMBERSHIP_REVOKED:
+            return _ignore(env)
+        p: c.MembershipRevoked = _parse(env)
+        tenant = tenant_of(env, p.tenant_id)
+        with bind_tenant_scope(tenant):
+            await svc.membership_revoked.execute(tenant_id=tenant, user_id=p.user_id)
+
+    return ledger_handler(store, handle)
+
+
+def membership(svc: ConsumerServices, store: Store) -> Handler:
+    """``membership-rag-q`` (IAM CD-44): one queue carrying IAM's tenant and member events.
+
+    The offboarding, revocation and state handlers each ignore a type that is not theirs, so the
+    queue routes on ``Envelope.type`` and all share the one ledger name.
+    """
+    offboarding = tenant_offboarding(svc, store)
+    revoked = member_revoked(svc, store)
+    state = tenant_state(svc, store)
+    by_type = {c.TENANT_MEMBERSHIPS_PURGED: offboarding, c.MEMBERSHIP_REVOKED: revoked}
+
+    async def handle(env: Envelope[Any]) -> None:
+        await by_type.get(env.type, state)(env)
 
     return handle
 

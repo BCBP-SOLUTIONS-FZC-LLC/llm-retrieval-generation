@@ -19,12 +19,17 @@ from rag.application.corpus.ports import CorpusRepositories
 from rag.application.events.consumers import (
     ArchiveTenderArtefacts,
     CloseTenderCorpus,
+    EvictRevokedMember,
     InvalidateProfileCache,
     ProjectDocumentPurge,
     PropagateTenderPurge,
     ResumeSuspendedRuns,
 )
-from rag.infrastructure.cache.invalidation import ValkeyPlacementCache, ValkeyProfileCache
+from rag.infrastructure.cache.invalidation import (
+    ValkeyPlacementCache,
+    ValkeyProfileCache,
+    ValkeyUserContextCache,
+)
 from rag.infrastructure.config import Settings
 from rag.infrastructure.events.consumers import ConsumerServices
 from rag.infrastructure.events.publisher import OutboxEventPublisher
@@ -68,6 +73,9 @@ def build_consumer_services(
         pause_runs=container.workflows.pause_tenant_runs,
         resume_runs=container.workflows.resume_tenant_runs,
         offboard_tenant=corpus.offboard_tenant,
+        membership_revoked=EvictRevokedMember(
+            container.scope.cache, ValkeyUserContextCache(valkey)
+        ),
         restrict_tender=corpus.restrict_tender,
         tender_departments=corpus.tender_departments,
         close_tender=CloseTenderCorpus(corpus.close_tender, archive),

@@ -35,6 +35,11 @@ from rag.corpusscope.token import ScopedCollection, ScopeToken
 
 T = TypeVar("T")
 
+_VERSION_SEP = "|"
+"""Splits a cache entry into the corpus version it was resolved under and the token. A version is
+hex, so the first separator is always the boundary; an entry from before versions began (it starts
+with ``{``) never equals one and is a miss."""
+
 GENERATING_ROLES = frozenset({"tenant_owner", "tenant_admin", "tender_admin", "member"})
 """§6.2 role table: IAM's four roles all resolve to ``generate``; no role means ``search``."""
 
@@ -85,10 +90,10 @@ class ScopeResolver:
         Raises ``ScopeNotFound``, ``ScopeLevelInsufficient`` or ``ScopeStoreUnavailable``.
         """
         now = self.clock()
-        token = await self._cached(principal, request, now)
+        token, version = await self._cached(principal, request, now)
         if token is None:
             token = await self._fresh(principal, request, now)
-            await self._store_cache(principal, request, token)
+            await self._store_cache(principal, request, token, version)
         if required is not None and token.level < required:
             raise ScopeLevelInsufficient(f"requires {required.label}, holds {token.level.label}")
         return token
@@ -114,30 +119,52 @@ class ScopeResolver:
 
     async def _cached(
         self, principal: Principal, request: ScopeRequest, now: datetime
-    ) -> ScopeToken | None:
+    ) -> tuple[ScopeToken | None, str | None]:
+        """``(token, version)``: the token if one is cached and valid, and the corpus version.
+
+        The version is read **before** any rows are, in the same round trip as the entry. A write
+        that commits after that read moves the version on, so what this resolution stores is never
+        served again; one that committed before it is in the rows this resolution loads.
+        """
         if self.cache is None:
-            return None
+            return None, None
         try:
-            raw = await self.cache.get(self._key(principal, request))
-            if raw is None:
-                return None
-            token = ScopeToken.from_json(raw)
-        except Exception:  # a failing or corrupt cache is a miss (§11.4)
-            return None
+            raw, version = await asyncio.gather(
+                self.cache.get(self._key(principal, request)),
+                self.cache.scope_version(principal.tenant_id),
+            )
+        except Exception:  # a failing cache is a miss (§11.4)
+            return None, None
+        if raw is None or version is None:
+            return None, version
+        try:
+            stored, _, body = raw.partition(_VERSION_SEP)
+            if stored != version:  # a collection write since this entry was made
+                return None, version
+            token = ScopeToken.from_json(body)
+        except Exception:  # a corrupt entry is a miss (§11.4)
+            return None, version
         fresh = now - token.resolved_at < timedelta(seconds=self.cache_ttl_seconds)
         mine = (
             token.tenant_id == principal.tenant_id and token.principal_id == principal.principal_id
         )
-        return token if fresh and mine and now < token.expires_at else None
+        live = fresh and mine and now < token.expires_at
+        return (token if live else None), version
 
     async def _store_cache(
-        self, principal: Principal, request: ScopeRequest, token: ScopeToken
+        self,
+        principal: Principal,
+        request: ScopeRequest,
+        token: ScopeToken,
+        version: str | None,
     ) -> None:
-        if self.cache is None:
+        if self.cache is None or version is None:  # nothing can vouch for the entry: do not store
             return
         try:
             await self.cache.set(
-                self._key(principal, request), token.to_json(), self.cache_ttl_seconds
+                self._key(principal, request),
+                f"{version}{_VERSION_SEP}{token.to_json()}",
+                self.cache_ttl_seconds,
             )
         except Exception:  # noqa: S110 - cache write is best effort
             pass

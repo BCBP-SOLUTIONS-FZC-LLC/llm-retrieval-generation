@@ -30,6 +30,21 @@ class TenderAccessRefused(ScopeError):  # noqa: N818
     """TAC-4 refused the caller (a 4xx): a configuration or code fault, not an outage. No retry."""
 
 
+class PhysicalCollectionMissing(ScopeError):  # noqa: N818
+    """The vector store answered ``404``: no such collection (or shard) holds this one's points.
+
+    Qdrant's answer, not an outage. What it means depends on the collection: for one that Ingestion
+    has been writing to it is a fault and stays a failed search; for the ``reference`` collection,
+    which exists as a row from the start but is loaded only when the platform decides to, it is an
+    empty corpus. The caller decides, so this carries what it needs to.
+    """
+
+    def __init__(self, collection_id: object, collection_type: str) -> None:
+        super().__init__(f"no vector collection for {collection_type} collection {collection_id}")
+        self.collection_id = collection_id
+        self.collection_type = collection_type
+
+
 class ScopeExpired(ScopeError):  # noqa: N818
     """An expired token cannot build a filter (SCOPE-3). Callers re-resolve."""
 

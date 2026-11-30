@@ -174,3 +174,16 @@ def test_iam_services_have_their_own_address_and_fall_back_to_the_shared_one() -
         "http://up.test",
     )
     assert split.iam_base_url == "http://om.test"
+
+
+def test_the_orphan_object_age_floor_cannot_be_configured_below_an_hour() -> None:
+    """Below it an object between its put and its commit could be deleted as an orphan."""
+    import pytest
+    from pydantic import ValidationError
+
+    from rag.infrastructure.config import Settings
+
+    assert Settings(orphan_object_min_age_seconds=3600).orphan_object_min_age_seconds == 3600
+    for bad in (1, 60, 3599, 0, -1):
+        with pytest.raises(ValidationError):
+            Settings(orphan_object_min_age_seconds=bad)

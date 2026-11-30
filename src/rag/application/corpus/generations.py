@@ -15,7 +15,13 @@ from rag.application.corpus.events import (
     collection_status_changed,
     index_generation_activated,
 )
-from rag.application.corpus.ports import Clock, CorpusRepositories, PointCounter, utc_now
+from rag.application.corpus.ports import (
+    Clock,
+    CorpusRepositories,
+    PointCounter,
+    ScopeInvalidator,
+    utc_now,
+)
 from rag.application.shared.events import EventPublisher
 from rag.application.shared.ports import TransactionRunner, TxHandle
 from rag.domain.corpus.collection import Collection
@@ -40,14 +46,25 @@ class ActivateIndexGeneration:
         events: EventPublisher,
         *,
         clock: Clock = utc_now,
+        scope_cache: ScopeInvalidator | None = None,
     ) -> None:
         self._tx, self._r, self._events, self._clock = tx, repos, events, clock
+        self._scope_cache = scope_cache
 
     async def execute(self, cmd: ActivateGenerationCommand) -> ActivationDto:
-        """Idempotent for an already-active generation (LD-37); stale versions conflict."""
-        return await self._tx.run_in_tx(lambda tx: self._run(tx, cmd))
+        """Idempotent for an already-active generation (LD-37); stale versions conflict.
 
-    async def _run(self, tx: TxHandle, cmd: ActivateGenerationCommand) -> ActivationDto:
+        A scope token binds the active generation, so the collection's tenant (the PLATFORM
+        sentinel for a reference collection, which every tenant reads) loses its cached scopes.
+        """
+        dto, owner = await self._tx.run_in_tx(lambda tx: self._run(tx, cmd))
+        if self._scope_cache is not None:
+            await self._scope_cache.invalidate_scope(owner)
+        return dto
+
+    async def _run(
+        self, tx: TxHandle, cmd: ActivateGenerationCommand
+    ) -> tuple[ActivationDto, UUID]:
         c = await self._r.collections.get(tx, cmd.collection_id)
         if c is None:
             raise CollectionNotFound(f"No collection {cmd.collection_id}.")
@@ -57,7 +74,7 @@ class ActivateIndexGeneration:
 
         if gen.status is IndexGenerationStatus.ACTIVE:  # a retry after a lost response
             previous = await self._r.generations.latest_retired_before(tx, c.id, gen.generation)
-            return ActivationDto(gen.generation, previous, c.record_version)
+            return ActivationDto(gen.generation, previous, c.record_version), c.tenant_id
         if c.status is CollectionStatus.FROZEN:
             raise CollectionFrozen()
         if c.status is CollectionStatus.PURGING:
@@ -85,25 +102,40 @@ class ActivateIndexGeneration:
         if version is None:
             raise OptimisticLockConflict("The collection changed; re-resolve and retry.")
         await self._events.publish(tx, index_generation_activated(c, activated, previous))
-        return ActivationDto(gen.generation, previous, version)
+        return ActivationDto(gen.generation, previous, version), c.tenant_id
 
 
 class BumpPurgeEpoch:
     """C-I6: atomic increment, no `record_version` (§5.7.16, LD-98)."""
 
-    def __init__(self, tx: TransactionRunner, repos: CorpusRepositories) -> None:
-        self._tx, self._r = tx, repos
+    def __init__(
+        self,
+        tx: TransactionRunner,
+        repos: CorpusRepositories,
+        *,
+        scope_cache: ScopeInvalidator | None = None,
+    ) -> None:
+        self._tx, self._r, self._scope_cache = tx, repos, scope_cache
 
     async def execute(self, collection_id: UUID) -> PurgeEpochDto:
-        """The new epoch, or ``COLLECTION_NOT_FOUND``."""
+        """The new epoch, or ``COLLECTION_NOT_FOUND``.
 
-        async def work(tx: TxHandle) -> PurgeEpochDto:
+        A scope token binds the epoch, and a retrieval set is cached under it (§11.3), so a stale
+        token would keep serving a set that cites erased content. The collection's tenant (the
+        PLATFORM sentinel for a reference collection) loses its cached scopes.
+        """
+
+        async def work(tx: TxHandle) -> tuple[PurgeEpochDto, UUID]:
             epoch = await self._r.collections.bump_purge_epoch(tx, collection_id)
-            if epoch is None:
+            collection = await self._r.collections.get(tx, collection_id)
+            if epoch is None or collection is None:
                 raise CollectionNotFound(f"No collection {collection_id}.")
-            return PurgeEpochDto(epoch)
+            return PurgeEpochDto(epoch), collection.tenant_id
 
-        return await self._tx.run_in_tx(work)
+        dto, owner = await self._tx.run_in_tx(work)
+        if self._scope_cache is not None:
+            await self._scope_cache.invalidate_scope(owner)
+        return dto
 
 
 class ReportMigrationResult:
@@ -117,18 +149,33 @@ class ReportMigrationResult:
         points: PointCounter,
         *,
         clock: Clock = utc_now,
+        scope_cache: ScopeInvalidator | None = None,
     ) -> None:
         self._tx, self._r, self._events = tx, repos, events
-        self._points, self._clock = points, clock
+        self._points, self._clock, self._scope_cache = points, clock, scope_cache
 
     async def execute(self, cmd: MigrationResultCommand) -> MigrationResultDto:
-        """Idempotent on ``migration_id``; ``points_copied`` is checked, not trusted."""
-        return await self._tx.run_in_tx(lambda tx: self._run(tx, cmd))
+        """Idempotent on ``migration_id``; ``points_copied`` is checked, not trusted.
 
-    async def _run(self, tx: TxHandle, cmd: MigrationResultCommand) -> MigrationResultDto:
+        The cutover supersedes one collection and activates another in one transaction, so the
+        tenant's cached scopes go (a failure moves nothing that is in scope, and drops them anyway).
+        """
+        dto, owner = await self._tx.run_in_tx(lambda tx: self._run(tx, cmd))
+        if self._scope_cache is not None:
+            await self._scope_cache.invalidate_scope(owner)
+        return dto
+
+    async def _run(
+        self, tx: TxHandle, cmd: MigrationResultCommand
+    ) -> tuple[MigrationResultDto, UUID]:
         target = await self._r.collections.get(tx, cmd.collection_id, lock=True)
         if target is None:
             raise CollectionNotFound(f"No collection {cmd.collection_id}.")
+        return await self._apply(tx, cmd, target), target.tenant_id
+
+    async def _apply(
+        self, tx: TxHandle, cmd: MigrationResultCommand, target: Collection
+    ) -> MigrationResultDto:
         if not target.is_promotion_target or target.migration_id != cmd.migration_id:
             raise MigrationMismatch("migration_id is not the attempt recorded on the target.")
 

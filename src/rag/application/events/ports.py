@@ -28,6 +28,14 @@ class ProfileCache(Protocol):
         ...
 
 
+class UserContextCache(Protocol):
+    """``{tenant}:llmctx:{user}``: the user's layer-3 prompt context, cached 300 s (§11.1)."""
+
+    async def evict(self, tenant_id: UUID, user_id: UUID) -> None:
+        """Drop the user's entry; idempotent."""
+        ...
+
+
 class PlacementCache(Protocol):
     """``{tenant}:coll:{id}`` entries, evicted on any ``purge_epoch`` bump (§11.1)."""
 

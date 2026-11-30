@@ -94,11 +94,23 @@ class FakeTac4:
 
 
 class DictCache:
-    """In-memory ``ScopeCache``; ``broken`` makes every call raise."""
+    """In-memory ``ScopeCache`` and ``ScopeInvalidator``; ``broken`` makes every call raise.
+
+    The corpus version joins the tenant's counter and the platform's, as ``ValkeyCache`` does.
+    """
 
     def __init__(self) -> None:
         self.data: dict[str, str] = {}
+        self.versions: dict[UUID, int] = {}
         self.broken = False
+
+    async def scope_version(self, tenant_id: UUID) -> str | None:
+        if self.broken:
+            raise ConnectionError("valkey down")
+        return f"{self.versions.get(tenant_id, 0)}.{self.versions.get(PLATFORM, 0)}"
+
+    async def invalidate_scope(self, tenant_id: UUID) -> None:
+        self.versions[tenant_id] = self.versions.get(tenant_id, 0) + 1
 
     async def get(self, key: str) -> str | None:
         if self.broken:

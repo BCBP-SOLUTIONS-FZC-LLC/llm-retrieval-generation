@@ -19,6 +19,7 @@ HTTP_CLIENT_HOMES = (
     "rag.infrastructure.gateway",
     "rag.infrastructure.tender",
     "rag.infrastructure.iam",
+    "rag.infrastructure.entitlements",  # ENT-I1: a peer service, never an inference backend
 )
 GATEWAY_URL_HOMES = (
     "rag.infrastructure.gateway",
@@ -174,6 +175,8 @@ def test_checker_catches_dep_1_to_4() -> None:
         "DEP-2: rag.application.retrieval.r imports HTTP client httpx",
     ]
     assert not violations({"rag.infrastructure.gateway.c": "import httpx"})
+    assert not violations({"rag.infrastructure.entitlements.c": "import httpx"})
+    assert violations({"rag.infrastructure.scope.c": "import httpx"})  # no other home
     assert violations({"rag.application.corpus.u": "from rag.application.retrieval import x"})
     assert violations({"rag.application.verification.u": "from rag.application.retrieval import x"})
     assert not violations(

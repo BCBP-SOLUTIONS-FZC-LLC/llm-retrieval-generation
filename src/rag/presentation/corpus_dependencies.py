@@ -26,6 +26,7 @@ from rag.application.corpus.ports import (
     CorpusRepositories,
     ModelCatalogue,
     PointCounter,
+    ScopeInvalidator,
     ScopeResolver,
 )
 from rag.application.corpus.queries import GetCollection, ListCollections, ListGrants
@@ -80,11 +81,14 @@ def build_corpus_services(
     scope: ScopeResolver | None = None,
     points: PointCounter | None = None,
     catalogue: ModelCatalogue | None = None,
+    scope_cache: ScopeInvalidator | None = None,
 ) -> CorpusServices:
     """Wire the use cases over ``tx`` (the ``llm_corpus`` runner).
 
     The keyword arguments replace the defaults. ``corpusscope`` supplies ``scope`` and ``points``
     when it lands (the defaults fail closed); tests supply fakes, ``repos`` and ``events`` too.
+    ``scope_cache`` is the Valkey the resolver reads (``None`` with no ``VALKEY_URL``): the use
+    cases that write collections drop the tenant's cached scopes through it, after their commit.
     """
     repos = repos or CorpusRepositories(
         collections=PgCollectionRepository(),
@@ -99,25 +103,29 @@ def build_corpus_services(
     points = points or UnavailablePointCounter()
     namespace = UUID(settings.collection_namespace)
     return CorpusServices(
-        resolve=ResolveOrCreateCollection(tx, repos, events, namespace=namespace),
+        resolve=ResolveOrCreateCollection(
+            tx, repos, events, namespace=namespace, scope_cache=scope_cache
+        ),
         placement=GetCollectionPlacement(tx, repos),
-        activate=ActivateIndexGeneration(tx, repos, events),
-        bump_purge_epoch=BumpPurgeEpoch(tx, repos),
-        migration_result=ReportMigrationResult(tx, repos, events, points),
+        activate=ActivateIndexGeneration(tx, repos, events, scope_cache=scope_cache),
+        bump_purge_epoch=BumpPurgeEpoch(tx, repos, scope_cache=scope_cache),
+        migration_result=ReportMigrationResult(tx, repos, events, points, scope_cache=scope_cache),
         get_retention=GetRetention(tx, repos),
         put_retention=PutRetention(tx, repos, scope),
         list_collections=ListCollections(tx, repos, scope),
         get_collection=GetCollection(tx, repos, scope),
         list_grants=ListGrants(tx, repos, scope, bound_seconds=settings.scope_cache_ttl_seconds),
         models=GetModelCatalogue(catalogue or HttpModelCatalogue(settings)),
-        apply_tenant_state=ApplyTenantState(tx, repos, events),
-        offboard_tenant=OffboardTenant(tx, repos, events),
+        apply_tenant_state=ApplyTenantState(tx, repos, events, scope_cache=scope_cache),
+        offboard_tenant=OffboardTenant(tx, repos, events, scope_cache=scope_cache),
         purge_tenant_corpus=PurgeTenantCorpus(
             tx, repos, soak_days=settings.tenant_purge_soak_days, dr_mode=settings.dr_mode
         ),
-        restrict_tender=RestrictTender(tx, repos, events, namespace=namespace),
-        tender_departments=ApplyTenderDepartments(tx, repos, events),
-        begin_tender_purge=BeginTenderPurge(tx, repos, events),
+        restrict_tender=RestrictTender(
+            tx, repos, events, namespace=namespace, scope_cache=scope_cache
+        ),
+        tender_departments=ApplyTenderDepartments(tx, repos, events, scope_cache=scope_cache),
+        begin_tender_purge=BeginTenderPurge(tx, repos, events, scope_cache=scope_cache),
         close_tender=CloseTender(tx, repos, events),
     )
 

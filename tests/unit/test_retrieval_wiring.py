@@ -12,7 +12,13 @@ from tests.api.test_lifespan import FakePool
 from tests.support_scope import T0, TENANT, principal, resolver, row
 
 from rag.application.retrieval.ports import SearchHalfError
-from rag.corpusscope import DenseHit, ScopeRequest, ScopeStoreUnavailable
+from rag.corpusscope import (
+    DenseHit,
+    PhysicalCollectionMissing,
+    QdrantScopedReader,
+    ScopeRequest,
+    ScopeStoreUnavailable,
+)
 from rag.domain.corpus.collection import Collection
 from rag.domain.retrieval.plan import StructuralFilters
 from rag.domain.shared.errors import DomainError, ErrorCode
@@ -201,3 +207,131 @@ async def test_a_scope_without_a_token_cannot_search() -> None:
         await QdrantDenseSearch(StubReader(), CircuitBreaker()).search(  # type: ignore[arg-type]
             scope, [0.1], limit=1, filters=StructuralFilters()
         )
+
+
+# --- the reference collection is a row from the start and a Qdrant collection only when loaded --
+
+
+class MissingStub(StubReader):
+    """A reader whose vector store has no collection for the ids in ``missing``."""
+
+    def __init__(self, scope: Any, *missing: Any) -> None:
+        super().__init__()
+        self.types = {c.id: c.type for c in scope.collections}
+        self.missing = set(missing)
+
+    async def dense_search(self, token, cid, vector, limit, **kw):  # type: ignore[no-untyped-def]
+        if cid in self.missing:
+            raise PhysicalCollectionMissing(cid, self.types[cid])
+        return await super().dense_search(token, cid, vector, limit, **kw)
+
+    async def count(self, token, cid, *, now, entity_type=None, document_role=None):  # type: ignore[no-untyped-def]
+        if cid in self.missing:
+            raise PhysicalCollectionMissing(cid, self.types[cid])
+        return await super().count(
+            token, cid, now=now, entity_type=entity_type, document_role=document_role
+        )
+
+
+async def test_an_unloaded_reference_collection_is_an_empty_corpus_not_a_failed_search() -> None:
+    """Migration 0005 puts the row in every tenant's scope; Qdrant has no collection for it yet.
+
+    Without this every tenant's dense half would fail, degrade every search to lexical-only, and
+    open the breaker for all of them.
+    """
+    scope = await scope_of(row("tenant"), row("reference"))
+    (ref,) = [c for c in scope.collections if c.type == "reference"]
+    (own,) = [c for c in scope.collections if c.type == "tenant"]
+    reader = MissingStub(scope, ref.id)
+    reader.hits = {own.id: [DenseHit("1", 0.5, payload(1))]}
+    breaker = CircuitBreaker()
+    search = QdrantDenseSearch(reader, breaker, clock=lambda: T0)  # type: ignore[arg-type]
+    for _ in range(10):  # more than the breaker's five: none of them counts as a failure
+        hits = await search.search(scope, [0.1], limit=5, filters=StructuralFilters())
+        assert [h.chunk_id for h in hits] == ["v1:1"]
+    assert not breaker.is_open
+
+
+async def test_a_scope_of_only_the_unloaded_reference_searches_to_nothing() -> None:
+    scope = await scope_of(row("reference"))
+    (ref,) = scope.collections
+    search = QdrantDenseSearch(MissingStub(scope, ref.id), CircuitBreaker())  # type: ignore[arg-type]
+    assert await search.search(scope, [0.1], limit=5, filters=StructuralFilters()) == []
+
+
+@pytest.mark.parametrize("kind", ["tender", "tenant"])
+async def test_a_missing_collection_of_anything_else_is_still_a_failed_search(kind: str) -> None:
+    """Only the reference collection may be absent from Qdrant: for the rest it is a fault."""
+    scope = await scope_of(row(kind), row("reference"))
+    (broken,) = [c for c in scope.collections if c.type == kind]
+    search = QdrantDenseSearch(MissingStub(scope, broken.id), CircuitBreaker())  # type: ignore[arg-type]
+    with pytest.raises(SearchHalfError):
+        await search.search(scope, [0.1], limit=5, filters=StructuralFilters())
+
+
+async def test_the_entity_count_treats_an_unloaded_reference_as_zero_and_nothing_else() -> None:
+    scope = await scope_of(row("tender"), row("reference"))
+    (ref,) = [c for c in scope.collections if c.type == "reference"]
+    (own,) = [c for c in scope.collections if c.type == "tender"]
+    reader = MissingStub(scope, ref.id)
+    reader.counts[("standard", None)] = 3
+    inspector = QdrantPointInspector(reader, CircuitBreaker())  # type: ignore[arg-type]
+    assert await inspector.count(scope, entity_type="standard") == 3  # the tender's alone
+    reader.missing = {own.id}
+    with pytest.raises(SearchHalfError):
+        await inspector.count(scope, entity_type="standard")
+
+
+async def test_the_missing_reference_is_logged_once_a_minute_not_once_a_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from rag.infrastructure.retrieval import qdrant as adapter
+
+    lines: list[tuple[str, dict[str, Any]]] = []
+
+    class Rec:
+        def warning(self, event: str, **fields: Any) -> None:
+            lines.append((event, fields))
+
+    clock = [1000.0]
+    monkeypatch.setattr(adapter, "log", Rec())
+    monkeypatch.setattr(adapter.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(adapter, "_last_missing_logged", float("-inf"))
+    scope = await scope_of(row("reference"))
+    (ref,) = scope.collections
+    search = QdrantDenseSearch(MissingStub(scope, ref.id), CircuitBreaker())  # type: ignore[arg-type]
+    for _ in range(3):
+        await search.search(scope, [0.1], limit=5, filters=StructuralFilters())
+    assert [e for e, _ in lines] == ["reference_collection_not_loaded"]
+    assert lines[0][1] == {"collection_id": str(ref.id)}  # an id and nothing else (OBS-2)
+    clock[0] += 61
+    await search.search(scope, [0.1], limit=5, filters=StructuralFilters())
+    assert len(lines) == 2
+
+
+async def test_the_reader_names_a_404_and_passes_every_other_failure_through() -> None:
+    """Qdrant's own answer for a missing collection, as the real client raises it."""
+    from qdrant_client.http.exceptions import UnexpectedResponse
+
+    scope = await scope_of(row("reference"))
+    (ref,) = scope.collections
+
+    class Client:
+        def __init__(self, status: int) -> None:
+            self.status = status
+
+        async def query_points(self, **_: Any) -> Any:
+            raise UnexpectedResponse(self.status, "x", b"", {})  # type: ignore[arg-type]
+
+        async def count(self, **_: Any) -> Any:
+            raise UnexpectedResponse(self.status, "x", b"", {})  # type: ignore[arg-type]
+
+    token = scope.handle
+    for status, expected in ((404, PhysicalCollectionMissing), (500, UnexpectedResponse)):
+        reader = QdrantScopedReader(Client(status))  # type: ignore[arg-type]
+        with pytest.raises(expected) as dense:
+            await reader.dense_search(token, ref.id, [0.1], 5, now=T0)
+        with pytest.raises(expected):
+            await reader.count(token, ref.id, now=T0)
+        if status == 404:
+            assert (dense.value.collection_id, dense.value.collection_type) == (ref.id, "reference")

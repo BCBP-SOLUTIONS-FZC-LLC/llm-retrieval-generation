@@ -32,6 +32,7 @@ instance** (`0002`, `0003`, ... in merge order, no gaps, never renumbered). Name
 | `0003_generation_events_sweeps` | | outbox grants (`rag_app`: S/I/U/D, `rag_activity`: INSERT + sequence); `rag_sweeper` on `artefacts`, `generation_runs`, `retrieval_sets`, `graph_checkpoints`, `artefact_audit_chain` |
 | `0004_tender_departments` | `tender_departments`: one row per Tender with Tender's version and the working and the shared department ids; RLS + FORCE; `rag_app` S/I/U/D, `rag_activity` S | |
 | `0004_generation_workflows` | | `uq_run_workflow` (RUN-2: one run row per `workflow_id`), `idx_fc_section` |
+| `0005_reference_seed` | the reference collection and its generation 1 (rev 2.164): one explicit transaction, `PLATFORM` tenant setting `LOCAL`, `trg_generation_transition` off for the one insert and on again; idempotent; the down removes exactly those two rows | |
 | `0005_generation_schema_violation_reason` | | `run_failure_reason` gains `schema_violation` (R-4); the down rebuilds the type, a row holding the value reads `internal` |
 | `0006_generation_worker_pool_support` | | `run_failure_reason` gains `tenant_suspended` (the down rebuilds the type, a row holding the value reads `internal`); `generation_runs.suspended_at`; `rag_sweeper` reads `status` and `updated_at` of `generation_runs`; `rag_activity` may `DELETE` an `artefact_sections` row, and the trigger `reject_unsafe_section_delete` refuses any section that is not `pending` or that holds a version |
 | `0007_audit_source_service_default` | | `artefact_audit_chain.source_service` defaults to `llm-retrieval-generation` (was `llm-rag-service`); the default only, rows already written keep their value; the down restores the old default |
@@ -41,7 +42,7 @@ The LLD's phase split (§4.11: tables, then FKs, then triggers/RLS, then seed) i
 file creates its tables, then the foreign keys to tables that already exist, then triggers, indexes, RLS
 (`ENABLE` + `FORCE` + policy) and grants. A foreign key to a table a later slice creates (the `artefacts` <->
 `artefact_versions` <-> `generation_runs` cycle, `ART-2`, `AS-3`) is added by the later file with `ALTER TABLE`.
-The corpus seed (reference collection + generation 1, `IG-3`, `COL-3`) is the corpus slice's last file.
+The corpus seed (reference collection + generation 1, `IG-3`, `COL-3`) is `0005_reference_seed`.
 
 ## Conventions for DDL migrations
 
@@ -69,9 +70,11 @@ The corpus seed (reference collection + generation 1, `IG-3`, `COL-3`) is the co
   table, no write. The platform creates the sweep enumeration logins as members of it.
 * `0002_corpus_tables` adds `collections.migration_id uuid` (nullable, set on a promotion target). The LLD
   (§5.7.16) defers it to Phase 2, but C-I8's `409 MIGRATION_MISMATCH` has nothing to compare against without it.
-* The corpus seed (reference collection + generation 1, §4.11 `0005`) is not written yet: `reject_generation_transition`
-  admits an INSERT only from `rag_app` / `rag_activity`, and the migration role is neither, so it needs a decision
-  on how a migration may write as `rag_app` (or a platform-run provisioning job).
+* The corpus seed (reference collection + generation 1, rev 2.164) is `0005_reference_seed`.
+  `reject_generation_transition` admits an `active` INSERT only from `rag_app` / `rag_activity`, and the migration runs as
+  `rag_owner`, which is neither. The file therefore switches that one trigger off for the single `INSERT` and on again; the file is an explicit `BEGIN` … `COMMIT`, atomic whether the runner sends it whole or split after every `;` (the trigger switch holds an `ACCESS EXCLUSIVE` lock until
+  commit, so no other session sees it off, and a failure rolls it back). A test checks the trigger is enabled afterwards and still
+  refuses an outsider. Chosen over granting `rag_app` to `rag_owner` (a standing change to who may write generations).
 * The outbox schema (`eventcommon.apply_schema`) is applied to `llm_corpus` as well as `llm_generation`: corpus
   events (`IndexGenerationActivated`, `Collection*`) are enqueued on the connection of the `llm_corpus` transaction
   that changes the state (EVT-8, OBX-1), and one transaction cannot span both databases. One relay per table

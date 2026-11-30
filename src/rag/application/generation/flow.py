@@ -136,6 +136,8 @@ class AdmissionRequest:
     """Echoed on the events, never inferred (LD-83)."""
     pinned_pack_version: str | None = None
     """A run in flight re-reads the pack version it pinned at start (ASYNC-3), never the latest."""
+    dedicated_queue: bool | None = None
+    """The queue choice made for this start (``choose_dedicated``), stored with the run."""
     domain: str | None = None
     """The Domain key the request named (Tender HLD TND-D126); the profile is read for it."""
 
@@ -575,6 +577,7 @@ class AdmitGeneration:
             outline_gate=req.outline_gate or bundle.domain_profile.outline_gate_required,
             extras=dict(req.extras or {}),
             recipients=tuple((r.kind, r.id) for r in req.recipients),
+            dedicated_queue=req.dedicated_queue,
         )
         run = GenerationRun(
             id=run_id,
