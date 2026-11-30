@@ -87,6 +87,39 @@ See [`runbook-audit-chain-break.md`](../runbook-audit-chain-break.md).
 3. Is the Worker Pool up (pods polling the run's queue, `llm-generation*` or `llm-extraction*`)? Temporal's UI shows the workflow under the run's `workflow_id` (`generation_runs.workflow_id`).
 4. A workflow that is gone: restart it with W-8 (`POST /api/v1/operator/generations/{id}/rematerialise`, operator only, ticket required). It accepts a `generating` run; a live workflow answers `409`, so a healthy run is never started twice, and the new workflow continues from `current_stage` and skips every finished section.
 
+### RagZombieRuns *(proposed)*
+
+**Meaning.** The `zombie-runs` sweep (CronJob, hourly, exit code `2`) found a run parked in `suspended` or `awaiting_outline_approval` for `ZOMBIE_RUN_SECONDS` (default 3,600) whose workflow is not running: Temporal lost it, or it ended without the row hearing. Nothing else would ever reap it. It alerts and changes nothing (LLD §21.2, rev 2.165).
+
+**Triage.**
+1. The log line `ALERT zombie_run` names `tenant_id`, `run_id`, `artefact_id`, `status`, `failure_reason` and `waiting_since`. A run `suspended` with `tenant_suspended` or `quota_exhausted` is lost like any other: its pause would never end.
+2. **Exit code 1, no alert, is not this.** It means the engine could not answer (the sweep never reads that as "not running") or a tenant failed: check `TEMPORAL_ADDRESS`, the namespace and the cluster before anything else.
+3. A workflow that is gone and should go on: restart it with W-8 (`POST /api/v1/operator/generations/{id}/rematerialise`, operator only, ticket required). It continues from `current_stage` and re-arms the gate timer from `gate_expires_at`. A run nobody wants: cancel it (W-5).
+4. Is it a pattern after a Temporal restore? Check the namespace first: a restore to an earlier point loses every workflow created after it, and the rows still say what they said.
+5. The workers propose that the sweep restart lost runs itself; this LLD keeps it a human decision (open for the TL, rev 2.165).
+
+### RagOrphanObjects *(proposed)*
+
+**Meaning.** The `orphan-objects` sweep (CronJob, daily, exit code `2`) refused to delete a tenant's rendered section objects: `ALERT orphan_objects_not_deleted` with `unreferenced`, `aged` and a `reason`. It deletes nothing in that case. The reasons: *the tenant has no artefact row* (a purged tenant's leftovers, an unbound scope, or a restore that lost the tenant) and *most of its objects look orphaned* (over half of at least 20 aged objects, which is restore skew and not failed puts).
+
+**Triage.**
+1. Is a restore in progress or recent? Set `DR_MODE=true` (it disables this sweep) and follow the restore runbook: an object the restored database has not heard of yet is not garbage.
+2. Purged tenant: `tenant_lifecycle` in `llm_corpus` says `purged` and the objects remain, so the purge's S3 step failed: re-run the tenant purge, do not delete by hand under this alert.
+3. Otherwise compare a sample of the keys with `artefact_section_versions.content_ref` for the tenant. Nothing is deleted until a person has looked.
+4. A clean run logs `orphan_objects_deleted` with a count and no alert: failed puts, collected after `ORPHAN_OBJECT_MIN_AGE_SECONDS` (24 h).
+
+### RagScopeCacheEvictionFailed *(proposed)*
+
+**Meaning.** `scope_cache_eviction_failed` (a warning, once per failed eviction): a collection write committed but Valkey could not drop the tenant's cached scope resolutions, so a stale scope can be served for up to the cache's 60 s (LLD §11.2). Most often Valkey is down, which also bypasses every cache.
+
+**Triage.** Valkey reachable from the API pods? A burst of these around a freeze, a purge or a cutover is the case that matters; a steady trickle with Valkey up is a bug. `cache_unavailable` and the cache-failure metric tell the same story from the other side.
+
+### RagEntitlementsRefused *(proposed)*
+
+**Meaning.** `ALERT entitlements_refused`: ENT-I1 answered `401`, `403` or another `4xx`, so Entitlements is not admitting this service. Runs start on the last answer held for the tenant or on the plan, and never on "no grant" (LLD rev 2.159, 2.169). Only possible once `ENTITLEMENTS_BASE_URL` is set.
+
+**Triage.** The mesh sidecar on `tender-app` (LLD §20 OQ-118), the ServiceAccount `llm-retrieval-generation` and the pod label `app.kubernetes.io/name: llm-retrieval-generation`, and whether Entitlements has deployed its admission in this environment. Clear `ENTITLEMENTS_BASE_URL` to go back to the plan alone while it is fixed. `entitlements_unavailable` (a warning) is the same path for a timeout or a `5xx`.
+
 ### LLMOutboxLag
 
 **Built (rev 2.160).** `deploy/helm/templates/prometheusrule.yaml`, off by default (`prometheusRule.enabled`): `platform_outbox_oldest_pending_age` above `prometheusRule.outboxOldestPendingSeconds` (300) for 2 minutes, severity sev3. The gauge is eventcommon's and is set by the relay, which runs only in the API pods, so it needs the ServiceMonitor on. It does not fire if the metric is not scraped at all.
@@ -101,7 +134,7 @@ See [`runbook-audit-chain-break.md`](../runbook-audit-chain-break.md).
 
 **Triage.**
 1. `python -m rag.infrastructure.sweeps tenant-purge` (phase two) and `stalled-promotions`.
-2. `DR_MODE=true` disables the tenant purge and four destructive sweeps in the use case itself — confirm it is not set.
+2. `DR_MODE=true` disables the tenant purge and the four destructive sweeps (orphan artefacts, stalled generations, retrieval sets, orphan objects) in the use case itself — confirm it is not set.
 3. Known gap: tenant purge does not yet reach Valkey keys or evaluation samples (§21.1).
 
 ## Dependencies

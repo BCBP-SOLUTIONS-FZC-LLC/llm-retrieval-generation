@@ -8,7 +8,9 @@ from typing import Any
 from uuid import UUID
 
 from qdrant_client import AsyncQdrantClient
+from qdrant_client.http.exceptions import UnexpectedResponse
 
+from rag.corpusscope.errors import PhysicalCollectionMissing
 from rag.corpusscope.filters import count_filter, search_filter
 from rag.corpusscope.token import ScopeToken
 
@@ -53,14 +55,19 @@ class QdrantScopedReader:
         flt = search_filter(
             token, collection_id, now=now, document_roles=document_roles, language=language
         )
-        response = await self._client.query_points(
-            collection_name=c.physical_collection,
-            query=vector,
-            query_filter=flt,
-            limit=limit,
-            with_payload=True,
-            shard_key_selector=c.shard_key,
-        )
+        try:
+            response = await self._client.query_points(
+                collection_name=c.physical_collection,
+                query=vector,
+                query_filter=flt,
+                limit=limit,
+                with_payload=True,
+                shard_key_selector=c.shard_key,
+            )
+        except UnexpectedResponse as exc:
+            if exc.status_code == 404:
+                raise PhysicalCollectionMissing(c.id, c.type) from exc
+            raise
         return [DenseHit(str(p.id), float(p.score), dict(p.payload or {})) for p in response.points]
 
     async def count(
@@ -77,10 +84,15 @@ class QdrantScopedReader:
         flt = count_filter(
             token, collection_id, now=now, entity_type=entity_type, document_role=document_role
         )
-        result = await self._client.count(
-            collection_name=c.physical_collection,
-            count_filter=flt,
-            exact=True,
-            shard_key_selector=c.shard_key,
-        )
+        try:
+            result = await self._client.count(
+                collection_name=c.physical_collection,
+                count_filter=flt,
+                exact=True,
+                shard_key_selector=c.shard_key,
+            )
+        except UnexpectedResponse as exc:
+            if exc.status_code == 404:
+                raise PhysicalCollectionMissing(c.id, c.type) from exc
+            raise
         return int(result.count)

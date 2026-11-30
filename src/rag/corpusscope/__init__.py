@@ -5,6 +5,7 @@ Vendored library: depends on the standard library, ``pydantic`` and ``qdrant_cli
 
 from rag.corpusscope.errors import (
     FilterError,
+    PhysicalCollectionMissing,
     ScopeError,
     ScopeExpired,
     ScopeLevelInsufficient,
@@ -42,6 +43,7 @@ __all__ = [
     "DenseHit",
     "FilterError",
     "Level",
+    "PhysicalCollectionMissing",
     "Principal",
     "QdrantScopedReader",
     "ScopeCache",

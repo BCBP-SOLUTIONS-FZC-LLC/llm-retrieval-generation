@@ -42,7 +42,7 @@ ASYNCAPI_HTML = ROOT / "api" / "asyncapi.html"
 QUEUES: dict[str, list[str]] = {
     "llm-document-rag-q": ["DocumentPurged"],
     "domainprofile-llm-invalidate-q": ["DomainProfilePublished"],
-    "membership-rag-q": ["TenantMembershipsPurged", "TenantStateChanged"],
+    "membership-rag-q": ["MembershipRevoked", "TenantMembershipsPurged", "TenantStateChanged"],
     "tender-rag-q": sorted(
         t for t in CONSUMED if t.startswith("Tender") and not t.startswith("Tenant")
     ),

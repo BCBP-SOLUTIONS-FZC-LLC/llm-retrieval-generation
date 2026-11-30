@@ -21,10 +21,10 @@ src/rag/
     generation/                flow (AdmitGeneration, RunLifecycle, CompleteGeneration), generate (ShortFormEngine),
                                extract, regenerate, refiner, queries, frames, requests, ports
     verification/              verify (VerifySection), gateway (entailer, judge, resampler)
-    workflows/                 start, signals, state, operator, common, bridges, observability, ports
+    workflows/                 start, signals, state, operator, common, bridges, observability, ports, entitlements (DedicatedQueueChoice)
     packs/                     resolve, ports
     events/                    contracts (stdlib only), consumers (use cases), ports
-    sweeps/                    sweeps (eleven sweeps)
+    sweeps/                    sweeps (thirteen sweeps)
     shared/                    events (DomainEvent, EventPublisher), gateway ports, scope, observability, ports
   infrastructure/              imports application, domain, SDKs
     persistence/               pools, migrate, transactions, corpus/, generation/ (repositories, writes, ops, workflows)
@@ -32,6 +32,7 @@ src/rag/
     scope/                     adapter (CorpusScopeAdapter), store
     retrieval/                 qdrant, lexical adapters
     tender/ iam/ temporal/     pack resolver and codec; principals, llm_context, TAC-4; workflow client and factory
+    entitlements/              client (HttpEntitlementsReader, ENT-I1)
     cache/ storage/            Valkey cache and invalidation; S3 content store
     events/                    publisher, routing, relay, consumers, runtime, schemas
     sweeps/                    runner, __main__

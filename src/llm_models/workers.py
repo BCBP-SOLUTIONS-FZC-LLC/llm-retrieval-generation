@@ -55,6 +55,7 @@ _KNOWN = frozenset(
         "instruction",
         "instruction_ref",
         "recipients",
+        "dedicated_queue",
     }
 )
 

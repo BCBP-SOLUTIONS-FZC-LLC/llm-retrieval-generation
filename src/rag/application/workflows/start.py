@@ -23,6 +23,7 @@ from rag.application.generation.flow import (
     request_hash,
 )
 from rag.application.retrieval.scope import ScopeSpec
+from rag.application.workflows.entitlements import DedicatedQueueChoice
 from rag.application.workflows.observability import NullWorkflowObserver, WorkflowObserver
 from rag.application.workflows.ports import (
     WORKFLOW_EXTRACTION,
@@ -43,6 +44,7 @@ from rag.domain.shared.enums import (
 from rag.domain.shared.errors import DomainError, ErrorCode
 from rag.domain.shared.identity import RequestIdentity
 from rag.domain.workflows.ids import require_known_plan, task_queue_for
+from rag.domain.workflows.input import DEDICATED_QUEUE
 
 log = get_logger(__name__)
 
@@ -71,9 +73,15 @@ class QueueNames:
         else:
             names = (self.default, self.enterprise, self.strict)
         given = plan if isinstance(plan, str) else None
+        stored = (run_input or {}).get(DEDICATED_QUEUE)  # the choice made at start, if one was
         try:
             return task_queue_for(
-                given, residency, default=names[0], enterprise=names[1], strict=names[2]
+                given,
+                residency,
+                default=names[0],
+                enterprise=names[1],
+                strict=names[2],
+                dedicated=stored if isinstance(stored, bool) else None,
             )
         except DomainError:  # a stored run, a restart or an operator call: nobody else has alerted
             log.error("ALERT plan_not_recognised", plan=(given or "")[:32])
@@ -158,9 +166,11 @@ class RunStarter:
         workflows: WorkflowClient,
         queues: QueueNames,
         observer: WorkflowObserver | None = None,
+        choice: DedicatedQueueChoice | None = None,
     ) -> None:
         self._workflows, self._queues = workflows, queues
         self._obs = observer or NullWorkflowObserver()
+        self._choice = choice or DedicatedQueueChoice(None)  # no grant source: the plan decides
 
     def require_engine(self) -> None:
         """Refuse before admission where no engine is configured.
@@ -183,6 +193,16 @@ class RunStarter:
         except DomainError:
             log.error("ALERT plan_not_recognised", plan=(plan or "")[:32])
             raise
+
+    async def choose_dedicated(self, identity: RequestIdentity) -> bool | None:
+        """The queue choice for a run about to be admitted, to be stored with it (rule 7).
+
+        Called at W-1, W-6 and A-5, after the plan is known to be recognised. ``None`` for strict
+        residency, which decides the queue alone.
+        """
+        return await self._choice.choose(
+            identity.tenant_id, identity.plan, identity.residency_mode.value
+        )
 
     async def begin(self, run: GenerationRun, workflow_type: str) -> None:
         """Start under the run's own id and input; a repeat the engine absorbs is success."""
@@ -221,6 +241,7 @@ class _AsyncStart:
     ) -> RunHandle:
         self._starter.require_engine()
         self._starter.require_plan(identity.plan)
+        request = replace(request, dedicated_queue=await self._starter.choose_dedicated(identity))
         async with self._obs.span("workflow.admit"):
             adm = await self._admit.execute_async(identity, request)
         replayed = isinstance(adm, AsyncReplayed)

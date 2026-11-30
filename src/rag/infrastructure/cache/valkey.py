@@ -4,15 +4,22 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
+from uuid import UUID, uuid4
 
 import redis.asyncio as redis
 from fastapicommon.logging import get_logger
 
+from rag.corpusscope import PLATFORM
 from rag.infrastructure.config import Settings
 from rag.infrastructure.observability.metrics import cache_failure_hook
 
 log = get_logger("rag.cache")
 LOG_EVERY_SECONDS = 60.0
+
+
+def scope_version_key(tenant_id: UUID) -> str:
+    """The tenant's corpus version (§11.1), tenant-prefixed like every key (§4.10)."""
+    return f"{tenant_id}:scopever"
 
 
 class ValkeyCache:
@@ -66,6 +73,52 @@ class ValkeyCache:
             await self._client.set(key, value, ex=ttl_seconds)
         except Exception as exc:
             self._failed("set", exc)
+        else:
+            self._ok()
+
+    async def scope_version(self, tenant_id: UUID) -> str | None:
+        """The tenant's corpus version, minted on first read; ``None`` where Valkey fails.
+
+        It joins the tenant's own version and the platform's, because the reference collection
+        belongs to every tenant and a write to it must reach all of them. Versions are random and
+        never reused: a counter would let an entry made before a write match again after Valkey
+        evicted the key under memory pressure, and a fresh random value cannot.
+        """
+        keys = (scope_version_key(tenant_id), scope_version_key(PLATFORM))
+        try:
+            versions = await self._client.mget(keys)
+            if any(v is None for v in versions):  # first read, or a key was evicted or flushed
+                for key, held in zip(keys, versions, strict=True):
+                    if held is None:
+                        await self._client.set(key, uuid4().hex, nx=True)
+                versions = await self._client.mget(keys)
+        except Exception as exc:
+            self._failed("get", exc)
+            return None
+        self._ok()
+        parts = [v for v in versions if isinstance(v, str) and v]
+        return ".".join(parts) if len(parts) == len(keys) else None
+
+    async def invalidate_scope(self, tenant_id: UUID) -> None:
+        """Move the corpus version on, so no cached scope resolution is served (§11.1).
+
+        ``PLATFORM`` moves the platform's version, which every tenant's version includes. Called
+        **after** the write committed. Never raises: the write has happened and must not be failed
+        by a cache. A failure is logged every time (it is the one place a revoked scope can outlive
+        the write) and the entry's own 60 s TTL is then the bound.
+        """
+        try:
+            try:
+                await self._client.set(scope_version_key(tenant_id), uuid4().hex)
+            except Exception:  # noqa: BLE001 - one more try: a blip should not cost 60 s of stale scope
+                await self._client.set(scope_version_key(tenant_id), uuid4().hex)
+        except Exception as exc:
+            self._failed("set", exc)
+            log.warning(
+                "scope_cache_eviction_failed",
+                tenant_id=str(tenant_id),
+                error_type=type(exc).__name__,
+            )
         else:
             self._ok()
 

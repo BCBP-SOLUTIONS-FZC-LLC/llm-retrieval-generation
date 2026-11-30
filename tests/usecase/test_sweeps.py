@@ -21,14 +21,16 @@ from tests.support_generation import (
     make_artefact,
 )
 from tests.support_logs import RecordingLog
+from tests.support_workflows import FakeWorkflows, engine_down
 
 from rag.application.corpus.lifecycle import PurgeTenantCorpus
 from rag.application.generation.commands import AppendAuditEntry, PurgeArtefacts
 from rag.application.sweeps import sweeps as s
+from rag.application.sweeps.sweeps import RenderedObject, RenderedPage
 from rag.domain.corpus.tenant_lifecycle import TenantLifecycle, TenantState
 from rag.domain.generation import audit
 from rag.domain.generation.audit import AuditEntry, AuditEntryDraft
-from rag.domain.generation.ops import FailedArtefact, QuietRun, StuckArtefact
+from rag.domain.generation.ops import FailedArtefact, QuietRun, StuckArtefact, WaitingRun
 from rag.domain.shared.enums import ArtefactKind, AuditActorType, CollectionStatus
 from rag.infrastructure.events.schemas import validate_published
 
@@ -73,6 +75,13 @@ class Repo:
         self.stalled: dict[UUID, list[StuckArtefact]] = {}
         self.regenerations: dict[UUID, list[StuckArtefact]] = {}
         self.quiet: dict[UUID, list[QuietRun]] = {}
+        self.refs: dict[UUID, set[str]] = {}
+        """Per tenant: the ``content_ref`` values the database holds."""
+        self.has_rows: dict[UUID, bool] = {}
+        self.has_versions: dict[UUID, bool] = {}
+        self.waiting: dict[UUID, list[WaitingRun]] = {}
+        self.waiting_now: dict[UUID, WaitingRun | None] = {}
+        """The run as a second read finds it; absent means unchanged."""
         self.failed: list[UUID] = []
         self.failed_runs: list[UUID] = []
         self.cleared: list[tuple[UUID | None, datetime]] = []
@@ -106,6 +115,32 @@ class Repo:
     async def quiet_async_runs(self, tx: Any, before: datetime) -> list[QuietRun]:
         self._guard()
         return self.quiet.get(self.scope.current, [])  # type: ignore[arg-type]
+
+    async def referenced_content_refs(self, tx: Any, section_ids: list[UUID]) -> set[str]:
+        self._guard()
+        return set(self.refs.get(self.scope.current, set()))  # type: ignore[arg-type]
+
+    async def has_artefacts(self, tx: Any) -> bool:
+        return self.has_rows.get(self.scope.current, True)  # type: ignore[arg-type]
+
+    async def has_section_versions(self, tx: Any) -> bool:
+        return self.has_versions.get(self.scope.current, False)  # type: ignore[arg-type]
+
+    async def waiting_async_runs(
+        self, tx: Any, before: datetime, after: UUID | None, limit: int
+    ) -> list[WaitingRun]:
+        self._guard()
+        rows = sorted(self.waiting.get(self.scope.current, []), key=lambda r: r.run_id)  # type: ignore[arg-type]
+        return [r for r in rows if after is None or r.run_id > after][:limit]
+
+    async def waiting_async_run(self, tx: Any, run_id: UUID) -> WaitingRun | None:
+        if run_id in self.waiting_now:
+            return self.waiting_now[run_id]
+        for rows in self.waiting.values():
+            for r in rows:
+                if r.run_id == run_id:
+                    return r
+        return None
 
     async def fail_artefact(
         self, tx: Any, artefact_id: UUID, now: datetime
@@ -347,6 +382,302 @@ async def test_a_second_run_does_not_repeat_the_first_runs_alerts() -> None:
     assert len((await sweep.run()).alerts) == 1
     repo.quiet.clear()
     assert (await sweep.run()).alerts == ()
+
+
+# --- zombie runs ---------------------------------------------------------------------------------
+def waiting(status: str = "awaiting_outline_approval", reason: str | None = None) -> WaitingRun:
+    return WaitingRun(
+        uuid4(), uuid4(), f"wf-{uuid4()}", status, reason, 3, NOW - timedelta(hours=5)
+    )
+
+
+def zombie_sweep(k: dict[str, Any], repo: Repo, engine: FakeWorkflows) -> s.ZombieRuns:
+    return s.ZombieRuns(FakeTx(), repo, engine, waiting_seconds=3600, **common(k))
+
+
+async def test_zombie_runs_alert_only_where_the_workflow_is_gone_and_change_nothing() -> None:
+    k = kit(TENANT, OTHER)
+    repo, engine = Repo(k["scope"]), FakeWorkflows()
+    alive, lost, paused_alive, paused_lost = (
+        waiting(),
+        waiting(),
+        waiting("suspended", "tenant_suspended"),
+        waiting("suspended", "quota_exhausted"),
+    )
+    repo.waiting[TENANT], repo.waiting[OTHER] = [alive, lost], [paused_alive, paused_lost]
+    engine.live = {alive.workflow_id, paused_alive.workflow_id}
+    out = await zombie_sweep(k, repo, engine).run()
+    assert (out.tenants, out.affected, out.failed_tenants) == (2, 2, 0)
+    assert len(out.alerts) == 2 and not out.ok  # the runner exits 2
+    assert all(any(str(r.run_id) in a for a in out.alerts) for r in (lost, paused_lost))
+    assert not any(str(alive.run_id) in a or str(paused_alive.run_id) in a for a in out.alerts)
+    assert engine.starts == [] and engine.signals == [] and repo.failed == []  # it never acts
+    assert k["directory"].asked == [(s.ZOMBIE_RUNS, NOW - timedelta(seconds=3600))]
+
+
+async def test_an_alert_carries_ids_status_and_reason_and_never_content(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    k = kit(TENANT)
+    repo, engine, rec = Repo(k["scope"]), FakeWorkflows(), RecordingLog()
+    monkeypatch.setattr(s, "log", rec)
+    lost = waiting("suspended", "tenant_suspended")
+    repo.waiting[TENANT] = [lost]
+    await zombie_sweep(k, repo, engine).run()
+    [line] = rec.find("ALERT zombie_run", "warning")
+    assert set(line) == {
+        "tenant_id",
+        "run_id",
+        "artefact_id",
+        "status",
+        "failure_reason",
+        "waiting_since",
+    }
+    assert (line["run_id"], line["status"], line["failure_reason"]) == (
+        str(lost.run_id),
+        "suspended",
+        "tenant_suspended",
+    )
+
+
+async def test_a_run_that_moved_while_the_engine_was_asked_is_not_a_zombie() -> None:
+    """It resumed (a newer version) or ended (no longer waiting) between the read and the answer."""
+    k = kit(TENANT)
+    repo, engine = Repo(k["scope"]), FakeWorkflows()
+    resumed, ended, same = waiting(), waiting(), waiting()
+    repo.waiting[TENANT] = [resumed, ended, same]
+    repo.waiting_now[resumed.run_id] = replace(resumed, record_version=resumed.record_version + 1)
+    repo.waiting_now[ended.run_id] = None
+    out = await zombie_sweep(k, repo, engine).run()
+    assert out.affected == 1 and len(out.alerts) == 1 and str(same.run_id) in out.alerts[0]
+
+
+async def test_an_engine_that_cannot_answer_is_never_read_as_not_running() -> None:
+    """No verdict, no alert: the sweep fails (exit 1) and the rest of the run does not try."""
+    k = kit(TENANT, OTHER)
+    repo, engine = Repo(k["scope"]), FakeWorkflows()
+    repo.waiting[TENANT], repo.waiting[OTHER] = [waiting(), waiting()], [waiting()]
+    engine.fail_probe = engine_down()
+    out = await zombie_sweep(k, repo, engine).run()
+    assert out.alerts == () and out.failed_tenants == 2 and not out.ok
+    assert len(engine.probes) == 1  # one try; the second run's tenants do not retry the outage
+
+
+async def test_with_no_engine_wired_the_sweep_gives_no_verdict_and_says_so() -> None:
+    k = kit(TENANT)
+    repo = Repo(k["scope"])
+    repo.waiting[TENANT] = [waiting()]
+    out = await zombie_sweep(k, repo, FakeWorkflows(available=False)).run()
+    assert out.skipped == "no workflow client is wired" and out.ok and out.alerts == ()
+    assert k["directory"].asked == []  # nothing was even listed
+
+
+async def test_zombie_runs_alert_under_dr_mode_because_they_change_nothing() -> None:
+    k = kit(TENANT, dr_mode=True)
+    repo = Repo(k["scope"])
+    repo.waiting[TENANT] = [waiting()]
+    out = await zombie_sweep(k, repo, FakeWorkflows()).run()
+    assert out.skipped is None and len(out.alerts) == 1
+
+
+async def test_every_page_of_waiting_runs_is_asked_about(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keyset paging: no run is skipped or asked about twice."""
+    monkeypatch.setattr(s.ZombieRuns, "PAGE", 2)
+    k = kit(TENANT)
+    repo, engine = Repo(k["scope"]), FakeWorkflows()
+    runs = [waiting() for _ in range(5)]
+    repo.waiting[TENANT] = runs
+    out = await zombie_sweep(k, repo, engine).run()
+    assert sorted(engine.probes) == sorted(r.workflow_id for r in runs)
+    assert out.affected == 5
+
+
+async def test_one_tenants_failure_does_not_stop_the_others_and_a_rerun_alerts_afresh() -> None:
+    k = kit(TENANT, OTHER)
+    repo, engine = Repo(k["scope"]), FakeWorkflows()
+    repo.waiting[OTHER] = [waiting()]
+    repo.boom = {TENANT}
+    sweep = zombie_sweep(k, repo, engine)
+    out = await sweep.run()
+    assert out.failed_tenants == 1 and len(out.alerts) == 1
+    repo.boom = set()
+    repo.waiting.clear()
+    assert (await sweep.run()).alerts == ()  # the first run's alerts are not carried over
+
+
+# --- orphan rendered objects ---------------------------------------------------------------------
+class Bucket:
+    """``RenderedObjectStore``: per-tenant objects, paged, with what was deleted."""
+
+    def __init__(self) -> None:
+        self.objects: dict[UUID, list[RenderedObject]] = {}
+        self.deleted: list[tuple[UUID, list[str]]] = []
+        self.page_size: int | None = None
+        self.on_delete: Any = None
+
+    async def tenants(self) -> list[UUID]:
+        return list(self.objects)
+
+    async def rendered_page(self, tenant_id: UUID, token: str | None, limit: int) -> RenderedPage:
+        size = min(limit, self.page_size or limit)
+        start = int(token or 0)
+        rows = self.objects.get(tenant_id, [])
+        more = start + size < len(rows)
+        return RenderedPage(rows[start : start + size], str(start + size) if more else None)
+
+    async def delete_rendered(self, tenant_id: UUID, keys: list[str]) -> int:
+        self.deleted.append((tenant_id, list(keys)))
+        self.objects[tenant_id] = [o for o in self.objects[tenant_id] if o.key not in set(keys)]
+        return len(keys)
+
+
+OLD, YOUNG = NOW - timedelta(days=3), NOW - timedelta(minutes=5)
+
+
+def obj(age: datetime = OLD, tenant: UUID = TENANT) -> RenderedObject:
+    section = uuid4()
+    return RenderedObject(
+        f"tenants/{tenant}/artefacts/{uuid4()}/sections/{section}/v1.md", section, 1, age
+    )
+
+
+def sweep_of(k: dict[str, Any], repo: Repo, bucket: Bucket, **kw: Any) -> s.OrphanRenderedObjects:
+    return s.OrphanRenderedObjects(
+        FakeTx(),
+        repo,
+        bucket,
+        min_age_seconds=86400,
+        **{**common(k), "directory": s.S3TenantDirectory(bucket)},
+        **kw,
+    )
+
+
+async def test_orphan_objects_deletes_only_aged_unreferenced_rendered_objects() -> None:
+    k = kit()
+    repo, bucket = Repo(k["scope"]), Bucket()
+    kept, orphan, young = obj(), obj(), obj(YOUNG)
+    bucket.objects[TENANT] = [kept, orphan, young]
+    repo.refs[TENANT] = {kept.key}
+    out = await sweep_of(k, repo, bucket).run()
+    assert bucket.deleted == [(TENANT, [orphan.key])]  # not the referenced one, not the young one
+    assert (out.tenants, out.affected, out.failed_tenants) == (1, 1, 0) and out.ok
+
+
+async def test_the_sweep_finds_its_tenants_in_the_bucket_and_binds_each() -> None:
+    """An orphan has no row to name its tenant, so the bucket does (``S3TenantDirectory``)."""
+    k = kit()
+    repo, bucket = Repo(k["scope"]), Bucket()
+    bucket.objects = {TENANT: [obj(tenant=TENANT)], OTHER: [obj(tenant=OTHER)]}
+    await sweep_of(k, repo, bucket).run()
+    assert k["scope"].bound == [TENANT, OTHER]
+    assert [t for t, _ in bucket.deleted] == [TENANT, OTHER]
+
+
+async def test_an_object_whose_row_appeared_after_the_listing_is_not_deleted() -> None:
+    """The reference is read again for each batch, just before it is deleted."""
+    k = kit()
+    repo, bucket = Repo(k["scope"]), Bucket()
+    late, orphan = obj(), obj()
+    bucket.objects[TENANT] = [late, orphan]
+    real = repo.referenced_content_refs
+    calls = 0
+
+    async def row_lands_after_the_first_read(tx: Any, ids: list[UUID]) -> set[str]:
+        nonlocal calls
+        calls += 1
+        if calls == 2:  # the re-check
+            repo.refs[TENANT] = {late.key}
+        return await real(tx, ids)
+
+    repo.referenced_content_refs = row_lands_after_the_first_read  # type: ignore[method-assign]
+    await sweep_of(k, repo, bucket).run()
+    assert bucket.deleted == [(TENANT, [orphan.key])]
+
+
+async def test_a_tenant_with_no_artefact_row_is_an_alert_and_nothing_is_deleted() -> None:
+    """A purged tenant's leftovers, an unbound scope and a restore all look like this."""
+    k = kit()
+    repo, bucket = Repo(k["scope"]), Bucket()
+    bucket.objects[TENANT] = [obj(), obj()]
+    repo.has_rows[TENANT] = False
+    out = await sweep_of(k, repo, bucket).run()
+    assert bucket.deleted == [] and len(out.alerts) == 1 and not out.ok and out.affected == 0
+    assert "no artefact row" in out.alerts[0]
+
+
+async def test_a_tenant_whose_objects_mostly_look_orphaned_is_an_alert_not_a_clean_up() -> None:
+    """Restore skew, not failed puts: after enough objects to mean something, over half refuses."""
+    k = kit()
+    repo, bucket = Repo(k["scope"]), Bucket()
+    objects = [obj() for _ in range(20)]
+    bucket.objects[TENANT] = objects
+    repo.refs[TENANT] = {o.key for o in objects[:9]}  # 11 of 20 unreferenced: over a half
+    out = await sweep_of(k, repo, bucket).run()
+    assert bucket.deleted == [] and len(out.alerts) == 1 and "most of its objects" in out.alerts[0]
+
+
+async def test_exactly_half_unreferenced_is_cleaned_and_a_small_tenant_is_never_ratio_guarded() -> (
+    None
+):
+    k = kit()
+    repo, bucket = Repo(k["scope"]), Bucket()
+    objects = [obj() for _ in range(20)]
+    bucket.objects[TENANT] = objects
+    repo.refs[TENANT] = {o.key for o in objects[:10]}  # 10 of 20: not over a half
+    await sweep_of(k, repo, bucket).run()
+    assert len(bucket.deleted[0][1]) == 10
+    bucket.deleted.clear()
+    bucket.objects[OTHER] = [obj(tenant=OTHER), obj(tenant=OTHER)]  # all orphaned, but only two
+    out = await sweep_of(k, repo, bucket).run()
+    assert (OTHER, 2) in [(t, len(ks)) for t, ks in bucket.deleted] and out.ok
+
+
+async def test_a_small_tenant_with_versions_and_no_referenced_object_is_an_alert() -> None:
+    """Whatever its size: not one aged object referenced, though the tenant has versions."""
+    k = kit()
+    repo, bucket = Repo(k["scope"]), Bucket()
+    bucket.objects[TENANT] = [obj(), obj(), obj()]
+    repo.has_versions[TENANT] = True
+    out = await sweep_of(k, repo, bucket).run()
+    assert bucket.deleted == [] and len(out.alerts) == 1 and "none of its aged" in out.alerts[0]
+    repo.has_versions[TENANT] = False  # a tenant that never completed a section: failed puts only
+    out = await sweep_of(k, repo, bucket).run()
+    assert len(bucket.deleted[0][1]) == 3 and out.ok
+
+
+async def test_orphans_are_found_across_pages_and_capped_per_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Four pages of three, and a cap of seven a run: the next run takes the rest."""
+    monkeypatch.setattr(s.OrphanRenderedObjects, "PAGE", 3)
+    monkeypatch.setattr(s.OrphanRenderedObjects, "MAX_DELETES", 7)
+    k = kit()
+    repo, bucket = Repo(k["scope"]), Bucket()
+    bucket.page_size = 3
+    objects = [obj() for _ in range(40)]
+    bucket.objects[TENANT] = list(objects)
+    orphans = {o.key for o in objects[::3]}  # 14 spread over the pages: a third of them
+    repo.refs[TENANT] = {o.key for o in objects} - orphans
+    first = await sweep_of(k, repo, bucket).run()
+    assert first.affected == 7 and first.ok  # the cap, not the 14 there are
+    second = await sweep_of(k, repo, bucket).run()
+    assert second.affected == 7
+    gone = {key for _, keys in bucket.deleted for key in keys}
+    assert gone == orphans and len(bucket.objects[TENANT]) == 26  # only orphans, all of them
+
+
+async def test_orphan_objects_are_disabled_under_dr_mode_and_isolate_tenant_failures() -> None:
+    k = kit(dr_mode=True)
+    repo, bucket = Repo(k["scope"]), Bucket()
+    bucket.objects[TENANT] = [obj()]
+    out = await sweep_of(k, repo, bucket).run()
+    assert out.skipped and "DR_MODE" in out.skipped and bucket.deleted == []
+    k = kit()
+    repo, bucket = Repo(k["scope"]), Bucket()
+    bucket.objects = {TENANT: [obj()], OTHER: [obj(tenant=OTHER)]}
+    repo.boom = {TENANT}
+    out = await sweep_of(k, repo, bucket).run()
+    assert out.failed_tenants == 1 and [t for t, _ in bucket.deleted] == [OTHER]
 
 
 # --- stalled generations ------------------------------------------------------------------------
@@ -610,7 +941,11 @@ def test_directory_has_a_query_for_every_per_tenant_sweep() -> None:
     from rag.infrastructure.sweeps.directory import _CORPUS, _GENERATION
     from rag.infrastructure.sweeps.runner import CORPUS_SWEEPS, NAMES
 
-    per_tenant = set(NAMES) - {s.OUTBOX, s.PROCESSED_EVENTS}
+    per_tenant = set(NAMES) - {
+        s.OUTBOX,
+        s.PROCESSED_EVENTS,
+        s.ORPHAN_OBJECTS,
+    }  # the bucket lists its own
     assert per_tenant == set(_GENERATION) | set(_CORPUS) and set(_CORPUS) == CORPUS_SWEEPS
 
 

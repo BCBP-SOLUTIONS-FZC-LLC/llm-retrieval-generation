@@ -23,6 +23,7 @@ from rag.application.corpus.lifecycle import (
 from rag.application.events.consumers import (
     ArchiveTenderArtefacts,
     CloseTenderCorpus,
+    EvictRevokedMember,
     InvalidateProfileCache,
     ProjectDocumentPurge,
     PropagateTenderPurge,
@@ -109,6 +110,23 @@ class FakeCache:
         self.evicted.append((tenant_id, collection_id))
 
 
+class FakeMemberCaches:
+    """``UserContextCache`` and ``ScopeInvalidator`` in one recorder, each with a failure switch."""
+
+    def __init__(self) -> None:
+        self.user_entries: list[tuple[UUID, UUID]] = []
+        self.scope_drops: list[UUID] = []
+        self.fail_user_context = False
+
+    async def evict(self, tenant_id: UUID, user_id: UUID) -> None:
+        if self.fail_user_context:
+            raise RuntimeError("valkey down")
+        self.user_entries.append((tenant_id, user_id))
+
+    async def invalidate_scope(self, tenant_id: UUID) -> None:
+        self.scope_drops.append(tenant_id)
+
+
 class FakeArchiveRepo:
     """``ArtefactArchiveRepository`` over a list of artefacts."""
 
@@ -185,6 +203,7 @@ class Bench:
     chain: FakeAuditRepo = field(default_factory=FakeAuditRepo)
     retrieval: FakeRetrievalRepo = field(default_factory=FakeRetrievalRepo)
     cache: FakeCache = field(default_factory=FakeCache)
+    members: FakeMemberCaches = field(default_factory=FakeMemberCaches)
     events: ListEvents = field(default_factory=ListEvents)
     runs: FakeRuns = field(default_factory=lambda: FakeRuns([]))
     artefacts: list[Artefact] = field(default_factory=list)
@@ -210,6 +229,7 @@ class Bench:
             pause_runs=self.pause,  # type: ignore[arg-type]
             resume_runs=self.resume,  # type: ignore[arg-type]
             offboard_tenant=OffboardTenant(w.tx, w.repos, w.events),
+            membership_revoked=EvictRevokedMember(self.members, self.members),
             restrict_tender=RestrictTender(w.tx, w.repos, w.events),
             tender_departments=ApplyTenderDepartments(w.tx, w.repos, w.events),
             close_tender=CloseTenderCorpus(CloseTender(w.tx, w.repos, w.events), archive),

@@ -80,6 +80,7 @@ DOCUMENT_PURGED = "DocumentPurged"
 DOMAIN_PROFILE_PUBLISHED = "DomainProfilePublished"
 TENANT_STATE_CHANGED = "TenantStateChanged"
 TENANT_MEMBERSHIPS_PURGED = "TenantMembershipsPurged"
+MEMBERSHIP_REVOKED = "MembershipRevoked"
 TENDER_RESTRICTED = "TenderRestricted"
 TENDER_DEPARTMENTS_CHANGED = "TenderDepartmentsChanged"
 TENDER_PURGED = "TenderPurged"
@@ -524,6 +525,19 @@ class TenantMembershipsPurged:
 
 
 @dataclass(frozen=True, slots=True)
+class MembershipRevoked:
+    """IAM's per-user cascade signal: a user's membership of the tenant was removed.
+
+    Fields as IAM's Org & Membership LLD §7.3.1 lists them (``tenant_id``, ``user_id``,
+    ``actor_id``); ``actor_id`` is not read. ``user_id`` must be a UUID, as it is in I-8's path.
+    """
+
+    user_id: UUID
+    actor_id: str | None = None
+    tenant_id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class TenderEvent:
     """Any Tender event this service reads: restricted, purged, or a terminal outcome."""
 
@@ -580,6 +594,7 @@ CONSUMED: dict[str, type] = {
     DOMAIN_PROFILE_PUBLISHED: DomainProfilePublished,
     TENANT_STATE_CHANGED: TenantStateChanged,
     TENANT_MEMBERSHIPS_PURGED: TenantMembershipsPurged,
+    MEMBERSHIP_REVOKED: MembershipRevoked,
     TENDER_RESTRICTED: TenderEvent,
     TENDER_DEPARTMENTS_CHANGED: TenderDepartmentsChanged,
     TENDER_PURGED: TenderEvent,

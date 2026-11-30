@@ -36,7 +36,7 @@ def test_internal_routes_require_a_tenant(stack: Stack) -> None:
     """SEC-002: C-I1 without x-tenant-id is rejected and creates nothing."""
     r = stack.client.post(RESOLVE, json={"tender_id": str(TENDER)}, headers=internal(None))
     assert r.status_code in (400, 401)
-    assert stack.sql("corpus", "SELECT 1 FROM collections") == []
+    assert stack.sql("corpus", "SELECT 1 FROM collections WHERE type <> 'reference'") == []
 
 
 def test_tenant_b_cannot_read_tenant_a_placement(stack: Stack) -> None:
@@ -53,7 +53,7 @@ def test_tenant_b_cannot_mutate_tenant_a_collection(stack: Stack) -> None:
         f"/api/v1/internal/collections/{cid}/purge-epoch", headers=internal(TENANT_B)
     )
     assert r.status_code == 404
-    (row,) = stack.sql("corpus", "SELECT purge_epoch FROM collections")
+    (row,) = stack.sql("corpus", "SELECT purge_epoch FROM collections WHERE type <> 'reference'")
     assert row["purge_epoch"] == 0
 
 
@@ -75,7 +75,7 @@ def test_same_tender_in_two_tenants_never_collides(stack: Stack) -> None:
     a = resolve(stack, TENDER, TENANT_A)
     b = resolve(stack, TENDER, TENANT_B)
     assert a["collection_id"] != b["collection_id"]
-    assert len(stack.sql("corpus", "SELECT 1 FROM collections")) == 2
+    assert len(stack.sql("corpus", "SELECT 1 FROM collections WHERE type <> 'reference'")) == 2
 
 
 def test_app_connects_as_a_non_superuser_without_bypassrls(stack: Stack) -> None:

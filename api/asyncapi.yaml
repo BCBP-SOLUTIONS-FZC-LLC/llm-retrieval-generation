@@ -58,6 +58,8 @@ channels:
     address: membership-rag-q
     description: SQS queue `membership-rag-q`.
     messages:
+      MembershipRevoked:
+        $ref: '#/components/messages/MembershipRevoked'
       TenantMembershipsPurged:
         $ref: '#/components/messages/TenantMembershipsPurged'
       TenantStateChanged:
@@ -306,6 +308,15 @@ components:
       tags:
       - $ref: '#/components/tags/published'
       title: IndexGenerationFailed
+    MembershipRevoked:
+      contentType: application/json
+      name: MembershipRevoked
+      payload:
+        $ref: '#/components/schemas/MembershipRevoked'
+      summary: 'IAM''s per-user cascade signal: a user''s membership of the tenant was removed.'
+      tags:
+      - $ref: '#/components/tags/consumed'
+      title: MembershipRevoked
     OutlineReady:
       bindings:
         sns:
@@ -1526,6 +1537,35 @@ components:
       - serving_generation
       title: IndexGenerationFailed
       type: object
+    MembershipRevoked:
+      description: 'IAM''s per-user cascade signal: a user''s membership of the tenant was removed.
+
+
+        Fields as IAM''s Org & Membership LLD §7.3.1 lists them (``tenant_id``, ``user_id``,
+
+        ``actor_id``); ``actor_id`` is not read. ``user_id`` must be a UUID, as it is in I-8''s path.'
+      properties:
+        actor_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Actor Id
+        tenant_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          default: null
+          title: Tenant Id
+        user_id:
+          format: uuid
+          title: User Id
+          type: string
+      required:
+      - user_id
+      title: MembershipRevoked
+      type: object
     OutlineReady:
       additionalProperties: true
       description: The workflow suspends on the human gate (§9.4).
@@ -2047,7 +2087,7 @@ operations:
     action: receive
     channel:
       $ref: '#/channels/membership-rag-q'
-    summary: Consume TenantMembershipsPurged, TenantStateChanged.
+    summary: Consume MembershipRevoked, TenantMembershipsPurged, TenantStateChanged.
   consume-tender-rag-q:
     action: receive
     channel:

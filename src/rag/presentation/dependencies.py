@@ -88,7 +88,11 @@ def build_container(settings: Settings, corpus_pool: Pool, generation_pool: Pool
             canceller=WorkflowCanceller(workflow_client),
         ),
         corpus=build_corpus_services(
-            settings, corpus_runner, scope=scope.adapter, points=scope.points
+            settings,
+            corpus_runner,
+            scope=scope.adapter,
+            points=scope.points,
+            scope_cache=scope.cache,
         ),
         scope=scope,
         retrieval=retrieval,

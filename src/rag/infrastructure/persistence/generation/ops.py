@@ -16,6 +16,7 @@ from rag.domain.generation.ops import (
     FailedArtefact,
     QuietRun,
     StuckArtefact,
+    WaitingRun,
 )
 from rag.infrastructure.persistence.generation.rows import load_json
 
@@ -45,6 +46,25 @@ _STUCK_SELECT = (
     "FROM artefacts a LEFT JOIN LATERAL (SELECT * FROM generation_runs g "
     "WHERE g.artefact_id = a.id ORDER BY g.created_at DESC, g.id DESC LIMIT 1) r ON true "
 )
+
+
+_WAITING = "('suspended','awaiting_outline_approval')"
+_WAITING_SELECT = (
+    "SELECT id, artefact_id, workflow_id, status, failure_reason, record_version, updated_at "
+    f"FROM generation_runs WHERE status IN {_WAITING} AND workflow_id IS NOT NULL "
+)
+
+
+def _waiting(r: Any) -> WaitingRun:
+    return WaitingRun(
+        r["id"],
+        r["artefact_id"],
+        r["workflow_id"],
+        str(r["status"]),
+        None if r["failure_reason"] is None else str(r["failure_reason"]),
+        int(r["record_version"]),
+        r["updated_at"],
+    )
 
 
 class PgArtefactArchiveRepository:
@@ -127,6 +147,42 @@ class PgSweepRepository:
         return [
             QuietRun(r["id"], r["artefact_id"], r["current_stage"], r["quiet_since"]) for r in rows
         ]
+
+    async def waiting_async_runs(
+        self, tx: Conn, before: datetime, after: UUID | None, limit: int
+    ) -> list[WaitingRun]:
+        """One page of waiting async runs, by id: the tenant's own rows through RLS."""
+        rows = await tx.fetch(
+            _WAITING_SELECT + "AND updated_at < $1 AND ($2::uuid IS NULL OR id > $2) "
+            "ORDER BY id LIMIT $3",
+            before,
+            after,
+            limit,
+        )
+        return [_waiting(r) for r in rows]
+
+    async def waiting_async_run(self, tx: Conn, run_id: UUID) -> WaitingRun | None:
+        """The run as it is now, if it is still waiting."""
+        row = await tx.fetchrow(_WAITING_SELECT + "AND id = $1", run_id)
+        return None if row is None else _waiting(row)
+
+    async def referenced_content_refs(self, tx: Conn, section_ids: list[UUID]) -> set[str]:
+        """The ``content_ref`` of every version of these sections (the tenant's, through RLS)."""
+        if not section_ids:
+            return set()
+        rows = await tx.fetch(
+            "SELECT content_ref FROM artefact_section_versions WHERE section_id = ANY($1::uuid[])",
+            section_ids,
+        )
+        return {r["content_ref"] for r in rows}
+
+    async def has_section_versions(self, tx: Conn) -> bool:
+        """Any section version of the bound tenant."""
+        return bool(await tx.fetchval("SELECT EXISTS (SELECT 1 FROM artefact_section_versions)"))
+
+    async def has_artefacts(self, tx: Conn) -> bool:
+        """Any artefact row of the bound tenant."""
+        return bool(await tx.fetchval("SELECT EXISTS (SELECT 1 FROM artefacts)"))
 
     async def fail_artefact(
         self, tx: Conn, artefact_id: UUID, now: datetime

@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator
 from datetime import timedelta
+from typing import Any
 from uuid import UUID, uuid4
 
 import asyncpg
@@ -203,6 +204,8 @@ async def test_the_sweeper_lists_tenants_that_rag_app_cannot_and_nothing_more(
     assert set(await directory.tenants_with_work(s.STALLED_GENERATIONS, now)) == {A, B}
     assert await directory.tenants_with_work(s.ORPHAN_ARTEFACTS, now) == []
     assert set(await directory.tenants_with_work(s.QUIET_ASYNC_RUNS, now)) == {A, B}
+    await artefact(db, A, status="generating", run_status="suspended")
+    assert await directory.tenants_with_work(s.ZOMBIE_RUNS, now) == [A]  # the one waiting run
     # the same statement as rag_app with no tenant bound sees nothing (RLS, no BYPASSRLS)
     assert (
         await db.app.with_conn(
@@ -440,6 +443,74 @@ async def test_quiet_async_runs_counts_section_writes_as_life_and_ignores_sync_a
                 lambda t: PgSweepRepository().quiet_async_runs(t, now), read_only=True
             )
             == []
+        )
+
+
+async def test_waiting_async_runs_lists_parked_async_runs_by_keyset_and_reads_one_again(
+    db: Db,
+) -> None:
+    """The zombie sweep's two reads: who is parked, and whether that run is still where it was."""
+    repo = PgSweepRepository()
+    parked = [
+        (await artefact(db, A, status="generating", run_status="awaiting_outline_approval"))[1],
+        (await artefact(db, A, status="generating", run_status="suspended"))[1],
+        (await artefact(db, A, status="generating", run_status="suspended"))[1],
+    ]
+    # not parked, or not async, or too recent: none of these is listed
+    await artefact(db, A, status="generating", run_status="generating")
+    await artefact(db, A, status="complete", run_status="complete")
+    await artefact(db, A, status="generating", run_status="suspended", workflow=False)
+    recent, _ = await artefact(db, A, status="generating", run_status="suspended", age="1 minute")
+    await artefact(db, B, status="generating", run_status="suspended")  # another tenant's
+    now = await (await db.admin()).fetchval("SELECT now()")
+    before = now - timedelta(minutes=30)
+
+    async def page(after: UUID | None, limit: int) -> list[Any]:
+        with as_tenant(A):
+            return await db.app_tx.run_in_tx(  # type: ignore[no-any-return]
+                lambda t: repo.waiting_async_runs(t, before, after, limit), read_only=True
+            )
+
+    first = await page(None, 2)
+    second = await page(first[-1].run_id, 2)
+    assert [r.run_id for r in first + second] == sorted(parked)  # each once, in id order
+    assert len(first) == 2 and len(second) == 1 and await page(second[-1].run_id, 2) == []
+    assert recent not in {r.artefact_id for r in first + second}
+    run = first[0]
+    assert (run.status in {"suspended", "awaiting_outline_approval"}, run.record_version) == (
+        True,
+        1,
+    )
+    assert run.workflow_id.startswith("wf-") and run.waiting_since < before
+
+    with as_tenant(A):
+        again = await db.app_tx.run_in_tx(
+            lambda t: repo.waiting_async_run(t, run.run_id), read_only=True
+        )
+        gone = await db.app_tx.run_in_tx(
+            lambda t: repo.waiting_async_run(t, uuid4()), read_only=True
+        )
+    assert again == run and gone is None
+    conn = await db.admin()
+    try:  # the run resumes: a second read no longer finds it waiting
+        await conn.execute(
+            "UPDATE generation_runs SET status = 'generating' WHERE id = $1", run.run_id
+        )
+    finally:
+        await conn.close()
+    with as_tenant(A):
+        assert (
+            await db.app_tx.run_in_tx(
+                lambda t: repo.waiting_async_run(t, run.run_id), read_only=True
+            )
+            is None
+        )
+    with as_tenant(B):  # RLS: another tenant cannot read A's run
+        assert (
+            await db.app_tx.run_in_tx(
+                lambda t: repo.waiting_async_run(t, parked[1]), read_only=True
+            )
+            is None
         )
 
 

@@ -6,6 +6,7 @@ from collections.abc import Awaitable
 from typing import Any, Protocol
 from uuid import UUID
 
+from rag.infrastructure.iam.llm_context import user_context_key
 from rag.infrastructure.tender.packs import pack_key
 
 
@@ -44,3 +45,14 @@ class ValkeyPlacementCache:
     async def evict(self, tenant_id: UUID, collection_id: UUID) -> None:
         """Delete the one key."""
         await self._c.delete(f"{tenant_id}:coll:{collection_id}")
+
+
+class ValkeyUserContextCache:
+    """``UserContextCache``: ``DEL {tenant}:llmctx:{user}`` on a removed membership."""
+
+    def __init__(self, client: _Valkey) -> None:
+        self._c = client
+
+    async def evict(self, tenant_id: UUID, user_id: UUID) -> None:
+        """Delete the one key."""
+        await self._c.delete(user_context_key(tenant_id, user_id))

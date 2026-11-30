@@ -14,7 +14,11 @@ from rag.application.shared.gateway import (
     GatewayDeadlineExceeded,
     GatewayUnavailable,
 )
-from rag.infrastructure.cache.invalidation import ValkeyPlacementCache, ValkeyProfileCache
+from rag.infrastructure.cache.invalidation import (
+    ValkeyPlacementCache,
+    ValkeyProfileCache,
+    ValkeyUserContextCache,
+)
 from rag.infrastructure.cache.valkey import ValkeyCache, build_cache
 from rag.infrastructure.config import Settings
 from rag.infrastructure.gateway.client import HttpModelGateway
@@ -200,6 +204,31 @@ async def test_placement_cache_deletes_the_one_key() -> None:
     client = FakeValkey([])
     await ValkeyPlacementCache(client).evict(t, c)
     assert client.deleted == [f"{t}:coll:{c}"]
+
+
+async def test_user_context_eviction_deletes_the_key_the_context_client_writes() -> None:
+    """One key definition: what ``HttpUserContext`` caches is what a revocation drops."""
+    from rag.infrastructure.iam.llm_context import HttpUserContext
+
+    t, u = uuid4(), uuid4()
+    stored: dict[str, str] = {}
+
+    class Kv:
+        async def get(self, key: str) -> str | None:
+            return stored.get(key)
+
+        async def set(self, key: str, value: str, ttl: int) -> None:
+            stored[key] = value
+
+    from rag.domain.shared.identity import RequestIdentity
+
+    identity = RequestIdentity(tenant_id=t, principal_id=u, roles=frozenset({"member"}))
+    cached = HttpUserContext("http://iam.invalid", Kv())  # type: ignore[arg-type]
+    await Kv().set(f"{t}:llmctx:{u}", '{"display_name": "x"}', 300)  # as the client would
+    assert await cached.get(identity) is not None  # served from the cache: no call to IAM
+    client = FakeValkey([])
+    await ValkeyUserContextCache(client).evict(t, u)
+    assert client.deleted == [f"{t}:llmctx:{u}"] and list(stored) == client.deleted
 
 
 class BrokenRedis:

@@ -61,6 +61,7 @@ class FakeTx:
     def __init__(self, state: State) -> None:
         self.state = state
         self.read_only_calls = 0
+        self.inside = False  # true while a transaction runs: what ``RecordingScope`` reads
 
     async def run_in_tx[T](
         self, fn: Callable[[Any], Awaitable[T]], *, read_only: bool = False
@@ -68,11 +69,38 @@ class FakeTx:
         """Run ``fn`` against the state."""
         self.read_only_calls += read_only
         snapshot = copy.deepcopy(self.state.__dict__)
+        self.inside = True
         try:
             return await fn(self.state)
         except BaseException:
             self.state.__dict__.update(snapshot)
             raise
+        finally:
+            self.inside = False
+
+
+class RecordingScope:
+    """``ScopeInvalidator`` that records each call and whether a transaction was still open.
+
+    The contract is "after the commit": every ``calls`` entry must have ``inside`` false.
+    """
+
+    def __init__(self, tx: FakeTx) -> None:
+        self._tx = tx
+        self.calls: list[tuple[UUID, bool]] = []
+
+    async def invalidate_scope(self, tenant_id: UUID) -> None:
+        self.calls.append((tenant_id, self._tx.inside))
+
+    @property
+    def tenants(self) -> list[UUID]:
+        """The tenants dropped, in order."""
+        return [t for t, _ in self.calls]
+
+    @property
+    def after_commit(self) -> bool:
+        """No call was made inside a transaction."""
+        return not any(inside for _, inside in self.calls)
 
 
 class FakeEvents:

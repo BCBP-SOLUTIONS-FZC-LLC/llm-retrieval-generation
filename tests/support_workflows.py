@@ -38,6 +38,7 @@ from rag.application.shared.gateway import Completion, GatewayContext
 from rag.application.verification.verify import VerificationConfig, VerifySection
 from rag.application.workflows.bridges import QuotaRunResumer
 from rag.application.workflows.common import RunActions
+from rag.application.workflows.entitlements import DedicatedQueueChoice
 from rag.application.workflows.freeze import PauseTenantRuns, ResumeTenantRuns
 from rag.application.workflows.operator import RematerialiseRun
 from rag.application.workflows.ports import StartOutcome, StartRequest
@@ -550,6 +551,8 @@ class FakeWorkflows:
         self.signals: list[tuple[str, str, dict[str, Any] | None]] = []
         self.fail_start: DomainError | None = None
         self.fail_signal: DomainError | None = None
+        self.fail_probe: DomainError | None = None
+        self.probes: list[str] = []
         self.live: set[str] = set()
         """Workflow ids the engine already holds: a start under one is ``already_started``."""
 
@@ -568,6 +571,12 @@ class FakeWorkflows:
         if self.fail_signal is not None:
             raise self.fail_signal
         self.signals.append((workflow_id, signal, payload))
+
+    async def is_running(self, workflow_id: str) -> bool:
+        self.probes.append(workflow_id)
+        if self.fail_probe is not None:
+            raise self.fail_probe
+        return workflow_id in self.live
 
 
 def engine_down() -> DomainError:
@@ -699,7 +708,13 @@ class Directory:
 class WfRig:
     """Every workflows and regeneration use case over one ``World``."""
 
-    def __init__(self, *, profile: Any = None, packs_kw: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        profile: Any = None,
+        packs_kw: dict[str, Any] | None = None,
+        entitlements: Any = None,
+    ) -> None:
         self.world = World()
         self.tx, self.events = WorldTx(self.world), WorldEvents(self.world)
         self.gw = WfGateway()
@@ -737,7 +752,8 @@ class WfRig:
             tokens=self.gw,
         )  # fmt: skip
         self.queues = QueueNames("q", "q-ent", "q-strict")
-        starter = RunStarter(self.workflows, self.queues)
+        self.choice = DedicatedQueueChoice(entitlements)
+        starter = RunStarter(self.workflows, self.queues, choice=self.choice)
         self.starter = starter
         self.start = StartGeneration(self.admit, starter)
         self.start_extraction = StartAsyncExtraction(self.admit, starter)

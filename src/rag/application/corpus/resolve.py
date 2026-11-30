@@ -8,7 +8,7 @@ from rag.application.corpus.commands import ResolveCollectionCommand
 from rag.application.corpus.dtos import PlacementDto, ResolveResultDto
 from rag.application.corpus.events import collection_provisioned
 from rag.application.corpus.mappers import to_placement
-from rag.application.corpus.ports import Clock, CorpusRepositories, utc_now
+from rag.application.corpus.ports import Clock, CorpusRepositories, ScopeInvalidator, utc_now
 from rag.application.shared.events import EventPublisher
 from rag.application.shared.ports import TransactionRunner, TxHandle
 from rag.domain.corpus.collection import (
@@ -39,13 +39,25 @@ class ResolveOrCreateCollection:
         *,
         namespace: UUID = COLLECTION_NAMESPACE,
         clock: Clock = utc_now,
+        scope_cache: ScopeInvalidator | None = None,
     ) -> None:
         self._tx, self._r, self._events = tx, repos, events
-        self._namespace, self._clock = namespace, clock
+        self._namespace, self._clock, self._scope_cache = namespace, clock, scope_cache
 
     async def execute(self, cmd: ResolveCollectionCommand) -> ResolveResultDto:
-        """Refuse a frozen or purged tenant (TL-3), else return or create the row (COL-11)."""
-        return await self._tx.run_in_tx(lambda tx: self._run(tx, cmd))
+        """Refuse a frozen or purged tenant (TL-3), else return or create the row (COL-11).
+
+        A new ``tender`` row starts ``provisioning`` and is not in any scope until C-I4 activates
+        it. A new ``tenant`` row starts ``active``, so it is, and the tenant's cached scopes go.
+        """
+        result = await self._tx.run_in_tx(lambda tx: self._run(tx, cmd))
+        if (
+            result.created
+            and self._scope_cache is not None
+            and collection_type_for(cmd.tender_id) is not CollectionType.TENDER
+        ):
+            await self._scope_cache.invalidate_scope(cmd.tenant_id)
+        return result
 
     async def _run(self, tx: TxHandle, cmd: ResolveCollectionCommand) -> ResolveResultDto:
         lifecycle = await self._r.lifecycle.get(tx, cmd.tenant_id)

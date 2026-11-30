@@ -1,7 +1,9 @@
 """Outbound ports of the workflows module (LLD §9): the Temporal client and the IAM re-read.
 
-This service's whole use of the Workflow Engine is two calls, ``start_workflow`` and
-``signal_workflow`` (LD-88). It never queries a workflow (ASYNC-5), so there is no ``describe``.
+This service's use of the Workflow Engine on a request path is two calls, ``start_workflow`` and
+``signal_workflow`` (LD-88), and it never reads a workflow's progress (ASYNC-5). The one other call
+is ``is_running``, a read-only liveness check for the zombie-run sweep alone (LLD §21.2, rev 2.165):
+it runs on a schedule, never in a request, and says whether a workflow exists, not what it is doing.
 The workflow and signal names are not in the LLD; they are this service's choice and are listed
 in ``docs/worker-pool-contract.md`` as the contract the Worker Pool must implement.
 """
@@ -65,6 +67,16 @@ class WorkflowClient(Protocol):
 
         Raises ``DomainError(WORKFLOW_ENGINE_UNAVAILABLE)`` where the engine is unreachable or no
         workflow answers to ``workflow_id``.
+        """
+        ...
+
+    async def is_running(self, workflow_id: str) -> bool:
+        """Whether the latest execution under ``workflow_id`` is running (zombie sweep only).
+
+        ``True`` only for a running execution. A closed one (completed, failed, cancelled,
+        terminated, timed out) and an id the engine has never held are both ``False``: neither can
+        carry a run on. Raises ``DomainError(WORKFLOW_ENGINE_UNAVAILABLE)`` where the engine
+        cannot say, which a caller must never read as "not running".
         """
         ...
 

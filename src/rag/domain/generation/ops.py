@@ -45,6 +45,23 @@ class QuietRun:
 
 
 @dataclass(frozen=True, slots=True)
+class WaitingRun:
+    """An async run parked in ``suspended`` or ``awaiting_outline_approval`` (zombie sweep).
+
+    ``record_version`` and ``status`` let the sweep tell, on a second read, whether the run moved
+    while it was asking the engine (a run that resumed is not a zombie).
+    """
+
+    run_id: UUID
+    artefact_id: UUID
+    workflow_id: str
+    status: str
+    failure_reason: str | None
+    record_version: int
+    waiting_since: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class FailedArtefact:
     """What ``fail_artefact`` closed: the figures ``GenerationFailed`` carries."""
 
@@ -99,6 +116,38 @@ class SweepRepository(Protocol):
 
     async def quiet_async_runs(self, tx: Tx, before: datetime) -> list[QuietRun]:
         """Async ``generating`` runs with no run or section write since ``before``."""
+        ...
+
+    async def waiting_async_runs(
+        self, tx: Tx, before: datetime, after: UUID | None, limit: int
+    ) -> list[WaitingRun]:
+        """Async runs in ``suspended`` or ``awaiting_outline_approval``, untouched since ``before``.
+
+        Keyset-paged by run id: ``after`` is the last id of the previous page. A run with no
+        ``workflow_id`` is synchronous and never waits, so it is not listed. Quota pauses and
+        freeze pauses (``tenant_suspended``) are listed too: each has a workflow, and each is as
+        lost as any other when it has none.
+        """
+        ...
+
+    async def waiting_async_run(self, tx: Tx, run_id: UUID) -> WaitingRun | None:
+        """The run again, if it is still ``suspended`` or ``awaiting_outline_approval``."""
+        ...
+
+    async def referenced_content_refs(self, tx: Tx, section_ids: list[UUID]) -> set[str]:
+        """Every ``content_ref`` that a version of one of ``section_ids`` holds.
+
+        The orphan-object sweep's one question about the database: is this object referenced? Read
+        by section (``uq_section_version`` leads with it), inside the tenant's RLS.
+        """
+        ...
+
+    async def has_artefacts(self, tx: Tx) -> bool:
+        """Whether the bound tenant has any artefact row (guards against an empty read)."""
+        ...
+
+    async def has_section_versions(self, tx: Tx) -> bool:
+        """Whether the bound tenant has any section version row (a guard against an empty read)."""
         ...
 
     async def fail_artefact(

@@ -49,7 +49,7 @@ C-I1 `POST /resolve`, C-I2 `GET /{id}`, C-I4 `POST /{id}/index-generations/{n}/a
 
 | Cache | Key | TTL | Invalidation |
 |---|---|---|---|
-| Scope | tenant, principal, roles → `ScopeToken` | 60 s (`SCOPE_CACHE_TTL_SECONDS`); token 600 s | Expiry only; the purge epoch rides the token, so a purge can show up to 60 s late. Scope-cache `DEL` on collection writes is **not built** |
+| Scope | tenant, principal, roles → `ScopeToken` | 60 s (`SCOPE_CACHE_TTL_SECONDS`); token 600 s | A per-tenant corpus version (`{tenant}:scopever`, rev 2.166, LD-111) that every entry carries and is served only while unchanged; no `DEL`. A collection write moves it after its commit, so a purge epoch no longer shows late. A failed eviction logs `scope_cache_eviction_failed` and the 60 s TTL bounds it |
 | Pack | `{tenant}:pack:{domain}:{version}` (`current` for a latest read) | per pack | `DomainProfilePublished` → `DEL {tenant}:pack:{domain}:current` (`ValkeyProfileCache`); a pinned entry never goes stale |
 | Retrieval set | tenant-prefixed | 15 min; an insufficient or degraded outcome is not stored | None; a document revision does not invalidate it (LD-38) |
 | Placement | `{tenant}:coll:{collection_id}` | — | `DEL` on a purge-epoch bump (`ValkeyPlacementCache`) |
@@ -73,13 +73,13 @@ The pack-cache key shape is an **assumption** (§11.1 does not fix the identity)
 
 Emitted today: the corpus events, `ProfileCacheRefreshed`, `GenerationFailed` (sweeps and `scope_revoked`), `GenerationStarted` (every admission), `GenerationProgressed` (W-3/W-4/W-7), `GenerationCancelled` (W-5), `SectionCompleted` with `origin = regeneration` (A-6). **Still the Worker Pool's:** `OutlineReady`, `GenerationGapReported`, the activities' `GenerationProgressed` / `SectionCompleted` / `GenerationCompleted` / `ArtefactRegenerated`. `CorpusConflictDetected` is deferred past v1 (LD-52). No event is published for a failed or cancelled run beyond the cases above (audit entries only).
 
-### 7.3 Consumed (14 types, 5 queues)
+### 7.3 Consumed (15 types, 5 queues)
 
 | Queue | Consumer ledger | Codec | Events |
 |---|---|---|---|
 | `llm-document-rag-q` | `purge_projection` | plain | `DocumentPurged` |
 | `domainprofile-llm-invalidate-q` | `pack_invalidation` | plain | `DomainProfilePublished` |
-| `membership-rag-q` | `membership` | Glue | `TenantMembershipsPurged`, `TenantStateChanged` |
+| `membership-rag-q` | `membership` | Glue | `TenantMembershipsPurged`, `TenantStateChanged`, `MembershipRevoked` (eviction only; IAM's filter does not deliver it yet, LLD OQ-119) |
 | `tender-rag-q` | `tender_lifecycle` | plain | `TenderRestricted`, `TenderDepartmentsChanged`, `TenderPurged`, the six terminal outcomes (`TenderRejected/Declined/Contracted/Lost/Lapsed/Withdrawn`, Tender 27 Nov 2026; `TenderWon` is ignored) |
 | `usage-rag-q` | `quota_resume` | plain | `TenantQuotaRestored` |
 

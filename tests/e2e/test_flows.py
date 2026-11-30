@@ -35,7 +35,9 @@ def test_resolve_persists_one_row_and_one_outbox_event(stack: Stack) -> None:
     """FLOW-002: the row and its CollectionProvisioned event commit in one transaction."""
     placement = resolve(stack)
     resolve(stack)  # idempotent: no second row, no second event
-    rows = stack.sql("corpus", "SELECT id::text, tenant_id FROM collections")
+    rows = stack.sql(
+        "corpus", "SELECT id::text, tenant_id FROM collections WHERE type <> 'reference'"
+    )
     assert [(r["id"], r["tenant_id"]) for r in rows] == [(placement["collection_id"], TENANT_A)]
     events = stack.sql("corpus", "SELECT event_type FROM outbox_events")
     assert [e["event_type"] for e in events] == ["CollectionProvisioned"]
@@ -112,7 +114,7 @@ def test_purge_epoch_bump_is_atomic_and_persisted(stack: Stack) -> None:
     second = stack.client.post(path, headers=internal())
     assert (first.status_code, second.status_code) == (200, 200)
     assert second.json()["purge_epoch"] == first.json()["purge_epoch"] + 1
-    (row,) = stack.sql("corpus", "SELECT purge_epoch FROM collections")
+    (row,) = stack.sql("corpus", "SELECT purge_epoch FROM collections WHERE type <> 'reference'")
     assert row["purge_epoch"] == second.json()["purge_epoch"]
 
 

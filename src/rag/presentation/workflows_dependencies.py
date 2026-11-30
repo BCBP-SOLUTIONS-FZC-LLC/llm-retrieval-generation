@@ -25,6 +25,7 @@ from rag.application.shared.ports import TransactionRunner
 from rag.application.shared.scope import ScopeAuthorizer
 from rag.application.workflows.bridges import OrphanRestarter, QuotaRunResumer
 from rag.application.workflows.common import RunActions
+from rag.application.workflows.entitlements import DedicatedQueueChoice
 from rag.application.workflows.freeze import PauseTenantRuns, ResumeTenantRuns
 from rag.application.workflows.operator import RematerialiseRun
 from rag.application.workflows.ports import PrincipalDirectory, WorkflowClient
@@ -41,6 +42,7 @@ from rag.application.workflows.start import (
 )
 from rag.application.workflows.state import GetGenerationState
 from rag.infrastructure.config import Settings
+from rag.infrastructure.entitlements.client import HttpEntitlementsReader
 from rag.infrastructure.events.publisher import OutboxEventPublisher
 from rag.infrastructure.iam.principals import HttpPrincipalDirectory, UnavailablePrincipalDirectory
 from rag.infrastructure.observability.workflow_metrics import build_workflow_observer
@@ -102,7 +104,18 @@ def build_workflow_services(
     events = OutboxEventPublisher()
     audit = AppendAuditEntry(PgAuditChainRepository())
     runs, write = PgRunRepository(), PgGenerationWriteRepository()
-    starter = RunStarter(client, queues, observer)
+    starter = RunStarter(
+        client,
+        queues,
+        observer,
+        DedicatedQueueChoice(
+            HttpEntitlementsReader(
+                settings.entitlements_base_url, settings.entitlements_timeout_ms / 1000
+            )
+            if settings.entitlements_base_url
+            else None
+        ),
+    )
     actions = RunActions(
         tx=generation_tx,
         runs=runs,
