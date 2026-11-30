@@ -565,10 +565,15 @@ DEPT_A, DEPT_B, DEPT_C = (UUID(int=n) for n in (201, 202, 203))
 
 
 async def _apply(
-    dsn: str, version: int, *ids: UUID, tenant: UUID = TENANT, tender: UUID = TENDER
+    dsn: str,
+    version: int,
+    *ids: UUID,
+    tenant: UUID = TENANT,
+    tender: UUID = TENDER,
+    shared: tuple[UUID, ...] = (),
 ) -> bool:
     return await app(dsn, tenant).run_in_tx(  # type: ignore[no-any-return]
-        lambda tx: REPOS.tender_departments.apply(tx, tenant, tender, version, tuple(ids))
+        lambda tx: REPOS.tender_departments.apply(tx, tenant, tender, version, tuple(ids), shared)
     )
 
 
@@ -632,10 +637,10 @@ async def test_the_scope_store_reads_departments_as_rag_app_and_as_rag_activity(
     for runner in (app(dsn), ActivityTx(dsn, TENANT)):
         (row,) = [r for r in await PgCollectionStore(runner).load(TENANT) if r.id == c.id]
         assert row.owning_departments == ()  # no row yet: the column answers
-    await _apply(dsn, 1, DEPT_A, DEPT_B)
+    await _apply(dsn, 1, DEPT_A, shared=(DEPT_B,))
     for runner in (app(dsn), ActivityTx(dsn, TENANT)):
         (row,) = [r for r in await PgCollectionStore(runner).load(TENANT) if r.id == c.id]
-        assert set(row.owning_departments) == {DEPT_A, DEPT_B}
+        assert row.owning_departments == (DEPT_A,) and row.shared_departments == (DEPT_B,)
     await _apply(dsn, 2)  # an empty list revokes every department
     (row,) = [r for r in await PgCollectionStore(app(dsn)).load(TENANT) if r.id == c.id]
     assert row.owning_departments == ()
@@ -666,7 +671,7 @@ async def test_the_store_never_leaks_one_tenders_list_to_another_tender_or_tenan
     assert theirs.id not in rows
 
 
-async def test_members_of_working_and_shared_departments_get_standing_and_others_none(
+async def test_working_members_get_their_role_level_shared_ones_search_and_others_none(
     dsn: str,
 ) -> None:
     from tests.support_scope import FakeTac4, principal
@@ -678,13 +683,13 @@ async def test_members_of_working_and_shared_departments_get_standing_and_others
     resolver = ScopeResolver(
         store=PgCollectionStore(app(dsn)), tac4=FakeTac4(), store_timeout_seconds=5.0
     )
-    await _apply(dsn, 1, DEPT_A, DEPT_B)  # DEPT_A works on it, DEPT_B has it shared
-    for department in (DEPT_A, DEPT_B):
+    await _apply(dsn, 1, DEPT_A, shared=(DEPT_B,))  # DEPT_A works on it, DEPT_B has it shared
+    for department, level in ((DEPT_A, Level.GENERATE), (DEPT_B, Level.SEARCH)):
         token = await resolver.resolve(
             principal("tender_admin", departments=(department,)), ScopeRequest()
         )
         assert [x.id for x in token.collections] == [c.id]
-        assert token.level is Level.GENERATE
+        assert token.level is level  # a shared department searches and acts on nothing
     with pytest.raises(ScopeNotFound):  # a member of some other department has nothing
         await resolver.resolve(principal("tender_admin", departments=(DEPT_C,)), ScopeRequest())
     await _apply(dsn, 2)  # the list is emptied

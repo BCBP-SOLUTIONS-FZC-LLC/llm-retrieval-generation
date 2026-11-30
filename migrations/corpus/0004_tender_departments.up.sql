@@ -1,5 +1,6 @@
 -- The departments of a Tender (TenderDepartmentsChanged, LLD rev 2.160). Tender states the full list
--- of departments that work on a Tender or have it shared read-only, with a version that grows with
+-- of departments that work on a Tender or have it shared read-only (a shared department searches
+-- and acts on nothing, Tender HLD v0.14 §6.3), with a version that grows with
 -- every change; the ordinary-Tender authorization path reads it (COL-6, CG-1). It is its own table,
 -- not a column of `collections`: the event can arrive before the collection exists (C-I1 creates it
 -- when the first document comes), and one writer keeps it free of any race with that creation.
@@ -10,7 +11,8 @@ CREATE TABLE tender_departments (
   tenant_id      uuid        NOT NULL,
   tender_id      uuid        NOT NULL,
   version        bigint      NOT NULL CHECK (version > 0),
-  department_ids uuid[]      NOT NULL DEFAULT '{}',
+  department_ids uuid[]      NOT NULL DEFAULT '{}',   -- the departments working on the Tender
+  shared_department_ids uuid[] NOT NULL DEFAULT '{}', -- shared with it read-only; never also in department_ids
   updated_at     timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (tenant_id, tender_id)
 );

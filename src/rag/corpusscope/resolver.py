@@ -232,8 +232,11 @@ class ScopeResolver:
         if row.type == TYPE_TENANT:
             return role_level(principal)
         if not row.is_restricted:
-            mine = set(principal.departments) & set(row.owning_departments)
-            return role_level(principal) if mine else None  # CG-1: departments, never a row
+            mine = set(principal.departments)  # CG-1: departments, never a row
+            if mine & set(row.owning_departments):
+                return role_level(principal)
+            # A shared department may read and search, and acts on nothing.
+            return Level.SEARCH if mine & set(row.shared_departments) else None
         # Restricted: only where the request names the tender or the collection (§4.7.2).
         asked = request.tender_id == row.tender_id or row.id in request.collection_ids
         if not asked or principal.principal_id is None:

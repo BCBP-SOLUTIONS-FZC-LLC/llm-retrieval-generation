@@ -12,6 +12,7 @@ _SQL = """
 SELECT c.id, c.tenant_id, c.type, c.tender_id, c.restricted, c.status, c.physical_collection,
        c.shard_key, c.purge_epoch, c.weight_override,
        COALESCE(td.department_ids, c.owning_departments) AS owning_departments,
+       COALESCE(td.shared_department_ids, '{}') AS shared_departments,
        c.restricted_announced_at,
        CASE WHEN c.type = 'reference' THEN c.active_index_generation
             ELSE (SELECT g.generation FROM index_generations g
@@ -44,6 +45,7 @@ def _row(r: Any) -> CollectionRow:
         active_generation=r["active_generation"],
         weight_override=None if weight is None else float(weight),
         owning_departments=tuple(r["owning_departments"]),
+        shared_departments=tuple(r["shared_departments"]),
         restricted_announced_at=r["restricted_announced_at"],
     )
 

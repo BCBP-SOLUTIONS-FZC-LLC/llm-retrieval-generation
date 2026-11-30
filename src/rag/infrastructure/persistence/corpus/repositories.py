@@ -466,18 +466,22 @@ class PgTenderDepartmentsRepository:
         tender_id: UUID,
         version: int,
         department_ids: tuple[UUID, ...],
+        shared_department_ids: tuple[UUID, ...] = (),
     ) -> bool:
         """Insert, or replace the list where ``version`` is higher than the one held."""
         row = await tx.fetchrow(
-            "INSERT INTO tender_departments (tenant_id, tender_id, version, department_ids) "
-            "VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, tender_id) DO UPDATE SET "
+            "INSERT INTO tender_departments "
+            "(tenant_id, tender_id, version, department_ids, shared_department_ids) "
+            "VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, tender_id) DO UPDATE SET "
             "version = EXCLUDED.version, department_ids = EXCLUDED.department_ids, "
+            "shared_department_ids = EXCLUDED.shared_department_ids, "
             "updated_at = now() WHERE tender_departments.version < EXCLUDED.version "
             "RETURNING version",
             tenant_id,
             tender_id,
             version,
             list(department_ids),
+            list(shared_department_ids),
         )
         return row is not None
 

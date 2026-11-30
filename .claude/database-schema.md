@@ -10,7 +10,7 @@ Two PostgreSQL 18 databases, two migration ledgers (`pgcommon_migrations`), **no
 | `collection_grants` | The last recorded overlay answer per user (`grant_level`: `search`, `answer`, `generate`) — diagnostic, never authoritative (CG-2) |
 | `index_generations` | Per-collection generations; status `registered → building → verified → active → retired/failed`; activation only from `verified`, enforced by trigger |
 | `retention_policies` | One per collection; `retain_days`, `legal_hold`, optimistic lock |
-| `tender_departments` | One row per Tender (migration `0004`, rev 2.160): the departments Tender says work on it or share it, with Tender's version; the highest version wins; the scope store joins it (`COALESCE` with `collections.owning_departments`); deleted with its Tender or tenant; `rag_activity` reads it |
+| `tender_departments` | One row per Tender (migration `0004`, rev 2.160): the departments Tender says work on it, and those it shares it with read-only (stored apart; shared ones only search), with Tender's version; the highest version wins; the scope store joins it (`COALESCE` with `collections.owning_departments`); deleted with its Tender or tenant; `rag_activity` reads it |
 | `tenant_lifecycle` | One row per frozen or purged tenant; consulted by C-I1 when no collection row exists (`410 COLLECTION_PURGING`, `409 COLLECTION_FROZEN`) |
 
 Plus the library's `outbox_events` / `outbox_dead_letters` / `outbox_migrations` (corpus events commit in this database's transactions, EVT-8).

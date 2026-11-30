@@ -139,11 +139,13 @@ class TenderDepartmentsRepository(Protocol):
         tender_id: UUID,
         version: int,
         department_ids: tuple[UUID, ...],
+        shared_department_ids: tuple[UUID, ...] = (),
     ) -> bool:
         """Store the list if ``version`` is higher than the one held, or none is held.
 
         ``False`` when it is not, so a redelivery and an older event change nothing. An empty list
-        is an answer: it takes every department's standing away.
+        is an answer: it takes every department's standing away. ``department_ids`` work on the
+        Tender; ``shared_department_ids`` may only search it.
         """
         ...
 

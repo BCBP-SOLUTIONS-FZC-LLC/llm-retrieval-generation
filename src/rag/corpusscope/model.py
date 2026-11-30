@@ -82,6 +82,7 @@ class CollectionRow:
     active_generation: int | None
     weight_override: float | None = None
     owning_departments: tuple[UUID, ...] = ()
+    shared_departments: tuple[UUID, ...] = ()  # may search, act on nothing (Tender HLD §6.3)
     restricted_announced_at: datetime | None = field(default=None)
 
     @property

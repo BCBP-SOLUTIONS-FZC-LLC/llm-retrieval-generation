@@ -36,7 +36,7 @@ from rag.domain.shared.enums import CollectionStatus, CollectionType
 
 log = get_logger(__name__)
 DEPARTMENT_RELATIONS = frozenset({"working", "shared"})
-"""The relations that may search (Tender HLD v0.14 §13.5); any other is skipped, not an error."""
+"""The relations Tender sends (HLD v0.14 §13.5); any other is skipped, not an error."""
 
 _FROZEN_OR_LIVE = {
     CollectionStatus.PROVISIONING,
@@ -269,8 +269,9 @@ class BeginTenderPurge(_Base):
 class ApplyTenderDepartments(_Base):
     """``tender_lifecycle`` consumer, ``TenderDepartmentsChanged``: highest version wins (COL-6).
 
-    Both ``working`` and ``shared`` departments may search, so the stored list is their union;
-    any other relation is skipped and logged. The list is stored whatever the Tender's state: a
+    ``working`` departments act on the Tender and ``shared`` ones may only search it (Tender HLD
+    v0.14 §6.3), so the two are stored apart; a department in both counts as working. Any other
+    relation is skipped and logged. The list is stored whatever the Tender's state: a
     restricted Tender's scope never reads it, because grants alone decide that (CG-4). A Tender
     whose collections are all ``purging`` was purged: its list is not stored again.
     """
@@ -283,13 +284,14 @@ class ApplyTenderDepartments(_Base):
         departments: Iterable[tuple[UUID, str]],
     ) -> bool:
         """``True`` where the list was stored; ``False`` for a repeat or an older version."""
-        kept: dict[UUID, None] = {}
+        kept: dict[str, dict[UUID, None]] = {"working": {}, "shared": {}}
         for department_id, relation in departments:
             if relation in DEPARTMENT_RELATIONS:
-                kept[department_id] = None
+                kept[relation][department_id] = None
             else:
                 log.warning("tender_department_relation_skipped", relation=relation[:32])
-        ids = tuple(kept)
+        ids = tuple(kept["working"])
+        shared = tuple(d for d in kept["shared"] if d not in kept["working"])
 
         async def work(tx: TxHandle) -> bool:
             rows = await self._r.collections.find_by_tender(
@@ -297,7 +299,12 @@ class ApplyTenderDepartments(_Base):
             )
             if rows and all(c.status is CollectionStatus.PURGING for c in rows):
                 return False  # a purged Tender: a late or redelivered event must not bring it back
-            stored = await self._r.tender_departments.apply(tx, tenant_id, tender_id, version, ids)
+            lifecycle = await self._r.lifecycle.get(tx, tenant_id)
+            if lifecycle is not None and lifecycle.purged:
+                return False  # a purged tenant, whose Tender may have no collection left to show it
+            stored = await self._r.tender_departments.apply(
+                tx, tenant_id, tender_id, version, ids, shared
+            )
             if not stored:  # a repeat is normal; an older version is not worth hiding
                 log.info(
                     "tender_departments_not_applied",

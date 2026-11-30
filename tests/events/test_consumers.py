@@ -330,11 +330,12 @@ def held(bench: Bench, tender: UUID = TENDER, tenant: UUID = TENANT) -> Any:
     return bench.world.state.departments.get((tenant, tender))
 
 
-async def test_working_and_shared_departments_are_one_list_and_both_may_search() -> None:
+async def test_working_and_shared_departments_are_stored_apart() -> None:
     bench = Bench()
     rig = Rig(bench, h.tender_lifecycle)
     await rig.send(departments_env(1, (D1, "working"), (D2, "shared"), (D1, "shared")))
-    assert held(bench) == (1, (D1, D2))  # the union, each department once
+    assert held(bench) == (1, (D1,))
+    assert bench.world.state.shared_departments[(TENANT, TENDER)] == (D2,)  # D1 counts as working
     assert rig.dlq.sent == []
 
 
@@ -346,7 +347,8 @@ async def test_the_highest_version_wins_and_an_older_or_equal_one_changes_nothin
     await rig.send(departments_env(5, (D3, "working")))  # same version, other list
     assert held(bench) == (5, (D1,))
     await rig.send(departments_env(6, (D2, "shared")))
-    assert held(bench) == (6, (D2,))
+    assert held(bench) == (6, ())
+    assert bench.world.state.shared_departments[(TENANT, TENDER)] == (D2,)
 
 
 async def test_a_redelivery_of_the_same_event_is_a_noop() -> None:
@@ -376,9 +378,23 @@ async def test_an_unknown_relation_is_skipped_and_logged_never_dead_lettered(
     bench = Bench()
     rig = Rig(bench, h.tender_lifecycle)
     await rig.send(departments_env(1, (D1, "working"), (D2, "observer"), (D3, "shared")))
-    assert held(bench) == (1, (D1, D3))
+    assert held(bench) == (1, (D1,))
+    assert bench.world.state.shared_departments[(TENANT, TENDER)] == (D3,)
     assert rig.dlq.sent == []
     assert [f["relation"] for f in log.find("tender_department_relation_skipped")] == ["observer"]
+
+
+async def test_a_late_departments_event_for_a_purged_tenant_stores_nothing() -> None:
+    """The tenant is purged and its collections are gone: no collection shows it, the row does."""
+    from tests.support_corpus import NOW
+
+    from rag.domain.corpus.tenant_lifecycle import TenantLifecycle, TenantState
+
+    bench = Bench()
+    rig = Rig(bench, h.tender_lifecycle)
+    bench.world.state.lifecycle[TENANT] = TenantLifecycle(TENANT, TenantState.PURGED, NOW)
+    await rig.send(departments_env(1, (D1, "working")))
+    assert held(bench) is None and rig.dlq.sent == []
 
 
 @pytest.mark.parametrize(
