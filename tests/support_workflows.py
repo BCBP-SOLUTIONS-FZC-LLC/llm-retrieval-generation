@@ -567,7 +567,7 @@ def make_run(artefact: Artefact, **kw: Any) -> GenerationRun:
         domain_profile_version="dp-1",
         language_pack_version="lp-1",
         workflow_id=str(artefact.id),
-        run_input={"plan": "standard", "residency_mode": "standard", "kind": "document"},
+        run_input={"plan": "pro", "residency_mode": "standard", "kind": "document"},
         created_at=NOW,
     )
     return GenerationRun(**{**base, **kw})

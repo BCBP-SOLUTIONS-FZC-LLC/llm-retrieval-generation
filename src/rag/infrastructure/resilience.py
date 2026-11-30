@@ -55,3 +55,12 @@ class CircuitBreaker:
             raise
         self._failures, self._opened_at = 0, None
         return result
+
+
+def is_refusal(status: int) -> bool:
+    """Whether a peer's status means it refused this caller, which no retry fixes.
+
+    Any 4xx except 408 and 429, which say "later". A 5xx, a timeout and an unreachable host are
+    outages and are retried.
+    """
+    return 400 <= status < 500 and status not in (408, 429)

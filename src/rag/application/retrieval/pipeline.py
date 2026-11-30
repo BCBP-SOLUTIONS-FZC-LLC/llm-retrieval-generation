@@ -129,9 +129,10 @@ class RetrievalPipeline:
                 self._packs,
                 identity.tenant_id,
                 obs,
-                domain_profile_ref=req.domain_profile_ref,
-                language=req.language,
+                domain=req.domain,
                 pinned_version=req.pinned_pack_version,
+                # A pinned read is a run's own profile: a stand-in would mix two (LD-14, E2).
+                allow_default=req.pinned_pack_version is None,
             )
         profile, source = bundle.domain_profile.profile_for(req.section_type)
         if bundle.is_platform_default:

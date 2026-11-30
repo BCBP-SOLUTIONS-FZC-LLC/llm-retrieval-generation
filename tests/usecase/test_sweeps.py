@@ -71,8 +71,10 @@ class Repo:
         self.scope = scope
         self.pending: dict[UUID, list[StuckArtefact]] = {}
         self.stalled: dict[UUID, list[StuckArtefact]] = {}
+        self.regenerations: dict[UUID, list[StuckArtefact]] = {}
         self.quiet: dict[UUID, list[QuietRun]] = {}
         self.failed: list[UUID] = []
+        self.failed_runs: list[UUID] = []
         self.cleared: list[tuple[UUID | None, datetime]] = []
         self.set_batches: list[int] = []
         self.checkpoints: list[datetime] = []
@@ -85,6 +87,17 @@ class Repo:
     async def pending_artefacts(self, tx: Any, before: datetime) -> list[StuckArtefact]:
         self._guard()
         return self.pending.get(self.scope.current, [])  # type: ignore[arg-type]
+
+    async def pending_regenerations(self, tx: Any, before: datetime) -> list[StuckArtefact]:
+        self._guard()
+        return self.regenerations.get(self.scope.current, [])  # type: ignore[arg-type]
+
+    async def fail_regeneration_run(
+        self, tx: Any, run_id: UUID, now: datetime
+    ) -> FailedArtefact | None:
+        self.failed_runs.append(run_id)
+        assert self.scope.current is not None
+        return FailedArtefact(uuid4(), self.scope.current, TENDER, run_id, uuid4(), None, 3, 3)
 
     async def stalled_artefacts(self, tx: Any, before: datetime) -> list[StuckArtefact]:
         self._guard()
@@ -256,6 +269,51 @@ async def test_orphan_second_failure_fails_the_artefact_publishes_and_audits() -
     )
     assert entry.draft.actor_id == SERVICE_ACCOUNT
     assert k["directory"].asked[0][1] == NOW - timedelta(seconds=300)
+
+
+async def test_a_stranded_regeneration_is_restarted_and_nothing_else_changes() -> None:
+    k = kit(TENANT)
+    repo, item = Repo(k["scope"]), stuck()
+    repo.regenerations[TENANT] = [item]
+    starter = Starter()
+    sweep, events, chain = orphan(starter, repo, k)
+    out = await sweep.run()
+    assert starter.started == [item.workflow_id] and out.affected == 0 and out.ok
+    assert repo.failed == [] and repo.failed_runs == [] and events.events == []
+
+
+async def test_a_regeneration_that_twice_fails_to_start_fails_its_run_and_never_the_artefact() -> (
+    None
+):
+    """WOQ-17: the artefact keeps the version it has; only the run ends, and it is announced."""
+    k = kit(TENANT)
+    repo, item = Repo(k["scope"]), stuck()
+    repo.regenerations[TENANT] = [item]
+    sweep, events, chain = orphan(Starter(fail=True), repo, k)
+    out = await sweep.run()
+    assert out.affected == 1
+    assert repo.failed == [] and repo.failed_runs == [item.run_id]  # never fail_artefact
+    [event] = events.events
+    assert event.type == "GenerationFailed" and event.payload["reason"] == "internal"
+    assert event.payload["generation_id"] == str(item.run_id)
+    assert event.payload["sections_durable"] is True and event.tenant_id == TENANT
+    validate_published(event.type, event.payload)
+    [entry] = chain.entries
+    assert entry.draft.entry_type == audit.GENERATION_FAILED[0]
+    assert entry.draft.actor_id == SERVICE_ACCOUNT
+
+
+async def test_one_stranded_regeneration_failing_does_not_hold_the_rest_back() -> None:
+    k = kit(TENANT)
+    repo = Repo(k["scope"])
+    first, second = stuck(), stuck()
+    repo.pending[TENANT], repo.regenerations[TENANT] = [first], [second]
+    starter = Starter(fail=True)
+    sweep, events, _ = orphan(starter, repo, k)
+    out = await sweep.run()
+    assert starter.started == [first.workflow_id, second.workflow_id]  # both were tried
+    assert repo.failed == [first.artefact_id] and repo.failed_runs == [second.run_id]
+    assert out.affected == 2 and len(events.events) == 2
 
 
 # --- quiet async runs ---------------------------------------------------------------------------

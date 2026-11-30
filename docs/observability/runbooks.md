@@ -75,7 +75,7 @@ See [`runbook-audit-chain-break.md`](../runbook-audit-chain-break.md).
 1. Run `python -m rag.infrastructure.sweeps stalled-generations` and `orphan-artefacts` and read the outcome (`affected`, `failed_tenants`).
 2. The orphan sweep needs a workflow engine to restart runs; with `TEMPORAL_ADDRESS` unset it **skips** (never a false verdict).
 3. A long-form run with no Worker Pool will sit `pending` — that is the known gap, not an incident.
-4. A-5 runs on a `complete` artefact are never seen by the orphan sweep; only the client's repeat restarts a failed A-5 start.
+4. The sweep also restarts a stranded A-5 run on a `complete` artefact and, after a second failure, fails the run only.
 
 ### RagQuietAsyncRuns *(proposed)*
 

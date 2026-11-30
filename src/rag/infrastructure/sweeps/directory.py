@@ -20,8 +20,11 @@ from pgcommon import Pool
 from rag.application.sweeps import sweeps as s
 
 _GENERATION = {
-    s.ORPHAN_ARTEFACTS: "SELECT DISTINCT tenant_id FROM artefacts "
-    "WHERE status = 'pending' AND created_at < $1",
+    # a pending artefact, or a pending run (an A-5 regeneration leaves its artefact complete): the
+    # run side is a superset, the tenant-scoped sweep filters on origin (not a granted column)
+    s.ORPHAN_ARTEFACTS: "SELECT tenant_id FROM artefacts "
+    "WHERE status = 'pending' AND created_at < $1 "
+    "UNION SELECT tenant_id FROM generation_runs WHERE status = 'pending' AND created_at < $1",
     s.STALLED_GENERATIONS: "SELECT DISTINCT tenant_id FROM artefacts "
     "WHERE status = 'generating' AND updated_at < $1",
     s.QUIET_ASYNC_RUNS: "SELECT DISTINCT tenant_id FROM generation_runs "

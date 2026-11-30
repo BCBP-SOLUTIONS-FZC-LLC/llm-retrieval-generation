@@ -89,6 +89,67 @@ class ProfileUnavailable(EngineError):  # noqa: N818
         super().__init__("profile_unavailable")
 
 
+class ProfileVersionNotFound(EngineError):  # noqa: N818
+    """Tender holds no such Domain Profile version: the run's pinned version is gone. Terminal.
+
+    A published version never changes and is never removed (Tender HLD §7.3), so this is not an
+    outage. Do not retry and do not run on another profile; alert.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("profile_version_not_found")
+
+
+class IamUnavailable(EngineError):  # noqa: N818
+    """IAM (the I-8 memberships read or the TAC-4 tender check) could not answer. Retryable.
+
+    A 5xx, a timeout, an unreachable host or an unreadable body. Never read as "not a member" or
+    "no access": that would end live runs on an outage.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("iam_unavailable")
+
+
+class IamRefused(EngineError):  # noqa: N818
+    """IAM refused this caller (a 4xx on I-8 or TAC-4), or answered a status we do not know.
+
+    A configuration or contract fault that a retry cannot fix: do not retry, and alert.
+    """
+
+    def __init__(self) -> None:
+        super().__init__("iam_refused")
+
+
+class TenantAccessSuspended(EngineError):  # noqa: N818
+    """The tenant's subscription is ``suspended``. Resumable, but the run row is the pause state.
+
+    IAM's answer is cached for up to 300 s, so this can arrive while the row still says
+    ``generating``, and again after reactivation. Retry with backoff, bounded past that cache, and
+    enter the suspended wait only when the row says ``suspended`` (written by the freeze consumer).
+    """
+
+    def __init__(self) -> None:
+        super().__init__("tenant_access_suspended")
+
+
+class TenantInactive(EngineError):  # noqa: N818
+    """The tenant's subscription is ``trial_expired`` or ``offboarded``. Terminal."""
+
+    def __init__(self) -> None:
+        super().__init__("tenant_inactive")
+
+
+class TenantReadOnly(EngineError):  # noqa: N818
+    """The tenant is cancelled and in its read-only grace (``read_only``). Terminal for generation.
+
+    Generation is a write, and a cancelled tenant keeps read access only (LD-46).
+    """
+
+    def __init__(self) -> None:
+        super().__init__("tenant_read_only")
+
+
 class NothingToMint(EngineError):  # noqa: N818
     """No section has a version, so there is no document to roll up. The workflow fails the run."""
 

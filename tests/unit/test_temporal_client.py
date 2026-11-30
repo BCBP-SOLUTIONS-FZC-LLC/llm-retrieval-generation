@@ -229,10 +229,10 @@ def test_queue_names_come_from_settings() -> None:
 @pytest.mark.parametrize(
     ("kind", "plan", "residency", "queue"),
     [
-        ("document", None, "standard", "g"),
+        ("document", "pro", "standard", "g"),
         ("document", "enterprise", "standard", "g-e"),
         ("document", "enterprise", "strict", "g-s"),
-        ("extraction", None, "standard", "x"),
+        ("extraction", "pro", "standard", "x"),
         ("extraction", "Enterprise", "standard", "x-e"),
         ("extraction", "enterprise", "strict", "x-s"),  # strict wins over plan, as for documents
         (None, "starter", "standard", "g"),  # a stored input without a kind is a document
@@ -244,6 +244,18 @@ def test_the_queue_follows_kind_plan_and_residency(
     names = QueueNames("g", "g-e", "g-s", "x", "x-e", "x-s")
     body = {"kind": kind, "plan": plan, "residency_mode": residency}
     assert names.for_input(body) == queue
+
+
+@pytest.mark.parametrize("plan", [None, "free", "premium", ""])
+@pytest.mark.parametrize("kind", ["document", "extraction"])
+def test_a_stored_input_with_no_known_plan_is_not_given_a_queue(
+    kind: str, plan: str | None
+) -> None:
+    """A restart or a rematerialise must not guess a tier either (H-9)."""
+    names = QueueNames("g", "g-e", "g-s", "x", "x-e", "x-s")
+    with pytest.raises(DomainError) as caught:
+        names.for_input({"kind": kind, "plan": plan, "residency_mode": "standard"})
+    assert caught.value.code is ErrorCode.PLAN_NOT_RECOGNISED
 
 
 def test_a_certificate_without_its_key_or_the_reverse_is_refused() -> None:
@@ -310,7 +322,7 @@ async def test_the_orphan_sweeps_starter_restarts_from_the_stored_input() -> Non
     await starter.start(
         "art-1", {"kind": "document", "plan": "enterprise", "residency_mode": "standard"}
     )
-    await starter.start("art-2", {"kind": "extraction", "residency_mode": "strict"})
+    await starter.start("art-2", {"kind": "extraction", "plan": "pro", "residency_mode": "strict"})
     first, second = wf.starts
     assert (first.workflow_type, first.task_queue, first.restart) == (
         "GenerationWorkflow",

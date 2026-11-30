@@ -1,5 +1,5 @@
 {
-  "engine_api_version": "1.2.0",
+  "engine_api_version": "1.3.0",
   "engine_types": {
     "Blocks": {
       "admit": "AdmitGeneration",
@@ -140,15 +140,21 @@
   "errors": [
     "ContentUnavailable",
     "EngineError",
+    "IamRefused",
+    "IamUnavailable",
     "InferenceUnavailable",
     "NothingToMint",
     "ProfileUnavailable",
+    "ProfileVersionNotFound",
     "QuotaRefused",
     "ResidencyRefused",
     "RunGone",
     "RunTerminal",
     "SchemaViolation",
-    "ScopeRevoked"
+    "ScopeRevoked",
+    "TenantAccessSuspended",
+    "TenantInactive",
+    "TenantReadOnly"
   ],
   "functions": {
     "begin_section": "(ctx: 'RunContext', section_id: 'UUID') -> 'bool'",
@@ -201,6 +207,7 @@
       "base_version_id": "str | None",
       "capability": "str",
       "correlation_id": "str",
+      "domain": "str | None",
       "domain_profile_version": "str",
       "extras": "Mapping[str, str]",
       "generation_run_id": "str",

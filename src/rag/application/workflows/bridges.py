@@ -36,6 +36,7 @@ SKIPPED = frozenset(
         ErrorCode.ARTEFACT_NOT_FOUND,  # scope empty: the run ended scope_revoked (ASYNC-15)
         ErrorCode.GENERATION_NOT_PERMITTED,  # ineligible now
         ErrorCode.GRANT_LEVEL_INSUFFICIENT,  # the principal's grant dropped: a person decides
+        ErrorCode.TENANT_NOT_ACTIVE,  # IAM says the tenant admits no work now: the run stays put
     }
 )
 """Verdicts about one run that must not poison the batch. Outages are not here: they raise."""
@@ -114,13 +115,13 @@ class QuotaRunResumer:
         stored = await self._tx.run_in_tx(read, read_only=True)
         if stored is None or not gate.resumable_on_quota(stored):
             return
-        identity = await self._directory.identity_for(
-            stored.tenant_id,
-            stored.principal_id,
-            plan=(stored.run_input or {}).get("plan"),
-            residency_mode=str((stored.run_input or {}).get("residency_mode") or "standard"),
-        )
         try:
+            identity = await self._directory.identity_for(
+                stored.tenant_id,
+                stored.principal_id,
+                plan=(stored.run_input or {}).get("plan"),
+                residency_mode=str((stored.run_input or {}).get("residency_mode") or "standard"),
+            )
             await self._resume.execute(identity, stored.id)
         except DomainError as exc:
             if exc.code not in SKIPPED:

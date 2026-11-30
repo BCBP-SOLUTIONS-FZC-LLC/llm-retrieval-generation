@@ -96,6 +96,28 @@ async def test_pack_outage_falls_to_the_platform_default_with_a_marker() -> None
     assert out.degraded
 
 
+async def test_a_pinned_read_never_falls_to_the_default_profile() -> None:
+    """A run's own profile: an outage after the cache expired is a 503, not a stand-in (E2)."""
+    rig = Rig(packs=FakePacks(down=True))
+    with pytest.raises(DomainError) as e:
+        await rig.pipeline.run(identity(), PipelineRequest("q", pinned_pack_version="dp-9"))
+    assert e.value.code is ErrorCode.PACK_UNAVAILABLE
+    assert rig.packs.seen == [{"domain": None, "pinned_version": "dp-9"}]
+
+
+async def test_a_pinned_version_that_does_not_exist_is_a_404_never_a_default() -> None:
+    rig = Rig(packs=FakePacks(missing=True))
+    with pytest.raises(DomainError) as e:
+        await rig.pipeline.run(identity(), PipelineRequest("q", pinned_pack_version="gone"))
+    assert e.value.code is ErrorCode.PROFILE_VERSION_NOT_FOUND
+
+
+async def test_the_domain_the_request_names_is_the_domain_the_profile_is_read_for() -> None:
+    rig = Rig()
+    await rig.pipeline.run(identity(), PipelineRequest("q", domain="civil"))
+    assert rig.packs.seen == [{"domain": "civil", "pinned_version": None}]
+
+
 async def test_all_collections_empty_is_an_insufficient_verdict_not_an_error() -> None:
     """SCOPE-12: no search is issued, the reason says why, and there is no widened retry."""
     rig = Rig()

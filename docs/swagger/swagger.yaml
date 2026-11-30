@@ -505,10 +505,23 @@ components:
     DraftRequest:
       description: R-3 body. ``tender_id`` is required; ``tender_section_ref`` is opaque (ART-4).
       properties:
+        domain:
+          anyOf:
+          - pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$
+            type: string
+          - type: 'null'
+          title: Domain
         prior_refinement:
           anyOf:
           - $ref: '#/components/schemas/PriorRefinementBody'
           - type: 'null'
+        profile_version:
+          anyOf:
+          - maxLength: 256
+            minLength: 1
+            type: string
+          - type: 'null'
+          title: Profile Version
         requested_mode:
           default: assistance
           enum:
@@ -617,6 +630,12 @@ components:
           maxItems: 100
           title: Document Ids
           type: array
+        domain:
+          anyOf:
+          - pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$
+            type: string
+          - type: 'null'
+          title: Domain
         schema_ref:
           maxLength: 256
           minLength: 1
@@ -1405,12 +1424,25 @@ components:
           format: uuid
           title: Base Version Id
           type: string
+        domain:
+          anyOf:
+          - pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$
+            type: string
+          - type: 'null'
+          title: Domain
         instruction:
           anyOf:
           - maxLength: 2000
             type: string
           - type: 'null'
           title: Instruction
+        profile_version:
+          anyOf:
+          - maxLength: 256
+            minLength: 1
+            type: string
+          - type: 'null'
+          title: Profile Version
         recipients:
           items:
             $ref: '#/components/schemas/RecipientBody'
@@ -1428,12 +1460,25 @@ components:
           format: uuid
           title: Base Version Id
           type: string
+        domain:
+          anyOf:
+          - pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$
+            type: string
+          - type: 'null'
+          title: Domain
         instruction:
           anyOf:
           - maxLength: 2000
             type: string
           - type: 'null'
           title: Instruction
+        profile_version:
+          anyOf:
+          - maxLength: 256
+            minLength: 1
+            type: string
+          - type: 'null'
+          title: Profile Version
         recipients:
           items:
             $ref: '#/components/schemas/RecipientBody'
@@ -2078,6 +2123,12 @@ components:
     StartExtractionRequest:
       description: 'W-6 body: W-1''s shape with ``schema_ref`` in place of ``capability``.'
       properties:
+        domain:
+          anyOf:
+          - pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$
+            type: string
+          - type: 'null'
+          title: Domain
         recipients:
           items:
             $ref: '#/components/schemas/RecipientBody'
@@ -2120,10 +2171,23 @@ components:
           minLength: 1
           title: Capability
           type: string
+        domain:
+          anyOf:
+          - pattern: ^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$
+            type: string
+          - type: 'null'
+          title: Domain
         outline_gate:
           default: true
           title: Outline Gate
           type: boolean
+        profile_version:
+          anyOf:
+          - maxLength: 256
+            minLength: 1
+            type: string
+          - type: 'null'
+          title: Profile Version
         recipients:
           items:
             $ref: '#/components/schemas/RecipientBody'

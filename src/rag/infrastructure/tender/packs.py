@@ -1,17 +1,33 @@
-"""Domain Profile and Language Pack resolution against Tender (§22.3, §22.9, LD-14, §14.3).
+"""Domain Profile resolution against the Domain Profile Service (Tender HLD §7.3, LLD rev 2.156).
 
-Tender is the pack authority and we pull. A hit in the Valkey cache never leaves the process
-(RET-3). A miss calls Tender with a 2 s timeout and two retries with backoff behind a breaker.
-Open breaker or a failure after the retries raises ``PackUnavailable``; answers and search fall back
-to the platform default profile with a marker. Assumed route:
-``GET /internal/packs/resolve?domain_profile_ref=&language=&version=`` with ``x-tenant-id``.
+Tender is the profile authority and we pull. A hit in the Valkey cache never leaves the process
+(RET-3). A miss calls the service with a 2 s timeout and two retries with backoff behind a breaker.
+
+Route: ``GET /api/v1/internal/tenants/{tenant_id}/domains/{domain}/profile``, with ``version`` on a
+pinned read (generation reads pinned, search, answers and extraction read the latest). The latest
+read sends no ``held_version``: our cache entry expires, so no held copy remains to revalidate
+against a ``304``. Sending both would be a ``400``. The tenant header is sent beside the path
+tenant; which identity headers the service admits (TE-6) is Tender's to say.
+
+Outcomes: a ``200`` is decoded; a ``404`` ``PROFILE_VERSION_NOT_FOUND`` on a pinned read is
+``PackVersionNotFound``, final, never retried and never counted against the breaker; a ``5xx``, a
+timeout, ``408`` and ``429`` are retried and then ``PackUnavailable``; any other ``4xx`` is a fault
+on our side (a wrong route, header or Domain), not retried and alerted, and also
+``PackUnavailable``. Open breaker is ``PackUnavailable`` as well. Answers and search fall back to
+the platform default profile with a marker; generation and extraction never do.
+
+The body is not settled: ``pack_codec`` still reads our old assumed wrapper, and Tender's flat
+object of 20 concerns cannot be decoded until its LLD names the inner fields of 17 of them (LLD
+rev 2.151). Until then a real answer is ``PackUnavailable("unreadable")``, which fails closed.
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import dataclass
 from typing import Any
+from urllib.parse import quote
 from uuid import UUID
 
 import httpx
@@ -19,23 +35,39 @@ from fastapicommon.logging import get_logger
 from fastapicommon.propagation import create_platform_http_client
 
 from rag.application.retrieval.ports import KeyValueCache
-from rag.domain.packs.profile import PackBundle, PackCache, PackUnavailable
-from rag.infrastructure.resilience import BreakerOpen, CircuitBreaker
+from rag.domain.packs.profile import (
+    PackBundle,
+    PackCache,
+    PackUnavailable,
+    PackVersionNotFound,
+    is_domain_key,
+)
+from rag.infrastructure.resilience import BreakerOpen, CircuitBreaker, is_refusal
 from rag.infrastructure.tender.pack_codec import bundle_from_dict, bundle_to_dict
 
 log = get_logger("rag.packs")
-PACK_PATH = "/internal/packs/resolve"
+PROFILE_PATH = "/api/v1/internal/tenants/{tenant}/domains/{domain}/profile"
+VERSION_NOT_FOUND = "PROFILE_VERSION_NOT_FOUND"
 TIMEOUT_SECONDS = 2.0
 BACKOFF_SECONDS = (0.1, 0.3)
 
 
-def identity_of(domain_profile_ref: str | None, language: str | None) -> str:
-    """The pack identity half of the cache key (``{tenant}:pack:{identity}:{version}``)."""
-    return f"{domain_profile_ref or '-'}:{language or '-'}"
+def _says_version_not_found(response: httpx.Response) -> bool:
+    """Whether the answer's problem document carries ``PROFILE_VERSION_NOT_FOUND``.
+
+    Read by value, not by member name: problem documents are ``fastapicommon``'s to spell
+    (``tests/architecture/test_problems_only_through_fastapicommon.py``), and the code string is
+    unique to this answer.
+    """
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and VERSION_NOT_FOUND in body.values()
 
 
 class HttpPackResolver:
-    """``PackResolver`` over Tender, cache-fronted by a ``PackCache``."""
+    """``PackResolver`` over the Domain Profile Service, cache-fronted by a ``PackCache``."""
 
     def __init__(
         self,
@@ -57,69 +89,99 @@ class HttpPackResolver:
         self,
         tenant_id: UUID,
         *,
-        domain_profile_ref: str | None = None,
-        language: str | None = None,
+        domain: str | None = None,
         pinned_version: str | None = None,
     ) -> PackBundle:
-        """The cached bundle, else Tender's. Raises ``PackUnavailable``."""
-        identity = identity_of(domain_profile_ref, language)
+        """The cached bundle, else the service's.
+
+        Raises ``PackUnavailable``, or ``PackVersionNotFound`` for a pinned version that is absent.
+        """
+        if not domain or not is_domain_key(domain):
+            # The Domain is a path segment and part of the cache key: with none, or one that is
+            # not a key (``..`` would climb a path level), there is nothing safe to ask.
+            raise PackUnavailable("the request names no usable Domain")
         if self._cache is not None:
-            hit = await self._cache.get(tenant_id, identity, pinned_version)
+            hit = await self._cache.get(tenant_id, domain, pinned_version)
             if hit is not None:
                 return hit
-        body = await self._fetch(tenant_id, domain_profile_ref, language, pinned_version)
+        body = await self._fetch(tenant_id, domain, pinned_version)
+        if body is None:
+            raise PackVersionNotFound(f"no profile version {pinned_version}")
         try:
             bundle = bundle_from_dict(body)
         except (KeyError, ValueError, TypeError, AttributeError) as exc:
             raise PackUnavailable("Tender returned an unreadable pack") from exc
         if self._cache is not None:
-            await self._cache.put(tenant_id, identity, pinned_version, bundle)
+            await self._cache.put(tenant_id, domain, pinned_version, bundle)
         return bundle
 
     async def _fetch(
-        self, tenant_id: UUID, ref: str | None, language: str | None, version: str | None
-    ) -> dict[str, Any]:
+        self, tenant_id: UUID, domain: str, version: str | None
+    ) -> dict[str, Any] | None:
+        """The profile body, or ``None`` where a pinned version does not exist."""
         if self._client is None:
             self._client = create_platform_http_client(base_url=self._base_url)
         client = self._client
-        params = {
-            k: v
-            for k, v in {
-                "domain_profile_ref": ref,
-                "language": language,
-                "version": version,
-            }.items()
-            if v
-        }
+        # The Domain comes from a request: it is one path segment, whatever characters it holds.
+        path = PROFILE_PATH.format(tenant=tenant_id, domain=quote(domain, safe=""))
+        params = {"version": version} if version else {}
 
-        async def once() -> dict[str, Any]:
+        async def once() -> dict[str, Any] | None:
             response = await client.get(
-                PACK_PATH,
+                path,
                 params=params,
                 headers={"x-tenant-id": str(tenant_id)},
                 timeout=TIMEOUT_SECONDS,
             )
+            if response.status_code == 404 and version and _says_version_not_found(response):
+                return None  # an answer, not a failure
             response.raise_for_status()
             data = response.json()
             if not isinstance(data, dict):
-                raise ValueError("pack body is not an object")
+                raise ValueError("profile body is not an object")
             return data
 
-        async def with_retries() -> dict[str, Any]:
+        async def with_retries() -> dict[str, Any] | None | _Refused:
             for delay in (*self._backoff, None):
                 try:
                     return await once()
-                except httpx.HTTPError, ValueError:
+                except (httpx.HTTPError, ValueError) as exc:
+                    if isinstance(exc, httpx.HTTPStatusError) and is_refusal(
+                        exc.response.status_code
+                    ):
+                        # The service answered. A refusal says something about this request (an
+                        # unknown Domain comes from a user), never about the service's health, so
+                        # it must not count against the breaker every tenant shares.
+                        return _Refused(exc.response.status_code)
                     if delay is None:
                         raise
                     await asyncio.sleep(delay)
             raise AssertionError("unreachable")
 
         try:
-            return await self._breaker.call(with_retries)
+            answer = await self._breaker.call(with_retries)
         except (BreakerOpen, httpx.HTTPError, ValueError) as exc:
             log.warning("pack_resolution_failed", reason=type(exc).__name__)
             raise PackUnavailable("Tender cannot resolve the pack") from exc
+        if isinstance(answer, _Refused):
+            if answer.status in (401, 403):  # our own identity refused: a person must look
+                log.error("ALERT profile_refused", status=answer.status)
+            else:
+                log.warning("pack_resolution_refused", status=answer.status)
+            raise PackUnavailable("Tender refused the profile request")
+        return answer
+
+
+@dataclass(frozen=True, slots=True)
+class _Refused:
+    """A 4xx the service answered with (not a failure of the service)."""
+
+    status: int
+
+
+def pack_key(tenant_id: UUID, identity: str, version: str | None) -> str:
+    """``{tenant}:pack:{identity}:{version}``; ``current`` is the latest-read entry (§11.1)."""
+    return f"{tenant_id}:pack:{identity}:{version or 'current'}"
 
 
 class ValkeyPackCache:
@@ -132,13 +194,9 @@ class ValkeyPackCache:
     def __init__(self, cache: KeyValueCache, ttl_seconds: int = 3600) -> None:
         self._cache, self._ttl = cache, ttl_seconds
 
-    @staticmethod
-    def _key(tenant_id: UUID, identity: str, version: str | None) -> str:
-        return f"{tenant_id}:pack:{identity}:{version or 'current'}"
-
     async def get(self, tenant_id: UUID, identity: str, version: str | None) -> PackBundle | None:
         """The cached bundle; a corrupt entry is a miss."""
-        raw = await self._cache.get(self._key(tenant_id, identity, version))
+        raw = await self._cache.get(pack_key(tenant_id, identity, version))
         if raw is None:
             return None
         try:
@@ -153,4 +211,4 @@ class ValkeyPackCache:
         raw = json.dumps(bundle_to_dict(bundle))
         own = bundle.domain_profile.version
         for v in {version, own}:
-            await self._cache.set(self._key(tenant_id, identity, v), raw, self._ttl)
+            await self._cache.set(pack_key(tenant_id, identity, v), raw, self._ttl)

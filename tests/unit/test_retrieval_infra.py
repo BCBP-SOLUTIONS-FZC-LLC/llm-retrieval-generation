@@ -323,7 +323,7 @@ async def test_pack_resolution_retries_twice_then_is_unavailable() -> None:
         return httpx.Response(502)
 
     with pytest.raises(PackUnavailable):
-        await resolver(handler).resolve(TENANT, domain_profile_ref="dp-civil")
+        await resolver(handler).resolve(TENANT, domain="civil")
     assert calls["n"] == 3
 
 
@@ -337,12 +337,10 @@ async def test_pack_resolution_caches_and_a_hit_never_leaves_the_process() -> No
         return httpx.Response(200, json=bundle_to_dict(bundle()))
 
     r = resolver(handler, ValkeyPackCache(DictKV()))
-    first = await r.resolve(TENANT, domain_profile_ref="dp-civil", language="en")
-    second = await r.resolve(TENANT, domain_profile_ref="dp-civil", language="en")
+    first = await r.resolve(TENANT, domain="civil")
+    second = await r.resolve(TENANT, domain="civil")
     assert first == second and calls["n"] == 1
-    assert (
-        await r.resolve(TENANT, domain_profile_ref="dp-civil", language="en", pinned_version="dp-1")
-    ) == first
+    assert (await r.resolve(TENANT, domain="civil", pinned_version="dp-1")) == first
     assert calls["n"] == 1  # the pinned read hits the version key
 
 
@@ -353,7 +351,7 @@ async def test_an_unreadable_pack_is_unavailable_not_a_crash() -> None:
         return httpx.Response(200, json={"domain_profile": {}})
 
     with pytest.raises(PackUnavailable):
-        await resolver(handler).resolve(TENANT)
+        await resolver(handler).resolve(TENANT, domain="civil")
 
 
 # --- search adapters ---------------------------------------------------------------------------

@@ -28,7 +28,8 @@ class PipelineRequest:
     section_type: str | None = None
     limit: int | None = None
     required_level: GrantLevel = GrantLevel.SEARCH
-    domain_profile_ref: str | None = None
+    domain: str | None = None
+    """The Domain key the profile is read for; ``None`` has no profile to read (Tender HLD §7.3)."""
     language: str | None = None
     pinned_pack_version: str | None = None
     enforce_required_inputs: bool = False

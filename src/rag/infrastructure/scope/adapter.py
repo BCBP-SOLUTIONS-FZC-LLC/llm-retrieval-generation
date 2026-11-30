@@ -21,12 +21,19 @@ from rag.corpusscope import (
     ScopeResolver,
     ScopeStoreUnavailable,
     ScopeToken,
+    TenderAccessRefused,
+    TenderAccessUnavailable,
 )
 from rag.corpusscope import ScopeError as CorpusScopeError
 from rag.domain.corpus.collection import Collection
 from rag.domain.retrieval.scope import ResolvedScope, ScopedCollectionInfo
 from rag.domain.shared.enums import GrantLevel
-from rag.domain.shared.errors import DomainError, ErrorCode
+from rag.domain.shared.errors import (
+    DomainError,
+    ErrorCode,
+    IamOutageError,
+    IamRefusedError,
+)
 from rag.domain.shared.identity import RequestIdentity
 
 
@@ -46,6 +53,10 @@ def to_domain_error(exc: CorpusScopeError) -> DomainError:
         return DomainError(ErrorCode.COLLECTION_NOT_FOUND, "No collection is available in scope.")
     if isinstance(exc, ScopeLevelInsufficient):
         return DomainError(ErrorCode.GRANT_LEVEL_INSUFFICIENT, "The grant level is insufficient.")
+    if isinstance(exc, TenderAccessRefused):
+        return IamRefusedError("Tender access refused this caller.")
+    if isinstance(exc, TenderAccessUnavailable):  # before its parent: an identity-service outage
+        return IamOutageError("Tender access cannot be read.")
     if isinstance(exc, ScopeStoreUnavailable):
         return DomainError(ErrorCode.SCOPE_STORE_UNAVAILABLE, "Grant state cannot be read.")
     return DomainError(ErrorCode.SCOPE_STORE_UNAVAILABLE, "Scope resolution failed.")

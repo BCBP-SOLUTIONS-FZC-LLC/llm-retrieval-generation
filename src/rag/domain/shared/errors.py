@@ -1,4 +1,4 @@
-"""Error taxonomy of LLD §24: the 33 domain codes, their HTTP status and title.
+"""Error taxonomy of LLD §24: the 35 domain codes, their HTTP status and title.
 
 This module is the single source of the table. The five platform codes (``VALIDATION_FAILED``,
 ``UNAUTHORIZED``, ``INTERNAL_ERROR``, ``REQUEST_TIMEOUT``, ``FORBIDDEN``) belong to
@@ -18,6 +18,7 @@ class ErrorCode(StrEnum):
 
     GRANT_LEVEL_INSUFFICIENT = "GRANT_LEVEL_INSUFFICIENT"
     GENERATION_NOT_PERMITTED = "GENERATION_NOT_PERMITTED"
+    PLAN_NOT_RECOGNISED = "PLAN_NOT_RECOGNISED"
     TENANT_NOT_ACTIVE = "TENANT_NOT_ACTIVE"
     OPERATOR_REQUIRED = "OPERATOR_REQUIRED"
     COLLECTION_NOT_FOUND = "COLLECTION_NOT_FOUND"
@@ -46,6 +47,7 @@ class ErrorCode(StrEnum):
     SCOPE_STORE_UNAVAILABLE = "SCOPE_STORE_UNAVAILABLE"
     INFERENCE_UNAVAILABLE = "INFERENCE_UNAVAILABLE"
     PACK_UNAVAILABLE = "PACK_UNAVAILABLE"
+    PROFILE_VERSION_NOT_FOUND = "PROFILE_VERSION_NOT_FOUND"
     RESIDENCY_CAPACITY = "RESIDENCY_CAPACITY"
     RENDERER_UNAVAILABLE = "RENDERER_UNAVAILABLE"
     WORKFLOW_ENGINE_UNAVAILABLE = "WORKFLOW_ENGINE_UNAVAILABLE"
@@ -69,12 +71,14 @@ E = ErrorCode
 _ROWS: tuple[ErrorSpec, ...] = (
     ErrorSpec(E.GRANT_LEVEL_INSUFFICIENT, 403, "Grant level insufficient"),
     ErrorSpec(E.GENERATION_NOT_PERMITTED, 403, "Generation not permitted"),
+    ErrorSpec(E.PLAN_NOT_RECOGNISED, 403, "Plan not recognised"),
     ErrorSpec(E.TENANT_NOT_ACTIVE, 403, "Tenant not active"),
     ErrorSpec(E.OPERATOR_REQUIRED, 403, "Operator required"),
     ErrorSpec(E.COLLECTION_NOT_FOUND, 404, "Collection not found"),
     ErrorSpec(E.ARTEFACT_NOT_FOUND, 404, "Artefact not found"),
     ErrorSpec(E.RETRIEVAL_SET_NOT_FOUND, 404, "Retrieval set not found"),
     ErrorSpec(E.FACT_CONFLICT_NOT_FOUND, 404, "Fact conflict not found"),
+    ErrorSpec(E.PROFILE_VERSION_NOT_FOUND, 404, "Domain Profile version not found"),
     ErrorSpec(E.IDEMPOTENCY_KEY_CONFLICT, 409, "Idempotency key conflict"),
     ErrorSpec(E.OPTIMISTIC_LOCK_CONFLICT, 409, "Optimistic lock conflict"),
     ErrorSpec(E.COLLECTION_NOT_PROVISIONED, 409, "Collection not provisioned"),
@@ -135,3 +139,38 @@ class DomainError(Exception):
     def code(self) -> ErrorCode:
         """The §24 error code."""
         return self.spec.code
+
+
+class IamOutageError(DomainError):
+    """IAM (I-8 or TAC-4) could not answer. Retryable; never read as "not a member" or "no access".
+
+    On the wire it is the same ``503 SCOPE_STORE_UNAVAILABLE``: the subclass only lets the engine
+    tell an identity-service outage from a store outage.
+    """
+
+    def __init__(self, detail: str = "The identity service cannot be read.") -> None:
+        super().__init__(ErrorCode.SCOPE_STORE_UNAVAILABLE, detail)
+
+
+class IamRefusedError(DomainError):
+    """IAM refused this caller (a 4xx on I-8 or TAC-4): a configuration or code fault. No retry.
+
+    Still ``503 SCOPE_STORE_UNAVAILABLE`` on the wire, because nothing can be served; the subclass
+    is what the engine turns into its "do not retry, alert" error.
+    """
+
+    def __init__(self, detail: str = "The identity service refused this caller.") -> None:
+        super().__init__(ErrorCode.SCOPE_STORE_UNAVAILABLE, detail)
+
+
+class TenantNotActiveError(DomainError):
+    """IAM says the tenant does not admit work: ``403 TENANT_NOT_ACTIVE``.
+
+    ``subscription_status`` is IAM's word (``suspended``, ``trial_expired``, ``offboarded``,
+    ``cancelled`` for a read-only tenant, or an unknown value). It is an attribute and never an
+    RFC 9457 extension, so it cannot reach a response.
+    """
+
+    def __init__(self, subscription_status: str) -> None:
+        super().__init__(ErrorCode.TENANT_NOT_ACTIVE, "The tenant does not admit generation.")
+        self.subscription_status = subscription_status

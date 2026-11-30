@@ -768,6 +768,18 @@
       "DraftRequest": {
         "description": "R-3 body. ``tender_id`` is required; ``tender_section_ref`` is opaque (ART-4).",
         "properties": {
+          "domain": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
           "prior_refinement": {
             "anyOf": [
               {
@@ -777,6 +789,19 @@
                 "type": "null"
               }
             ]
+          },
+          "profile_version": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Version"
           },
           "requested_mode": {
             "default": "assistance",
@@ -925,6 +950,18 @@
             "maxItems": 100,
             "title": "Document Ids",
             "type": "array"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "schema_ref": {
             "maxLength": 256,
@@ -2039,6 +2076,18 @@
             "title": "Base Version Id",
             "type": "string"
           },
+          "domain": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
           "instruction": {
             "anyOf": [
               {
@@ -2050,6 +2099,19 @@
               }
             ],
             "title": "Instruction"
+          },
+          "profile_version": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Version"
           },
           "recipients": {
             "items": {
@@ -2074,6 +2136,18 @@
             "title": "Base Version Id",
             "type": "string"
           },
+          "domain": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
           "instruction": {
             "anyOf": [
               {
@@ -2085,6 +2159,19 @@
               }
             ],
             "title": "Instruction"
+          },
+          "profile_version": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Version"
           },
           "recipients": {
             "items": {
@@ -3046,6 +3133,18 @@
       "StartExtractionRequest": {
         "description": "W-6 body: W-1's shape with ``schema_ref`` in place of ``capability``.",
         "properties": {
+          "domain": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
           "recipients": {
             "items": {
               "$ref": "#/components/schemas/RecipientBody"
@@ -3109,10 +3208,35 @@
             "title": "Capability",
             "type": "string"
           },
+          "domain": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
+          },
           "outline_gate": {
             "default": true,
             "title": "Outline Gate",
             "type": "boolean"
+          },
+          "profile_version": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Version"
           },
           "recipients": {
             "items": {

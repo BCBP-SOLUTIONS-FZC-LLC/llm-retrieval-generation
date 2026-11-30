@@ -26,6 +26,7 @@ from rag.domain.packs.profile import (
     LanguagePack,
     PackBundle,
     PackUnavailable,
+    PackVersionNotFound,
     SectionTypeProfile,
 )
 from rag.domain.retrieval.candidate import Candidate
@@ -122,13 +123,19 @@ def bundle(profile: SectionTypeProfile | None = None, **kw: Any) -> PackBundle:
 
 
 class FakePacks:
-    """``PackResolver``: returns ``bundle`` or raises ``PackUnavailable``."""
+    """``PackResolver``: the ``bundle``, ``PackUnavailable`` or ``PackVersionNotFound``."""
 
-    def __init__(self, b: PackBundle | None = None, *, down: bool = False) -> None:
-        self.bundle, self.down, self.calls = b or bundle(), down, 0
+    def __init__(
+        self, b: PackBundle | None = None, *, down: bool = False, missing: bool = False
+    ) -> None:
+        self.bundle, self.down, self.missing, self.calls = b or bundle(), down, missing, 0
+        self.seen: list[dict[str, Any]] = []
 
     async def resolve(self, tenant_id: UUID, **kw: Any) -> PackBundle:
         self.calls += 1
+        self.seen.append(kw)
+        if self.missing:
+            raise PackVersionNotFound("no such version")
         if self.down:
             raise PackUnavailable("down")
         return self.bundle

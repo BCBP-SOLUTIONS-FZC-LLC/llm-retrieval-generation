@@ -10,6 +10,8 @@ from rag.corpusscope.errors import (
     ScopeLevelInsufficient,
     ScopeNotFound,
     ScopeStoreUnavailable,
+    TenderAccessRefused,
+    TenderAccessUnavailable,
 )
 from rag.corpusscope.filters import (
     count_filter,
@@ -53,6 +55,8 @@ __all__ = [
     "ScopeToken",
     "ScopedCollection",
     "TenderAccess",
+    "TenderAccessRefused",
+    "TenderAccessUnavailable",
     "count_filter",
     "delete_filter",
     "scroll_filter",

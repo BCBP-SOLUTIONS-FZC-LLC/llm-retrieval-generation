@@ -66,6 +66,8 @@ async def start_generation(
             outline_gate=body.outline_gate,
             recipients=recipients_of(body.recipients),
             correlation_id=_correlation(),
+            domain=body.domain,
+            profile_version=body.profile_version,
         ),
     )
     if handle.replayed:
@@ -93,6 +95,7 @@ async def start_async_extraction(
             trigger_document_version_id=body.trigger_document_version_id,
             recipients=recipients_of(body.recipients),
             correlation_id=_correlation(),
+            domain=body.domain,
         ),
     )
     if handle.replayed:

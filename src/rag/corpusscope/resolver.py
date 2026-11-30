@@ -17,6 +17,7 @@ from rag.corpusscope.errors import (
     ScopeLevelInsufficient,
     ScopeNotFound,
     ScopeStoreUnavailable,
+    TenderAccessUnavailable,
 )
 from rag.corpusscope.model import (
     PLATFORM,
@@ -143,8 +144,18 @@ class ScopeResolver:
 
     # --- resolution ------------------------------------------------------------------------
 
-    async def _read(self, call: Callable[[], Awaitable[T]]) -> T:
-        """100 ms, one retry, then ``ScopeStoreUnavailable`` (§13.2, §14.3). Never a default."""
+    async def _read(
+        self,
+        call: Callable[[], Awaitable[T]],
+        *,
+        outage: type[ScopeStoreUnavailable] = ScopeStoreUnavailable,
+    ) -> T:
+        """100 ms, one retry, then ``ScopeStoreUnavailable`` (§13.2, §14.3). Never a default.
+
+        ``outage`` is the error raised once both tries fail: the TAC-4 read names its own, so a
+        caller can tell an identity-service outage from a store outage even where this limit, and
+        not the client's, is what fired.
+        """
         last: Exception | None = None
         for _ in range(2):
             try:
@@ -153,7 +164,7 @@ class ScopeResolver:
                 raise
             except Exception as exc:
                 last = exc
-        raise ScopeStoreUnavailable("grant state could not be read") from last
+        raise outage("grant state could not be read") from last
 
     async def _fresh(
         self, principal: Principal, request: ScopeRequest, now: datetime
@@ -230,7 +241,8 @@ class ScopeResolver:
         if row.tender_id not in tac_cache:
             who = principal.principal_id
             label = await self._read(
-                lambda: self.tac4.level(principal.tenant_id, row.tender_id, who)
+                lambda: self.tac4.level(principal.tenant_id, row.tender_id, who),
+                outage=TenderAccessUnavailable,
             )
             tac_cache[row.tender_id] = None if label is None else TAC4_LEVELS.get(label)
         return tac_cache[row.tender_id]

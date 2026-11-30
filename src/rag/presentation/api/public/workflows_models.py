@@ -18,6 +18,7 @@ from rag.application.workflows.common import SignalAck
 from rag.application.workflows.operator import Rematerialised
 from rag.application.workflows.start import RunHandle
 from rag.application.workflows.state import GenerationStateDTO
+from rag.domain.packs.profile import DOMAIN_KEY_PATTERN
 from rag.domain.shared.enums import GenerationMode
 from rag.presentation.api.corpus_schemas import INT32_MAX
 from rag.presentation.api.public.generation_models import EligibilityBody
@@ -49,6 +50,8 @@ class StartGenerationRequest(BaseModel):
     requested_mode: Mode = "assistance"
     outline_gate: bool = True
     recipients: list[RecipientBody] = Field(default_factory=list, max_length=50)
+    domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
+    profile_version: NoNul | None = Field(default=None, min_length=1, max_length=256)
 
     def mode(self) -> GenerationMode:
         """The requested mode as the domain enum."""
@@ -64,6 +67,7 @@ class StartExtractionRequest(BaseModel):
     scope: ScopeBody = Field(default_factory=ScopeBody)
     trigger_document_version_id: NoNul | None = Field(default=None, max_length=256)
     recipients: list[RecipientBody] = Field(default_factory=list, max_length=50)
+    domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
 
 
 class RunHandleResponse(BaseModel):
@@ -260,6 +264,8 @@ class RegenerateDocumentRequest(BaseModel):
     base_version_id: UUID
     instruction: NoNul | None = Field(default=None, max_length=2000)
     recipients: list[RecipientBody] = Field(default_factory=list, max_length=50)
+    domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
+    profile_version: NoNul | None = Field(default=None, min_length=1, max_length=256)
 
 
 class RegenerateSectionRequest(BaseModel):
@@ -269,6 +275,8 @@ class RegenerateSectionRequest(BaseModel):
     instruction: NoNul | None = Field(default=None, max_length=2000)
     review_context: dict[str, Any] | None = None
     recipients: list[RecipientBody] = Field(default_factory=list, max_length=50)
+    domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
+    profile_version: NoNul | None = Field(default=None, min_length=1, max_length=256)
 
     @field_validator("review_context")
     @classmethod

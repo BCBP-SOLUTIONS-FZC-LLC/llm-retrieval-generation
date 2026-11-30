@@ -136,6 +136,8 @@ class AdmissionRequest:
     """Echoed on the events, never inferred (LD-83)."""
     pinned_pack_version: str | None = None
     """A run in flight re-reads the pack version it pinned at start (ASYNC-3), never the latest."""
+    domain: str | None = None
+    """The Domain key the request named (Tender HLD TND-D126); the profile is read for it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,6 +220,17 @@ def request_hash(*parts: object) -> str:
     """SHA-256 of the request's identifying fields (RUN-3): equal requests hash equally."""
     blob = "\x1f".join("" if p is None else str(p) for p in parts)
     return hashlib.sha256(blob.encode()).hexdigest()
+
+
+def profile_parts(domain: str | None, version: str | None = None) -> tuple[str | None, ...]:
+    """The Domain and the pinned version as ``request_hash`` parts.
+
+    None at all when the request names neither, so a request that does not use these fields hashes
+    as it did before they existed (an Idempotency-Key replayed across a release is not a conflict).
+    """
+    if domain is None and version is None:
+        return ()
+    return ("domain", domain, "profile_version", version)
 
 
 def _idempotency_verdict(
@@ -317,6 +330,7 @@ class AdmitGeneration:
         bundle, markers = await resolve_or_default(
             self._packs,
             identity.tenant_id,
+            domain=req.domain,
             pinned_version=req.pinned_pack_version,
             allow_default=req.kind is ArtefactKind.ANSWER,  # answers may degrade, drafts never
         )
@@ -555,6 +569,7 @@ class AdmitGeneration:
             ),
             tender_id=req.tender_id,
             target_ref=req.target_ref,
+            domain=req.domain,
             correlation_id=req.correlation_id,
             kind="extraction" if req.kind is ArtefactKind.EXTRACTION else "document",
             outline_gate=req.outline_gate or bundle.domain_profile.outline_gate_required,

@@ -35,6 +35,13 @@ def rig() -> GenRig:
     return r
 
 
+async def test_extraction_reads_the_domain_and_the_latest_version() -> None:
+    r = rig()
+    await r.extract.execute(identity(), replace(CMD, domain="tender"))
+    assert r.packs.seen[0] == {"domain": "tender", "pinned_version": None}  # an extraction: latest
+    assert r.packs.seen[-1]["domain"] == "tender"  # and the retrieval inside reads the same Domain
+
+
 async def test_extraction_returns_fields_with_provenance_and_gaps_and_writes_the_artefact() -> None:
     r = rig()
     out = await r.extract.execute(identity(), replace(CMD, trigger_document_version_id="dv-9"))
