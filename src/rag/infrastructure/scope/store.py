@@ -10,14 +10,20 @@ from rag.corpusscope import CollectionRow
 
 _SQL = """
 SELECT c.id, c.tenant_id, c.type, c.tender_id, c.restricted, c.status, c.physical_collection,
-       c.shard_key, c.purge_epoch, c.weight_override, c.owning_departments,
+       c.shard_key, c.purge_epoch, c.weight_override,
+       COALESCE(td.department_ids, c.owning_departments) AS owning_departments,
        c.restricted_announced_at,
        CASE WHEN c.type = 'reference' THEN c.active_index_generation
             ELSE (SELECT g.generation FROM index_generations g
                   WHERE g.collection_id = c.id AND g.status = 'active') END AS active_generation
 FROM collections c
+LEFT JOIN tender_departments td
+       ON td.tenant_id = c.tenant_id AND td.tender_id = c.tender_id AND c.type = 'tender'
 WHERE c.tenant_id = $1 OR c.type = 'reference'
 """
+"""A Tender with a row in ``tender_departments`` takes its departments from there, an empty list
+included (it revokes every department); one with none keeps ``collections.owning_departments``.
+A restricted row never reads them: the resolver sends it to TAC-4 (CG-4, COL-8)."""
 """Reference rows carry the PLATFORM tenant, so ``index_generations``' tenant policy hides their
 generations from a tenant session; for them the collection's own column is the only readable
 answer (it is set with the first activation, §5.7.17). Every other row needs an ``active`` row."""

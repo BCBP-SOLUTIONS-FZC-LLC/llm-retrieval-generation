@@ -49,6 +49,7 @@ class Harness:
             rematerialise=r.rematerialise, regenerate_document=r.regenerate_document,
             regenerate_section=r.regenerate_section, resolve_conflict=r.resolve_conflict,
             restarter=OrphanRestarter(r.workflows, r.queues), resumer=r.resumer,
+            pause_tenant_runs=r.pause_runs, resume_tenant_runs=r.resume_runs,
         )  # fmt: skip
         self.app = create_app(settings)
         self.app.dependency_overrides[get_workflows] = lambda: services

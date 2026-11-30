@@ -14,6 +14,7 @@ from rag.application.corpus.generations import (
 )
 from rag.application.corpus.lifecycle import (
     ApplyTenantState,
+    ApplyTenderDepartments,
     BeginTenderPurge,
     CloseTender,
     OffboardTenant,
@@ -42,6 +43,7 @@ from rag.infrastructure.persistence.corpus.repositories import (
     PgIndexGenerationRepository,
     PgRetentionRepository,
     PgTenantLifecycleRepository,
+    PgTenderDepartmentsRepository,
 )
 
 
@@ -64,6 +66,7 @@ class CorpusServices:
     offboard_tenant: OffboardTenant
     purge_tenant_corpus: PurgeTenantCorpus
     restrict_tender: RestrictTender
+    tender_departments: ApplyTenderDepartments
     begin_tender_purge: BeginTenderPurge
     close_tender: CloseTender
 
@@ -89,6 +92,7 @@ def build_corpus_services(
         grants=PgGrantRepository(),
         retention=PgRetentionRepository(),
         lifecycle=PgTenantLifecycleRepository(),
+        tender_departments=PgTenderDepartmentsRepository(),
     )
     events = events or OutboxEventPublisher()
     scope = scope or FailClosedScopeResolver()
@@ -112,6 +116,7 @@ def build_corpus_services(
             tx, repos, soak_days=settings.tenant_purge_soak_days, dr_mode=settings.dr_mode
         ),
         restrict_tender=RestrictTender(tx, repos, events, namespace=namespace),
+        tender_departments=ApplyTenderDepartments(tx, repos, events),
         begin_tender_purge=BeginTenderPurge(tx, repos, events),
         close_tender=CloseTender(tx, repos, events),
     )

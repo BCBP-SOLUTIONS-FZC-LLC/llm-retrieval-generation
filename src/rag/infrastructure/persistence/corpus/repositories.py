@@ -245,7 +245,12 @@ class PgCollectionRepository:
 
     async def delete_tenant_rows(self, tx: Any, tenant_id: UUID) -> int:
         """Dependants first, promotion targets before their sources (``fk_coll_promoted_from``)."""
-        for table in ("retention_policies", "collection_grants", "index_generations"):
+        for table in (
+            "retention_policies",
+            "collection_grants",
+            "index_generations",
+            "tender_departments",
+        ):
             await tx.execute(f"DELETE FROM {table} WHERE tenant_id = $1", tenant_id)
         targets = await tx.execute(
             "DELETE FROM collections WHERE tenant_id = $1 AND promoted_from IS NOT NULL", tenant_id
@@ -449,6 +454,42 @@ class PgRetentionRepository:
             policy.updated_by,
         )
         return None if row is None else _policy(row)
+
+
+class PgTenderDepartmentsRepository:
+    """``tender_departments``: one row per Tender, replaced only by a strictly higher version."""
+
+    async def apply(
+        self,
+        tx: Any,
+        tenant_id: UUID,
+        tender_id: UUID,
+        version: int,
+        department_ids: tuple[UUID, ...],
+    ) -> bool:
+        """Insert, or replace the list where ``version`` is higher than the one held."""
+        row = await tx.fetchrow(
+            "INSERT INTO tender_departments (tenant_id, tender_id, version, department_ids) "
+            "VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, tender_id) DO UPDATE SET "
+            "version = EXCLUDED.version, department_ids = EXCLUDED.department_ids, "
+            "updated_at = now() WHERE tender_departments.version < EXCLUDED.version "
+            "RETURNING version",
+            tenant_id,
+            tender_id,
+            version,
+            list(department_ids),
+        )
+        return row is not None
+
+    async def delete_for_tender(self, tx: Any, tenant_id: UUID, tender_id: UUID) -> int:
+        """Delete the Tender's row."""
+        return _count(
+            await tx.execute(
+                "DELETE FROM tender_departments WHERE tenant_id = $1 AND tender_id = $2",
+                tenant_id,
+                tender_id,
+            )
+        )
 
 
 class PgTenantLifecycleRepository:

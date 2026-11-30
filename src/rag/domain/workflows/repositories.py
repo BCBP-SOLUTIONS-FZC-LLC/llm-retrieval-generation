@@ -31,6 +31,22 @@ class RunRepository(Protocol):
         """
         ...
 
+    async def async_run_ids(
+        self,
+        tx: Tx,
+        *,
+        status: RunStatus,
+        failure_reason: RunFailureReason | None = None,
+        after: UUID | None = None,
+        limit: int,
+    ) -> list[UUID]:
+        """Ids of the tenant's async runs (those with a workflow) in ``status``, in id order.
+
+        The tenant is the transaction's (RLS). ``failure_reason`` narrows when given; ``after`` is
+        the last id of the previous page.
+        """
+        ...
+
     async def save_gate(
         self,
         tx: Tx,

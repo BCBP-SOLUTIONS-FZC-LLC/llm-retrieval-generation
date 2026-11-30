@@ -81,6 +81,7 @@ DOMAIN_PROFILE_PUBLISHED = "DomainProfilePublished"
 TENANT_STATE_CHANGED = "TenantStateChanged"
 TENANT_MEMBERSHIPS_PURGED = "TenantMembershipsPurged"
 TENDER_RESTRICTED = "TenderRestricted"
+TENDER_DEPARTMENTS_CHANGED = "TenderDepartmentsChanged"
 TENDER_PURGED = "TenderPurged"
 TENDER_TERMINAL_TYPES = frozenset(
     {
@@ -530,6 +531,32 @@ class TenderEvent:
     tenant_id: UUID | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class DepartmentRelation:
+    """One department of a Tender: ``working`` (owns or contributes) or ``shared`` (read-only).
+
+    ``relation`` is text, not a closed set: a relation Tender adds later must not dead-letter the
+    whole event. Both known relations may search; anything else is skipped (Tender HLD v0.14 §13.5).
+    """
+
+    department_id: UUID
+    relation: str
+
+
+@dataclass(frozen=True, slots=True)
+class TenderDepartmentsChanged:
+    """The full list of a Tender's departments, with a version that grows with every change.
+
+    A consumer keeps the highest version it has seen and drops the rest. A restricted Tender's
+    list is not read: grants alone decide its scope (Tender HLD v0.14 §13.5, reply of 27 Nov).
+    """
+
+    tender_id: UUID
+    version: int
+    departments: tuple[DepartmentRelation, ...] = ()
+    tenant_id: UUID | None = None
+
+
 # ASSUMPTION (docs/implementation-plan.md): Commercial HLD v0.48 does not give the ``resource``
 # value of the quota events. Its add-on event and table use ``llm_tokens`` (§8.6.2, §9.4, §7.3);
 # the LLD (LD-70) assumed ``tokens``. Both name the token quota, so both act.
@@ -554,6 +581,7 @@ CONSUMED: dict[str, type] = {
     TENANT_STATE_CHANGED: TenantStateChanged,
     TENANT_MEMBERSHIPS_PURGED: TenantMembershipsPurged,
     TENDER_RESTRICTED: TenderEvent,
+    TENDER_DEPARTMENTS_CHANGED: TenderDepartmentsChanged,
     TENDER_PURGED: TenderEvent,
     TENANT_QUOTA_RESTORED: TenantQuotaRestored,
     **dict.fromkeys(TENDER_TERMINAL_TYPES, TenderEvent),

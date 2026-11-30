@@ -45,6 +45,7 @@ _KNOWN = frozenset(
         "trace_id",
         "correlation_id",
         "target_ref",
+        "domain",
         "plan",
         "scope_seed",
         "kind",

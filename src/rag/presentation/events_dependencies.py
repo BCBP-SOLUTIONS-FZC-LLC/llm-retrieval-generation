@@ -36,6 +36,7 @@ from rag.infrastructure.persistence.corpus.repositories import (
     PgIndexGenerationRepository,
     PgRetentionRepository,
     PgTenantLifecycleRepository,
+    PgTenderDepartmentsRepository,
 )
 from rag.infrastructure.persistence.generation.ops import (
     PgArtefactArchiveRepository,
@@ -57,14 +58,18 @@ def build_consumer_services(
         grants=PgGrantRepository(),
         retention=PgRetentionRepository(),
         lifecycle=PgTenantLifecycleRepository(),
+        tender_departments=PgTenderDepartmentsRepository(),
     )
     archive = ArchiveTenderArtefacts(
         container.generation_tx, PgArtefactArchiveRepository(), generation.append_audit, account
     )
     return ConsumerServices(
         apply_tenant_state=corpus.apply_tenant_state,
+        pause_runs=container.workflows.pause_tenant_runs,
+        resume_runs=container.workflows.resume_tenant_runs,
         offboard_tenant=corpus.offboard_tenant,
         restrict_tender=corpus.restrict_tender,
+        tender_departments=corpus.tender_departments,
         close_tender=CloseTenderCorpus(corpus.close_tender, archive),
         tender_purge=PropagateTenderPurge(
             corpus.begin_tender_purge, generation.purge_artefacts, account

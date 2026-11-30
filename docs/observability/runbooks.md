@@ -87,7 +87,9 @@ See [`runbook-audit-chain-break.md`](../runbook-audit-chain-break.md).
 3. Is the Worker Pool up (pods polling the run's queue, `llm-generation*` or `llm-extraction*`)? Temporal's UI shows the workflow under the run's `workflow_id` (`generation_runs.workflow_id`).
 4. A workflow that is gone: restart it with W-8 (`POST /api/v1/operator/generations/{id}/rematerialise`, operator only, ticket required). It accepts a `generating` run; a live workflow answers `409`, so a healthy run is never started twice, and the new workflow continues from `current_stage` and skips every finished section.
 
-### RagOutboxAgeWorkers *(proposed)*
+### LLMOutboxLag
+
+**Built (rev 2.160).** `deploy/helm/templates/prometheusrule.yaml`, off by default (`prometheusRule.enabled`): `platform_outbox_oldest_pending_age` above `prometheusRule.outboxOldestPendingSeconds` (300) for 2 minutes, severity sev3. The gauge is eventcommon's and is set by the relay, which runs only in the API pods, so it needs the ServiceMonitor on. It does not fire if the metric is not scraped at all.
 
 **Meaning.** Events the Worker Pool wrote (`OutlineReady`, `SectionCompleted`, `GenerationCompleted`, ...) wait in `llm_generation.outbox_events`: the outbox relay runs only in the API pods (`rag_activity` may insert and nothing else), so worker events stop when the API pods are down.
 

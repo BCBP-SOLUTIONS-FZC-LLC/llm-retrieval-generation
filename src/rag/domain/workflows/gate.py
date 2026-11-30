@@ -97,6 +97,29 @@ def require_restartable(run: GenerationRun) -> None:
         raise conflict("The run is not suspended, awaiting outline approval or generating.")
 
 
+def pause_for_freeze(run: GenerationRun) -> None:
+    """A tenant freeze pauses a ``generating`` run until reactivation (workers H-4, rev 2.160).
+
+    Only ``generating``: ``suspended`` is reachable from no other status (``RUN_TRANSITIONS``), and
+    an outline-phase run keeps today's behaviour (``scope_revoked`` at its next re-resolution).
+    """
+    if run.status is not RunStatus.GENERATING:
+        raise conflict(f"The run is {run.status.value}.")
+    run.move_to(RunStatus.SUSPENDED)
+    run.failure_reason = RunFailureReason.TENANT_SUSPENDED
+
+
+def resumable_on_unfreeze(run: GenerationRun) -> bool:
+    """Whether a tenant's reactivation may resume the run: paused by the freeze, and only that.
+
+    A run suspended on quota stays suspended until its own restore event (LD-70).
+    """
+    return (
+        run.status is RunStatus.SUSPENDED
+        and run.failure_reason is RunFailureReason.TENANT_SUSPENDED
+    )
+
+
 def resumable_on_quota(run: GenerationRun) -> bool:
     """Whether the quota-restored consumer may signal the run (LD-70)."""
     return (

@@ -16,6 +16,7 @@ from rag.domain.corpus.repositories import (
     IndexGenerationRepository,
     RetentionRepository,
     TenantLifecycleRepository,
+    TenderDepartmentsRepository,
 )
 from rag.domain.shared.identity import RequestIdentity
 
@@ -29,13 +30,14 @@ def utc_now() -> datetime:
 
 @dataclass(frozen=True, slots=True)
 class CorpusRepositories:
-    """The five repositories of ``llm_corpus``; all are used with one transaction handle."""
+    """The repositories of ``llm_corpus``; all are used with one transaction handle."""
 
     collections: CollectionRepository
     generations: IndexGenerationRepository
     grants: GrantRepository
     retention: RetentionRepository
     lifecycle: TenantLifecycleRepository
+    tender_departments: TenderDepartmentsRepository
 
 
 class ScopeResolver(Protocol):

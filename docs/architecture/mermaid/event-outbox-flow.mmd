@@ -21,7 +21,7 @@ flowchart LR
     tg --> tenderq["Tender and other subscribers"]
     ti --> ingq["Ingestion and other subscribers"]
 
-    subgraph consume["Consumers (six queues, one ledger name each)"]
+    subgraph consume["Consumers (five queues, one ledger name each)"]
         q1["llm-document-rag-q"] --> h
         q2["domainprofile-llm-invalidate-q"] --> h
         q3["membership-rag-q (Glue)"] --> h

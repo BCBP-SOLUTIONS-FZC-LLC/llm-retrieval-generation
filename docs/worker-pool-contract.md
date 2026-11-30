@@ -75,6 +75,15 @@ The Worker Pool writes (as `rag_activity`): `pending -> outline_building`, `outl
 (WP-16), `suspended_at` (migration 0006: written on entering `suspended`, cleared on leaving it), the section rows and versions
 (and a `DELETE` of a `pending` section with no version, for an outline revision; a trigger refuses any other delete),
 `document_facts`, `fact_conflicts` (detection), `graph_checkpoints`, the verification rows, and the outbox rows for the events below.
+The API service writes one more edge (rev 2.160, the freeze pause, workers H-4): on a tenant freeze it moves each of the
+tenant's `generating` async runs to `suspended` with `failure_reason = tenant_suspended` and `suspended_at`, then freezes the
+collections; on a reactivation it moves them back to `generating` (reason and `suspended_at` cleared) and raises `resume`. **No
+signal marks the pause: the row is the contract.** A section whose re-resolution is empty reads the row; `suspended` with
+`tenant_suspended` is a suspension, not `scope_revoked`. Only `generating` runs pause (an outline-phase run keeps today's
+behaviour). The reactivation does not read IAM: the workflow re-resolves at its next section, and a lost `resume` is recovered
+by its hourly row read. A run suspended on quota is never resumed by a reactivation, and a run paused by a freeze is never
+resumed by a quota restore.
+
 The artefact moves `pending -> generating` (an A-5 run: `complete -> generating`, and back to `complete` on failure, AS-7) when the
 run's first stage begins, so the orphan sweep, which selects `pending` artefacts, never restarts a live gated run.
 

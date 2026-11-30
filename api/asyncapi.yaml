@@ -70,6 +70,8 @@ channels:
         $ref: '#/components/messages/TenderContracted'
       TenderDeclined:
         $ref: '#/components/messages/TenderDeclined'
+      TenderDepartmentsChanged:
+        $ref: '#/components/messages/TenderDepartmentsChanged'
       TenderLapsed:
         $ref: '#/components/messages/TenderLapsed'
       TenderLost:
@@ -391,6 +393,15 @@ components:
       tags:
       - $ref: '#/components/tags/consumed'
       title: TenderDeclined
+    TenderDepartmentsChanged:
+      contentType: application/json
+      name: TenderDepartmentsChanged
+      payload:
+        $ref: '#/components/schemas/TenderDepartmentsChanged'
+      summary: The full list of a Tender's departments, with a version that grows with every change.
+      tags:
+      - $ref: '#/components/tags/consumed'
+      title: TenderDepartmentsChanged
     TenderLapsed:
       contentType: application/json
       name: TenderLapsed
@@ -1845,6 +1856,59 @@ components:
       - tender_id
       title: TenderDeclined
       type: object
+    TenderDepartmentsChanged:
+      description: 'The full list of a Tender''s departments, with a version that grows with every change.
+
+
+        A consumer keeps the highest version it has seen and drops the rest. A restricted Tender''s
+
+        list is not read: grants alone decide its scope (Tender HLD v0.14 §13.5, reply of 27 Nov).'
+      properties:
+        departments:
+          default: []
+          items:
+            $ref: '#/components/schemas/TenderDepartmentsChanged_DepartmentRelation'
+          title: Departments
+          type: array
+        tenant_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          default: null
+          title: Tenant Id
+        tender_id:
+          format: uuid
+          title: Tender Id
+          type: string
+        version:
+          title: Version
+          type: integer
+      required:
+      - tender_id
+      - version
+      title: TenderDepartmentsChanged
+      type: object
+    TenderDepartmentsChanged_DepartmentRelation:
+      description: 'One department of a Tender: ``working`` (owns or contributes) or ``shared`` (read-only).
+
+
+        ``relation`` is text, not a closed set: a relation Tender adds later must not dead-letter the
+
+        whole event. Both known relations may search; anything else is skipped (Tender HLD v0.14 §13.5).'
+      properties:
+        department_id:
+          format: uuid
+          title: Department Id
+          type: string
+        relation:
+          title: Relation
+          type: string
+      required:
+      - department_id
+      - relation
+      title: DepartmentRelation
+      type: object
     TenderLapsed:
       description: 'Any Tender event this service reads: restricted, purged, or a terminal outcome.'
       properties:
@@ -1988,8 +2052,8 @@ operations:
     action: receive
     channel:
       $ref: '#/channels/tender-rag-q'
-    summary: Consume TenderContracted, TenderDeclined, TenderLapsed, TenderLost, TenderPurged, TenderRejected,
-      TenderRestricted, TenderWithdrawn.
+    summary: Consume TenderContracted, TenderDeclined, TenderDepartmentsChanged, TenderLapsed, TenderLost,
+      TenderPurged, TenderRejected, TenderRestricted, TenderWithdrawn.
   consume-usage-rag-q:
     action: receive
     channel:

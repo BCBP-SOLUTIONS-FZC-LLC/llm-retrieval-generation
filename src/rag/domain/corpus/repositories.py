@@ -129,6 +129,29 @@ class RetentionRepository(Protocol):
         ...
 
 
+class TenderDepartmentsRepository(Protocol):
+    """``tender_departments``: the departments Tender says work on a Tender or share it."""
+
+    async def apply(
+        self,
+        tx: Tx,
+        tenant_id: UUID,
+        tender_id: UUID,
+        version: int,
+        department_ids: tuple[UUID, ...],
+    ) -> bool:
+        """Store the list if ``version`` is higher than the one held, or none is held.
+
+        ``False`` when it is not, so a redelivery and an older event change nothing. An empty list
+        is an answer: it takes every department's standing away.
+        """
+        ...
+
+    async def delete_for_tender(self, tx: Tx, tenant_id: UUID, tender_id: UUID) -> int:
+        """Delete the Tender's row (a Tender purge); rows deleted."""
+        ...
+
+
 class TenantLifecycleRepository(Protocol):
     """``tenant_lifecycle``."""
 

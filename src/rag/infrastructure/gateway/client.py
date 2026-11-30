@@ -117,6 +117,9 @@ async def _fresh_call_id(request: httpx.Request) -> None:
     request.headers["x-request-id"] = str(uuid4())
 
 
+PAYER_HEADER = "x-payer"
+
+
 class HttpModelGateway:
     """``ModelGateway`` over HTTP. One lazy client; call ``aclose`` at shutdown."""
 
@@ -129,6 +132,9 @@ class HttpModelGateway:
     def _headers(self, ctx: GatewayContext) -> dict[str, str]:
         s = self._s
         headers = {s.gateway_residency_header: ctx.residency_mode}
+        # Who the call's tokens are charged to (Commercial CD-40, LD-104): the tenant the call is
+        # made for, else the platform. Without it a platform-initiated call counts against a tenant.
+        headers[PAYER_HEADER] = "tenant" if ctx.tenant_id else "platform"
         if ctx.tenant_id:
             headers[s.gateway_tenant_header] = str(ctx.tenant_id)  # the per-tenant budget key
         if ctx.correlation_id:

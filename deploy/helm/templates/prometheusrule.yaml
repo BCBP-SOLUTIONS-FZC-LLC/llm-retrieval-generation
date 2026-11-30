@@ -1,0 +1,28 @@
+{{- if .Values.prometheusRule.enabled }}
+# Needs the Prometheus Operator CRDs and ENABLE_METRICS=true (see servicemonitor.yaml). The gauge is
+# eventcommon's `platform_outbox_oldest_pending_age`, set by the outbox relay, which runs only in
+# the API pods: if it stops being scraped the alert cannot fire, so the ServiceMonitor must be on.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "llm-retrieval-generation.fullname" . }}
+  labels:
+    {{- include "llm-retrieval-generation.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.additionalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: {{ include "llm-retrieval-generation.fullname" . }}.outbox
+      rules:
+        # LLD §16 LLMOutboxLag: events committed and not delivered. Also what shows the Worker Pool's
+        # events (OutlineReady, SectionCompleted, ...) waiting while the API pods are down.
+        - alert: LLMOutboxLag
+          expr: platform_outbox_oldest_pending_age > {{ .Values.prometheusRule.outboxOldestPendingSeconds }}
+          for: 2m
+          labels:
+            severity: sev3
+          annotations:
+            summary: "The oldest unpublished outbox event is older than {{ .Values.prometheusRule.outboxOldestPendingSeconds }} seconds"
+            runbook: "docs/observability/runbooks.md#llmoutboxlag"
+{{- end }}

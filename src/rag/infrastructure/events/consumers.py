@@ -34,6 +34,7 @@ from fastapicommon.logging import get_logger
 
 from rag.application.corpus.lifecycle import (
     ApplyTenantState,
+    ApplyTenderDepartments,
     OffboardTenant,
     RestrictTender,
 )
@@ -47,6 +48,8 @@ from rag.application.events.consumers import (
     ResumeSuspendedRuns,
 )
 from rag.application.events.ports import LedgerTx
+from rag.application.workflows.freeze import PauseTenantRuns, ResumeTenantRuns
+from rag.domain.corpus.tenant_lifecycle import TenantAction, action_for_status
 from rag.infrastructure.events.schemas import parse_consumed
 from rag.infrastructure.persistence.pools import bind_tenant_scope
 
@@ -64,8 +67,11 @@ class ConsumerServices:
     """The use cases the consumers call (built from ``Container.corpus`` / ``generation``)."""
 
     apply_tenant_state: ApplyTenantState
+    pause_runs: PauseTenantRuns
+    resume_runs: ResumeTenantRuns
     offboard_tenant: OffboardTenant
     restrict_tender: RestrictTender
+    tender_departments: ApplyTenderDepartments
     close_tender: CloseTenderCorpus
     tender_purge: PropagateTenderPurge
     document_purge: ProjectDocumentPurge
@@ -186,8 +192,13 @@ def tenant_state(svc: ConsumerServices, store: Store) -> Handler:
             return _ignore(env)
         p: c.TenantStateChanged = _parse(env)
         tenant = tenant_of(env, p.tenant_id)
+        action = action_for_status(p.status)
         with bind_tenant_scope(tenant):
-            await svc.apply_tenant_state.execute(tenant, p.status, p.cause)
+            if action is TenantAction.FREEZE:
+                await svc.pause_runs.execute()  # first: a section must find its run paused
+            applied = await svc.apply_tenant_state.execute(tenant, p.status, p.cause)
+            if action is TenantAction.RESTORE and applied is TenantAction.RESTORE:
+                await svc.resume_runs.execute()  # last: served again; not for a purged tenant
 
     return ledger_handler(store, handle)
 
@@ -208,9 +219,11 @@ def membership(svc: ConsumerServices, store: Store) -> Handler:
 
 
 def tender_lifecycle(svc: ConsumerServices, store: Store) -> Handler:
-    """``tender-rag-q``: restricted, purged and the six terminal outcomes (COL-8, ART-7, ART-9)."""
+    """``tender-rag-q``: restricted, departments, purged and the six terminal outcomes (COL-8)."""
 
     async def handle(env: Envelope[Any]) -> None:
+        if env.type == c.TENDER_DEPARTMENTS_CHANGED:
+            return await _departments(svc, env)
         if env.type not in c.CONSUMED or c.CONSUMED[env.type] is not c.TenderEvent:
             return _ignore(env)
         p: c.TenderEvent = _parse(env)
@@ -228,6 +241,18 @@ def tender_lifecycle(svc: ConsumerServices, store: Store) -> Handler:
                 )
 
     return ledger_handler(store, handle)
+
+
+async def _departments(svc: ConsumerServices, env: Envelope[Any]) -> None:
+    """``TenderDepartmentsChanged``: the version must be positive; the rest is the use case's."""
+    p: c.TenderDepartmentsChanged = _parse(env)
+    if not 0 < p.version < 2**63:  # the column is a bigint; a value outside it can never succeed
+        raise Poison(f"{env.type} version {p.version} is out of range")
+    tenant = tenant_of(env, p.tenant_id)
+    with bind_tenant_scope(tenant):
+        await svc.tender_departments.execute(
+            tenant, p.tender_id, p.version, [(d.department_id, d.relation) for d in p.departments]
+        )
 
 
 def quota_resume(svc: ConsumerServices, store: Store) -> Handler:

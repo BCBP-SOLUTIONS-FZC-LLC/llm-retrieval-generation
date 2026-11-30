@@ -107,7 +107,8 @@ def test_the_run_input_carries_the_domain_only_when_there_is_one() -> None:
     assert "domain" not in _input().to_dict()  # the stored shape of every older run is unchanged
     wire = _input(domain="tender").to_dict()
     assert wire["domain"] == "tender"
-    assert GenerationWorkflowInput.from_dict(wire).domain == "tender"
+    decoded = GenerationWorkflowInput.from_dict(wire)
+    assert decoded.domain == "tender" and decoded.extras == {}  # a field, not also an "extra"
 
 
 def test_a_stored_input_from_before_the_field_reads_as_no_domain() -> None:
