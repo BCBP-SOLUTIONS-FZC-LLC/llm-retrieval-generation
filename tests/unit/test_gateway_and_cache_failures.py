@@ -330,10 +330,12 @@ async def test_every_call_carries_the_tenant_for_the_gateways_per_tenant_budget(
     await g.rerank("q", ["a"], ctx=ctx, deadline_seconds=1)
     await g.complete("judge", "s", "u", ctx=ctx, deadline_seconds=1)
     assert [r.headers["x-tenant-id"] for r in seen] == [str(tenant)] * 3
+    assert [r.headers["x-payer"] for r in seen] == ["tenant"] * 3  # CD-40: the tenant pays
     # no tenant, no header: the context is optional for calls made on the platform's behalf
     seen.clear()
     await g.embed(["t"], ctx=CTX)
     assert "x-tenant-id" not in seen[0].headers
+    assert seen[0].headers["x-payer"] == "platform"  # and then nobody's allowance is charged
 
 
 async def test_rerank_uses_the_cohere_v2_path_the_gateway_serves() -> None:

@@ -25,6 +25,7 @@ from rag.infrastructure.persistence.corpus.repositories import (
     PgIndexGenerationRepository,
     PgRetentionRepository,
     PgTenantLifecycleRepository,
+    PgTenderDepartmentsRepository,
 )
 from rag.infrastructure.persistence.pools import bind_tenant_scope, request_guc_provider
 from rag.infrastructure.persistence.transactions import PgTransactionRunner
@@ -96,6 +97,7 @@ async def test_stalled_promotion_sweep_moves_the_target_and_enqueues_in_one_tran
         PgGrantRepository(),
         PgRetentionRepository(),
         PgTenantLifecycleRepository(),
+        PgTenderDepartmentsRepository(),
     )
     tx = PgTransactionRunner(app)
     with bind_tenant_scope(TENANT):

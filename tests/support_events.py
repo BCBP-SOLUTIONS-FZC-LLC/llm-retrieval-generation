@@ -14,6 +14,7 @@ from eventcommon import Envelope, new_envelope
 from rag.application.corpus.generations import BumpPurgeEpoch
 from rag.application.corpus.lifecycle import (
     ApplyTenantState,
+    ApplyTenderDepartments,
     BeginTenderPurge,
     CloseTender,
     OffboardTenant,
@@ -156,6 +157,26 @@ class FakeRuns:
         self.resumed.append(run.run_id)
 
 
+class FakeRunsOfTenant:
+    """``PauseTenantRuns`` / ``ResumeTenantRuns``: records the collections' statuses when it ran.
+
+    The real use cases are tested over the workflow rig; here only the order against the
+    collections matters, so each call captures their statuses at that moment.
+    """
+
+    def __init__(self, world: Any) -> None:
+        self.world = world
+        self.calls: list[list[str]] = []
+        self.error: Exception | None = None
+
+    async def execute(self) -> int:
+        """Record the collections' statuses now."""
+        if self.error is not None:
+            raise self.error
+        self.calls.append([c.status.value for c in self.world.state.collections.values()])
+        return 1
+
+
 @dataclass
 class Bench:
     """Everything a consumer test needs, wired over in-memory fakes."""
@@ -183,10 +204,14 @@ class Bench:
         async def no_sleep(_: float) -> None:
             return None
 
+        self.pause, self.resume = FakeRunsOfTenant(w), FakeRunsOfTenant(w)
         self.services = ConsumerServices(
             apply_tenant_state=ApplyTenantState(w.tx, w.repos, w.events),
+            pause_runs=self.pause,  # type: ignore[arg-type]
+            resume_runs=self.resume,  # type: ignore[arg-type]
             offboard_tenant=OffboardTenant(w.tx, w.repos, w.events),
             restrict_tender=RestrictTender(w.tx, w.repos, w.events),
+            tender_departments=ApplyTenderDepartments(w.tx, w.repos, w.events),
             close_tender=CloseTenderCorpus(CloseTender(w.tx, w.repos, w.events), archive),
             tender_purge=PropagateTenderPurge(
                 BeginTenderPurge(w.tx, w.repos, w.events), purge, SERVICE_ACCOUNT

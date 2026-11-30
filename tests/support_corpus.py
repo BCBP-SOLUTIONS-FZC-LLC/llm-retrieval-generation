@@ -46,6 +46,8 @@ class State:
         self.grants: list[CollectionGrant] = []
         self.retention: dict[UUID, RetentionPolicy] = {}
         self.lifecycle: dict[UUID, TenantLifecycle] = {}
+        self.departments: dict[tuple[UUID, UUID], tuple[int, tuple[UUID, ...]]] = {}
+        self.shared_departments: dict[tuple[UUID, UUID], tuple[UUID, ...]] = {}
         self.outbox: list[DomainEvent] = []
 
     def events(self, type_: str | None = None) -> list[DomainEvent]:
@@ -217,6 +219,9 @@ class FakeCollections:
             tx.retention.pop(cid, None)
             del tx.collections[cid]
         tx.grants = [g for g in tx.grants if g.collection_id not in ids]
+        for key in [k for k in tx.departments if k[0] == tenant_id]:
+            del tx.departments[key]
+            tx.shared_departments.pop(key, None)
         return len(ids)
 
 
@@ -312,6 +317,32 @@ class FakeRetention:
         return stored  # type: ignore[no-any-return]
 
 
+class FakeTenderDepartments:
+    """``TenderDepartmentsRepository``: a strictly higher version replaces the list."""
+
+    async def apply(
+        self,
+        tx: State,
+        tenant_id: UUID,
+        tender_id: UUID,
+        version: int,
+        department_ids: tuple[UUID, ...],
+        shared_department_ids: tuple[UUID, ...] = (),
+    ) -> bool:
+        """Store it where ``version`` beats the one held."""
+        held = tx.departments.get((tenant_id, tender_id))
+        if held is not None and held[0] >= version:
+            return False
+        tx.departments[(tenant_id, tender_id)] = (version, department_ids)
+        tx.shared_departments[(tenant_id, tender_id)] = shared_department_ids
+        return True
+
+    async def delete_for_tender(self, tx: State, tenant_id: UUID, tender_id: UUID) -> int:
+        """Delete the Tender's row."""
+        tx.shared_departments.pop((tenant_id, tender_id), None)
+        return 0 if tx.departments.pop((tenant_id, tender_id), None) is None else 1
+
+
 class FakeLifecycle:
     """``TenantLifecycleRepository`` with ``trg_tl_purged_terminal``."""
 
@@ -374,7 +405,12 @@ class World:
         self.tx = FakeTx(self.state)
         self.events = FakeEvents()
         self.repos = CorpusRepositories(
-            FakeCollections(), FakeGenerations(), FakeGrants(), FakeRetention(), FakeLifecycle()
+            FakeCollections(),
+            FakeGenerations(),
+            FakeGrants(),
+            FakeRetention(),
+            FakeLifecycle(),
+            FakeTenderDepartments(),
         )
 
     def add_collection(

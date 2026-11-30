@@ -78,6 +78,74 @@ async def test_offboarded_and_past_due_change_nothing() -> None:
     assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
 
 
+@pytest.mark.parametrize("status", ["suspended", "trial_expired"])
+async def test_a_freeze_pauses_the_runs_before_the_collections_freeze(status: str) -> None:
+    """Rev 2.160: a section that re-resolves in between must find its run already paused."""
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.tenant_state)
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": status}))
+    assert bench.pause.calls == [["active"]]  # the collection was still active when the runs paused
+    assert bench.world.state.collections[col.id].status is CollectionStatus.FROZEN
+    assert bench.resume.calls == []
+
+
+@pytest.mark.parametrize("status", ["active", "trial"])
+async def test_a_reactivation_resumes_the_runs_after_the_collections_are_served_again(
+    status: str,
+) -> None:
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.tenant_state)
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": "suspended"}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": status}))
+    assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
+    assert bench.resume.calls == [["active"]]  # the collection was served again when they resumed
+    assert len(bench.pause.calls) == 1
+
+
+async def test_a_status_that_changes_nothing_touches_no_run() -> None:
+    bench = Bench()
+    bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.tenant_state)
+    for status in ("offboarded", "past_due", "cancelled", "something_new"):
+        await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": status}))
+    assert bench.pause.calls == [] and bench.resume.calls == []
+
+
+async def test_if_the_runs_cannot_be_paused_the_collections_do_not_freeze_and_it_retries() -> None:
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    bench.pause.error = ConnectionError("generation store down")
+    rig = Rig(bench, h.tenant_state)
+    env = envelope(c.TENANT_STATE_CHANGED, {"status": "suspended"})
+    with pytest.raises(ConnectionError):
+        await rig.send(env)
+    assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
+    assert uuid_of(env) not in rig.ledger.done  # not ledgered, so the redelivery runs it again
+    bench.pause.error = None
+    await rig.send(env)
+    assert bench.world.state.collections[col.id].status is CollectionStatus.FROZEN
+
+
+async def test_if_the_runs_cannot_be_resumed_the_message_retries_after_the_collections_serve() -> (
+    None
+):
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.tenant_state)
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": "suspended"}))
+    bench.resume.error = RuntimeError("no workflow engine")
+    env = envelope(c.TENANT_STATE_CHANGED, {"status": "active"})
+    with pytest.raises(RuntimeError):
+        await rig.send(env)
+    assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
+    assert uuid_of(env) not in rig.ledger.done
+    bench.resume.error = None
+    await rig.send(env)  # the redelivery finds the collections served and resumes the runs
+    assert uuid_of(env) in rig.ledger.done and len(bench.resume.calls) == 1
+
+
 # --- tenant binding -------------------------------------------------------------------------
 async def test_the_events_tenant_is_bound_around_the_use_case() -> None:
     """The pool provider (outside a request) must yield the validated envelope tenant."""
@@ -241,6 +309,179 @@ async def test_other_tender_types_are_ignored() -> None:
     await rig.send(envelope("TenderReceived", {"tender_id": str(TENDER)}))
     await rig.send(envelope("TenderWon", {"tender_id": str(TENDER)}))  # Contracted follows it
     assert rig.dlq.sent == []
+
+
+# --- TenderDepartmentsChanged ---------------------------------------------------------------
+D1, D2, D3 = (UUID(int=n) for n in (101, 102, 103))
+
+
+def departments_env(
+    version: object, *pairs: tuple[UUID, str], tender: UUID = TENDER, tenant: UUID = TENANT
+) -> Any:
+    body = [{"department_id": str(d), "relation": r} for d, r in pairs]
+    return envelope(
+        c.TENDER_DEPARTMENTS_CHANGED,
+        {"tender_id": str(tender), "version": version, "departments": body},
+        tenant,
+    )
+
+
+def held(bench: Bench, tender: UUID = TENDER, tenant: UUID = TENANT) -> Any:
+    return bench.world.state.departments.get((tenant, tender))
+
+
+async def test_working_and_shared_departments_are_stored_apart() -> None:
+    bench = Bench()
+    rig = Rig(bench, h.tender_lifecycle)
+    await rig.send(departments_env(1, (D1, "working"), (D2, "shared"), (D1, "shared")))
+    assert held(bench) == (1, (D1,))
+    assert bench.world.state.shared_departments[(TENANT, TENDER)] == (D2,)  # D1 counts as working
+    assert rig.dlq.sent == []
+
+
+async def test_the_highest_version_wins_and_an_older_or_equal_one_changes_nothing() -> None:
+    bench = Bench()
+    rig = Rig(bench, h.tender_lifecycle)
+    await rig.send(departments_env(5, (D1, "working")))
+    await rig.send(departments_env(3, (D2, "working")))  # arrives late
+    await rig.send(departments_env(5, (D3, "working")))  # same version, other list
+    assert held(bench) == (5, (D1,))
+    await rig.send(departments_env(6, (D2, "shared")))
+    assert held(bench) == (6, ())
+    assert bench.world.state.shared_departments[(TENANT, TENDER)] == (D2,)
+
+
+async def test_a_redelivery_of_the_same_event_is_a_noop() -> None:
+    bench = Bench()
+    rig = Rig(bench, h.tender_lifecycle)
+    env = departments_env(2, (D1, "working"))
+    await rig.send(env)
+    await rig.send(env)
+    assert held(bench) == (2, (D1,))
+
+
+async def test_an_empty_list_is_an_answer_that_takes_every_department_away() -> None:
+    bench = Bench()
+    rig = Rig(bench, h.tender_lifecycle)
+    await rig.send(departments_env(1, (D1, "working")))
+    await rig.send(departments_env(2))
+    assert held(bench) == (2, ())  # a row with no departments, not a missing row
+
+
+async def test_an_unknown_relation_is_skipped_and_logged_never_dead_lettered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import rag.application.corpus.lifecycle as lifecycle
+
+    log = RecordingLog()
+    monkeypatch.setattr(lifecycle, "log", log)
+    bench = Bench()
+    rig = Rig(bench, h.tender_lifecycle)
+    await rig.send(departments_env(1, (D1, "working"), (D2, "observer"), (D3, "shared")))
+    assert held(bench) == (1, (D1,))
+    assert bench.world.state.shared_departments[(TENANT, TENDER)] == (D3,)
+    assert rig.dlq.sent == []
+    assert [f["relation"] for f in log.find("tender_department_relation_skipped")] == ["observer"]
+
+
+async def test_a_late_departments_event_for_a_purged_tenant_stores_nothing() -> None:
+    """The tenant is purged and its collections are gone: no collection shows it, the row does."""
+    from tests.support_corpus import NOW
+
+    from rag.domain.corpus.tenant_lifecycle import TenantLifecycle, TenantState
+
+    bench = Bench()
+    rig = Rig(bench, h.tender_lifecycle)
+    bench.world.state.lifecycle[TENANT] = TenantLifecycle(TENANT, TenantState.PURGED, NOW)
+    await rig.send(departments_env(1, (D1, "working")))
+    assert held(bench) is None and rig.dlq.sent == []
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        departments_env("not-a-number", (D1, "working")),
+        departments_env(0, (D1, "working")),
+        departments_env(-4, (D1, "working")),
+        departments_env(2**63, (D1, "working")),  # beyond the bigint column
+        envelope(
+            c.TENDER_DEPARTMENTS_CHANGED,
+            {"tender_id": str(TENDER), "version": 1, "departments": [{"department_id": "x"}]},
+        ),
+        envelope(c.TENDER_DEPARTMENTS_CHANGED, {"version": 1, "departments": []}),
+        envelope(
+            c.TENDER_DEPARTMENTS_CHANGED,
+            {"tender_id": str(TENDER), "version": 1, "departments": [], "tenant_id": str(uuid4())},
+        ),  # the payload names another tenant than the envelope (EVT-14)
+    ],
+    ids=[
+        "text version",
+        "zero",
+        "negative",
+        "too large",
+        "bad department id",
+        "no tender",
+        "forged tenant",
+    ],
+)
+async def test_a_payload_that_can_never_succeed_is_dead_lettered_and_stores_nothing(
+    env: Any,
+) -> None:
+    bench = Bench()
+    rig = Rig(bench, h.tender_lifecycle)
+    await rig.send(env)
+    assert len(rig.dlq.sent) == 1
+    assert bench.world.state.departments == {}
+
+
+async def test_each_tender_and_each_tenant_has_its_own_list() -> None:
+    bench = Bench()
+    rig = Rig(bench, h.tender_lifecycle)
+    other_tender = uuid4()
+    await rig.send(departments_env(1, (D1, "working")))
+    await rig.send(departments_env(1, (D2, "working"), tender=other_tender))
+    await rig.send(departments_env(9, (D3, "working"), tenant=OTHER_TENANT))
+    assert held(bench) == (1, (D1,))
+    assert held(bench, other_tender) == (1, (D2,))
+    assert held(bench, TENDER, OTHER_TENANT) == (9, (D3,))
+
+
+async def test_a_late_event_after_a_tender_purge_does_not_bring_its_list_back() -> None:
+    bench = Bench()
+    bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.tender_lifecycle)
+    await rig.send(departments_env(1, (D1, "working")))
+    await rig.send(envelope(c.TENDER_PURGED, {"tender_id": str(TENDER)}))
+    await rig.send(departments_env(2, (D2, "working")))  # a redelivery of something older
+    assert held(bench) is None
+    other = uuid4()  # a Tender with no collection yet still takes its list
+    await rig.send(departments_env(1, (D3, "working"), tender=other))
+    assert held(bench, other) == (1, (D3,))
+
+
+async def test_a_tender_purge_deletes_its_list_and_only_its_list() -> None:
+    bench = Bench()
+    bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.tender_lifecycle)
+    other_tender = uuid4()
+    await rig.send(departments_env(1, (D1, "working")))
+    await rig.send(departments_env(1, (D2, "working"), tender=other_tender))
+    await rig.send(envelope(c.TENDER_PURGED, {"tender_id": str(TENDER)}))
+    assert held(bench) is None
+    assert held(bench, other_tender) == (1, (D2,))
+
+
+async def test_a_late_reactivation_for_a_purged_tenant_resumes_no_run() -> None:
+    from tests.support_corpus import NOW
+
+    from rag.domain.corpus.tenant_lifecycle import TenantLifecycle, TenantState
+
+    bench = Bench()
+    bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    bench.world.state.lifecycle[TENANT] = TenantLifecycle(TENANT, TenantState.PURGED, NOW)
+    rig = Rig(bench, h.tenant_state)
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": "active"}))
+    assert bench.resume.calls == []  # the tenant is gone: no run is flipped or signalled
 
 
 # --- purge_projection -----------------------------------------------------------------------

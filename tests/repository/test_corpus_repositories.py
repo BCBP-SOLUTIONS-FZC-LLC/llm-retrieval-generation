@@ -41,6 +41,7 @@ from rag.infrastructure.persistence.corpus.repositories import (
     PgIndexGenerationRepository,
     PgRetentionRepository,
     PgTenantLifecycleRepository,
+    PgTenderDepartmentsRepository,
 )
 
 pytestmark = pytest.mark.integration
@@ -54,6 +55,7 @@ REPOS = CorpusRepositories(
     PgGrantRepository(),
     PgRetentionRepository(),
     PgTenantLifecycleRepository(),
+    PgTenderDepartmentsRepository(),
 )
 
 
@@ -123,6 +125,26 @@ class AppTx:
 def app(dsn: str, tenant: UUID | None = TENANT) -> AppTx:
     """Runner for ``tenant``."""
     return AppTx(dsn, tenant)
+
+
+class ActivityTx(AppTx):
+    """As ``AppTx`` but ``rag_activity``: the role the engine's corpus pool logs in under."""
+
+    async def run_in_tx[T](
+        self, fn: Callable[[Any], Awaitable[T]], *, read_only: bool = False
+    ) -> T:
+        """One connection, one transaction, ``SET LOCAL ROLE rag_activity``."""
+        conn = await asyncpg.connect(self.dsn, statement_cache_size=0)
+        try:
+            async with conn.transaction():
+                await conn.execute("SET LOCAL ROLE rag_activity")
+                if self.tenant is not None:
+                    await conn.execute(
+                        "SELECT set_config('app.tenant_id', $1, true)", str(self.tenant)
+                    )
+                return await fn(conn)
+        finally:
+            await conn.close()
 
 
 class Recorder:
@@ -536,3 +558,172 @@ async def test_lookup_by_tender_skips_superseded_and_lists_by_tenant_exclude_pla
     )
     rows = await app(dsn).run_in_tx(lambda tx: REPOS.collections.list_by_tenant(tx, TENANT))
     assert [r.status for r in rows] == [C.SUPERSEDED]
+
+
+# --- tender_departments (TenderDepartmentsChanged, rev 2.160) ---------------------------------
+DEPT_A, DEPT_B, DEPT_C = (UUID(int=n) for n in (201, 202, 203))
+
+
+async def _apply(
+    dsn: str,
+    version: int,
+    *ids: UUID,
+    tenant: UUID = TENANT,
+    tender: UUID = TENDER,
+    shared: tuple[UUID, ...] = (),
+) -> bool:
+    return await app(dsn, tenant).run_in_tx(  # type: ignore[no-any-return]
+        lambda tx: REPOS.tender_departments.apply(tx, tenant, tender, version, tuple(ids), shared)
+    )
+
+
+async def _row(dsn: str, tenant: UUID = TENANT, tender: UUID = TENDER) -> Any:
+    async def read(tx: Any) -> Any:
+        return await tx.fetchrow(
+            "SELECT version, department_ids FROM tender_departments WHERE tender_id = $1", tender
+        )
+
+    return await app(dsn, tenant).run_in_tx(read)
+
+
+async def test_only_a_strictly_higher_version_replaces_the_list(dsn: str) -> None:
+    assert await _apply(dsn, 3, DEPT_A) is True  # the first one inserts
+    assert await _apply(dsn, 3, DEPT_B) is False  # equal: a redelivery
+    assert await _apply(dsn, 2, DEPT_B) is False  # older
+    row = await _row(dsn)
+    assert (row["version"], list(row["department_ids"])) == (3, [DEPT_A])
+    assert await _apply(dsn, 4, DEPT_B, DEPT_C) is True
+    assert list((await _row(dsn))["department_ids"]) == [DEPT_B, DEPT_C]
+    assert await _apply(dsn, 5) is True  # an empty list is an answer
+    assert list((await _row(dsn))["department_ids"]) == []
+
+
+async def test_a_version_below_one_is_refused_by_the_table(dsn: str) -> None:
+    with pytest.raises(asyncpg.CheckViolationError):
+        await _apply(dsn, 0, DEPT_A)
+
+
+async def test_tender_departments_isolate_by_tenant_and_refuse_a_foreign_write(dsn: str) -> None:
+    await _apply(dsn, 1, DEPT_A)
+    assert await _row(dsn, OTHER) is None  # tenant B sees nothing of tenant A's row
+    assert await _row(dsn, None) is None  # no GUC: nothing matches
+    with pytest.raises(asyncpg.PostgresError):  # WITH CHECK refuses another tenant's row
+        await app(dsn).run_in_tx(
+            lambda tx: REPOS.tender_departments.apply(tx, OTHER, TENDER, 1, (DEPT_A,))
+        )
+    assert await _apply(dsn, 1, DEPT_B, tenant=OTHER) is True  # each tenant has its own row
+    assert list((await _row(dsn))["department_ids"]) == [DEPT_A]
+
+
+async def test_rag_activity_reads_the_departments_and_can_write_none(dsn: str) -> None:
+    """The engine's scope re-resolution runs the store query as rag_activity."""
+    await _apply(dsn, 1, DEPT_A)
+    read = lambda tx: tx.fetchval("SELECT count(*) FROM tender_departments")  # noqa: E731
+    assert await ActivityTx(dsn, TENANT).run_in_tx(read) == 1
+    for sql in (
+        "INSERT INTO tender_departments (tenant_id, tender_id, version) "
+        f"VALUES ('{TENANT}', '{uuid4()}', 1)",
+        "UPDATE tender_departments SET version = 9",
+        "DELETE FROM tender_departments",
+    ):
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await ActivityTx(dsn, TENANT).run_in_tx(lambda tx, q=sql: tx.execute(q))  # type: ignore[misc]
+
+
+async def test_the_scope_store_reads_departments_as_rag_app_and_as_rag_activity(dsn: str) -> None:
+    from rag.infrastructure.scope.store import PgCollectionStore
+
+    c = await _seed(dsn, status=C.ACTIVE)
+    for runner in (app(dsn), ActivityTx(dsn, TENANT)):
+        (row,) = [r for r in await PgCollectionStore(runner).load(TENANT) if r.id == c.id]
+        assert row.owning_departments == ()  # no row yet: the column answers
+    await _apply(dsn, 1, DEPT_A, shared=(DEPT_B,))
+    for runner in (app(dsn), ActivityTx(dsn, TENANT)):
+        (row,) = [r for r in await PgCollectionStore(runner).load(TENANT) if r.id == c.id]
+        assert row.owning_departments == (DEPT_A,) and row.shared_departments == (DEPT_B,)
+    await _apply(dsn, 2)  # an empty list revokes every department
+    (row,) = [r for r in await PgCollectionStore(app(dsn)).load(TENANT) if r.id == c.id]
+    assert row.owning_departments == ()
+
+
+async def test_a_list_that_arrives_before_the_collection_applies_once_it_exists(dsn: str) -> None:
+    from rag.infrastructure.scope.store import PgCollectionStore
+
+    await _apply(dsn, 1, DEPT_A)  # the Deliverable is created, no document yet
+    assert [r for r in await PgCollectionStore(app(dsn)).load(TENANT) if r.type == "tender"] == []
+    c = await _seed(dsn, status=C.ACTIVE)  # C-I1 creates it with the first document
+    (row,) = [r for r in await PgCollectionStore(app(dsn)).load(TENANT) if r.id == c.id]
+    assert row.owning_departments == (DEPT_A,)
+
+
+async def test_the_store_never_leaks_one_tenders_list_to_another_tender_or_tenant(
+    dsn: str,
+) -> None:
+    from rag.infrastructure.scope.store import PgCollectionStore
+
+    mine = await _seed(dsn, status=C.ACTIVE)
+    other_tender = await _seed(dsn, tender=uuid4(), status=C.ACTIVE)
+    theirs = await _seed(dsn, tenant=OTHER, status=C.ACTIVE)
+    await _apply(dsn, 1, DEPT_A)  # only for TENDER, only in TENANT
+    rows = {r.id: r for r in await PgCollectionStore(app(dsn)).load(TENANT)}
+    assert rows[mine.id].owning_departments == (DEPT_A,)
+    assert rows[other_tender.id].owning_departments == ()
+    assert theirs.id not in rows
+
+
+async def test_working_members_get_their_role_level_shared_ones_search_and_others_none(
+    dsn: str,
+) -> None:
+    from tests.support_scope import FakeTac4, principal
+
+    from rag.corpusscope import Level, ScopeNotFound, ScopeRequest, ScopeResolver
+    from rag.infrastructure.scope.store import PgCollectionStore
+
+    c = await _seed(dsn, status=C.ACTIVE)
+    resolver = ScopeResolver(
+        store=PgCollectionStore(app(dsn)), tac4=FakeTac4(), store_timeout_seconds=5.0
+    )
+    await _apply(dsn, 1, DEPT_A, shared=(DEPT_B,))  # DEPT_A works on it, DEPT_B has it shared
+    for department, level in ((DEPT_A, Level.GENERATE), (DEPT_B, Level.SEARCH)):
+        token = await resolver.resolve(
+            principal("tender_admin", departments=(department,)), ScopeRequest()
+        )
+        assert [x.id for x in token.collections] == [c.id]
+        assert token.level is level  # a shared department searches and acts on nothing
+    with pytest.raises(ScopeNotFound):  # a member of some other department has nothing
+        await resolver.resolve(principal("tender_admin", departments=(DEPT_C,)), ScopeRequest())
+    await _apply(dsn, 2)  # the list is emptied
+    with pytest.raises(ScopeNotFound):
+        await resolver.resolve(principal("tender_admin", departments=(DEPT_A,)), ScopeRequest())
+
+
+async def test_a_restricted_tender_never_reads_its_departments(dsn: str) -> None:
+    from tests.support_scope import FakeTac4, principal
+
+    from rag.corpusscope import ScopeNotFound, ScopeRequest, ScopeResolver
+    from rag.infrastructure.scope.store import PgCollectionStore
+
+    await _seed(dsn, restricted=True, status=C.ACTIVE)
+    await _apply(dsn, 1, DEPT_A)  # a list for a restricted Tender: stored, never read
+    resolver = ScopeResolver(
+        store=PgCollectionStore(app(dsn)), tac4=FakeTac4(), store_timeout_seconds=5.0
+    )
+    with pytest.raises(ScopeNotFound):
+        await resolver.resolve(principal("tender_admin", departments=(DEPT_A,)), ScopeRequest())
+
+
+async def test_a_tender_purge_and_a_tenant_purge_delete_the_lists(dsn: str) -> None:
+    from rag.application.corpus.lifecycle import BeginTenderPurge
+
+    await _seed(dsn, status=C.ACTIVE)
+    other = uuid4()
+    await _seed(dsn, tender=other, status=C.ACTIVE)
+    await _apply(dsn, 1, DEPT_A)
+    await _apply(dsn, 1, DEPT_B, tender=other)
+    await _apply(dsn, 1, DEPT_C, tenant=OTHER)
+    await BeginTenderPurge(app(dsn), REPOS, Recorder()).execute(TENANT, TENDER)
+    assert await _row(dsn) is None  # the purged Tender's list is gone
+    assert await _row(dsn, TENANT, other) is not None  # another Tender's list stays
+    await app(dsn).run_in_tx(lambda tx: REPOS.collections.delete_tenant_rows(tx, TENANT))
+    assert await _row(dsn, TENANT, other) is None  # phase two of a tenant purge
+    assert await _row(dsn, OTHER) is not None  # another tenant's list stays

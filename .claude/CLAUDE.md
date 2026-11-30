@@ -9,7 +9,7 @@ The subsystem has four planned deployables: Ingestion, Retrieval & Generation (t
 A **private Python service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/llm-retrieval-generation`, Python 3.15+, FastAPI) that owns the **retrieval and generation layer**: which collections a caller may search, hybrid retrieval, grounded answers and drafts, structured extraction, long-form runs (started and signalled, not executed), verification, and the audit record of all of it.
 
 **Key responsibilities (sole writer for, except where the Worker Pool's activities write under `rag_activity`):**
-- **Collections** (`collections`, `collection_grants`, `index_generations`, `retention_policies`, `tenant_lifecycle` in `llm_corpus`) — placement, overlay answers, activation, retention, freeze and purge.
+- **Collections** (`collections`, `collection_grants`, `index_generations`, `retention_policies`, `tenant_lifecycle`, `tender_departments` in `llm_corpus`) — placement, overlay answers, activation, retention, freeze and purge.
 - **The generation record** (`llm_generation`) — artefacts, versions, sections, section versions, `generation_runs`.
 - **The retrieval record** — `retrieval_sets`, `retrieval_set_chunks`, refinements.
 - **Verification** — `groundedness_reports`, `claim_verifications`, `completeness_checks`, facts and conflicts.

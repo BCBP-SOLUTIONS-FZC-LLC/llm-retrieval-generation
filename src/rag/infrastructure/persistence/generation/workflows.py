@@ -57,6 +57,28 @@ class PgRunRepository:
             "SELECT pg_advisory_xact_lock(hashtextextended('wf:' || $1::text, 0))", workflow_id
         )
 
+    async def async_run_ids(
+        self,
+        tx: Conn,
+        *,
+        status: RunStatus,
+        failure_reason: RunFailureReason | None = None,
+        after: UUID | None = None,
+        limit: int,
+    ) -> list[UUID]:
+        """Ids of the tenant's async runs in ``status`` (RLS scopes the tenant), in id order."""
+        rows = await tx.fetch(
+            "SELECT id FROM generation_runs WHERE status = $1::run_status "
+            "AND workflow_id IS NOT NULL "
+            "AND ($2::run_failure_reason IS NULL OR failure_reason = $2::run_failure_reason) "
+            "AND ($3::uuid IS NULL OR id > $3) ORDER BY id LIMIT $4",
+            status.value,
+            None if failure_reason is None else failure_reason.value,
+            after,
+            limit,
+        )
+        return [r["id"] for r in rows]
+
     async def save_gate(
         self,
         tx: Conn,
@@ -71,8 +93,10 @@ class PgRunRepository:
             "outline_state = $5::outline_state, outline_version = $6, "
             "current_stage = $7::run_stage, failure_reason = $8::run_failure_reason, "
             "failed_at_stage = $9::run_stage, "
-            # suspended_at: set by the engine on entering `suspended`, cleared on leaving it
-            "suspended_at = CASE WHEN $4::run_status = 'suspended' THEN suspended_at END "
+            # suspended_at: stamped on entering `suspended` (the engine for quota, this for a
+            # freeze), kept while it stays there, cleared on leaving it
+            "suspended_at = CASE WHEN $4::run_status = 'suspended' "
+            "THEN COALESCE(suspended_at, now()) END "
             "WHERE id = $1 AND status = $2::run_status AND record_version = $3 "
             "RETURNING record_version",
             run.id,

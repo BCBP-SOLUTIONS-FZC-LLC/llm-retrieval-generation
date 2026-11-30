@@ -7,9 +7,12 @@ explicitly as well, so a tenant's rows are the only ones touched.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
+
+from fastapicommon.logging import get_logger
 
 from rag.application.corpus.events import (
     StatusReason,
@@ -30,6 +33,10 @@ from rag.domain.corpus.tenant_lifecycle import (
     action_for_status,
 )
 from rag.domain.shared.enums import CollectionStatus, CollectionType
+
+log = get_logger(__name__)
+DEPARTMENT_RELATIONS = frozenset({"working", "shared"})
+"""The relations Tender sends (HLD v0.14 §13.5); any other is skipped, not an error."""
 
 _FROZEN_OR_LIVE = {
     CollectionStatus.PROVISIONING,
@@ -61,15 +68,20 @@ class ApplyTenantState(_Base):
     """``tenant_state`` consumer: freeze, or restore ``status_before_freeze`` (COL-12, TL-2)."""
 
     async def execute(self, tenant_id: UUID, status: str, cause: str | None = None) -> TenantAction:
-        """Apply IAM's ``status``; ``past_due``, ``cancelled`` and ``offboarded`` change nothing."""
+        """Apply IAM's ``status``; ``past_due``, ``cancelled`` and ``offboarded`` change nothing.
+
+        The action returned is the one that was applied: ``IGNORE`` for a purged tenant, whose row
+        is terminal, so a caller that follows a reactivation (the runs it paused) does not act for
+        a tenant that is gone.
+        """
         action = action_for_status(status)
         if action is TenantAction.IGNORE:
             return action
 
-        async def work(tx: TxHandle) -> None:
+        async def work(tx: TxHandle) -> bool:
             row = await self._r.lifecycle.get(tx, tenant_id, lock=True)
             if row is not None and row.purged:  # terminal: a late reactivation changes nothing
-                return
+                return False
             rows = await self._r.collections.list_by_tenant(tx, tenant_id)
             if action is TenantAction.FREEZE:
                 for c in rows:
@@ -87,9 +99,10 @@ class ApplyTenantState(_Base):
                         await self._move(tx, c, c.restore(), StatusReason.TENANT_REACTIVATED)
                 if row is not None:
                     await self._r.lifecycle.delete(tx, tenant_id)
+            return True
 
-        await self._tx.run_in_tx(work)
-        return action
+        applied = await self._tx.run_in_tx(work)
+        return action if applied else TenantAction.IGNORE
 
 
 class OffboardTenant(_Base):
@@ -247,7 +260,58 @@ class BeginTenderPurge(_Base):
                 if c.status is not CollectionStatus.PURGING:
                     await self._move(tx, c, c.begin_purge(), StatusReason.PURGE_STARTED)
                     moved += 1
+            await self._r.tender_departments.delete_for_tender(tx, tenant_id, tender_id)
             return moved
+
+        return await self._tx.run_in_tx(work)
+
+
+class ApplyTenderDepartments(_Base):
+    """``tender_lifecycle`` consumer, ``TenderDepartmentsChanged``: highest version wins (COL-6).
+
+    ``working`` departments act on the Tender and ``shared`` ones may only search it (Tender HLD
+    v0.14 §6.3), so the two are stored apart; a department in both counts as working. Any other
+    relation is skipped and logged. The list is stored whatever the Tender's state: a
+    restricted Tender's scope never reads it, because grants alone decide that (CG-4). A Tender
+    whose collections are all ``purging`` was purged: its list is not stored again.
+    """
+
+    async def execute(
+        self,
+        tenant_id: UUID,
+        tender_id: UUID,
+        version: int,
+        departments: Iterable[tuple[UUID, str]],
+    ) -> bool:
+        """``True`` where the list was stored; ``False`` for a repeat or an older version."""
+        kept: dict[str, dict[UUID, None]] = {"working": {}, "shared": {}}
+        for department_id, relation in departments:
+            if relation in DEPARTMENT_RELATIONS:
+                kept[relation][department_id] = None
+            else:
+                log.warning("tender_department_relation_skipped", relation=relation[:32])
+        ids = tuple(kept["working"])
+        shared = tuple(d for d in kept["shared"] if d not in kept["working"])
+
+        async def work(tx: TxHandle) -> bool:
+            rows = await self._r.collections.find_by_tender(
+                tx, tenant_id, tender_id, CollectionType.TENDER, lock=False
+            )
+            if rows and all(c.status is CollectionStatus.PURGING for c in rows):
+                return False  # a purged Tender: a late or redelivered event must not bring it back
+            lifecycle = await self._r.lifecycle.get(tx, tenant_id)
+            if lifecycle is not None and lifecycle.purged:
+                return False  # a purged tenant, whose Tender may have no collection left to show it
+            stored = await self._r.tender_departments.apply(
+                tx, tenant_id, tender_id, version, ids, shared
+            )
+            if not stored:  # a repeat is normal; an older version is not worth hiding
+                log.info(
+                    "tender_departments_not_applied",
+                    tender_id=str(tender_id),
+                    version=version,
+                )
+            return stored
 
         return await self._tx.run_in_tx(work)
 

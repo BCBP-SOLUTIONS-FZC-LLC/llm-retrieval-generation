@@ -60,9 +60,9 @@ async def build_engine(
     """Open the two pools and wire the engine.
 
     ``GENERATION_DATABASE_URL`` must log in as a member of ``rag_activity`` and
-    ``CORPUS_DATABASE_URL`` as one that may read ``collections`` and ``index_generations``. The
-    isolation check is the API's: ``PG_BOUNCER_MODE`` is exactly ``true``, or the tenant GUC would
-    leak between clients.
+    ``CORPUS_DATABASE_URL`` as one that may read ``collections``, ``index_generations`` and
+    ``tender_departments``. The isolation check is the API's: ``PG_BOUNCER_MODE`` is exactly
+    ``true``, or the tenant GUC would leak between clients.
     """
     assert_isolation_config(settings)
     corpus_pool = await create_corpus_pool(settings)

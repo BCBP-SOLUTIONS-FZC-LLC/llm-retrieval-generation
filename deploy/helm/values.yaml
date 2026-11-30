@@ -288,6 +288,13 @@ callers:
       kubernetes.io/metadata.name: tender
     podSelector: {}
 
+# The alert on a stalled outbox relay (LLD §16, LLMOutboxLag). Off like the ServiceMonitor: it needs
+# the Prometheus Operator CRDs and the metrics scraped.
+prometheusRule:
+  enabled: false
+  additionalLabels: {}
+  outboxOldestPendingSeconds: 300
+
 # ServiceMonitor needs kube-prometheus-stack, so it is off until that is installed. The app serves
 # /metrics once ENABLE_METRICS is true with OBSERVABILITY_DOMAIN=llm (the default above).
 serviceMonitor:

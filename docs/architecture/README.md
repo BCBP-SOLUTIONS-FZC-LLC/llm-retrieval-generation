@@ -11,7 +11,7 @@ Standalone Mermaid source files. [`ARCHITECTURE.md`](../../ARCHITECTURE.md) embe
 | [`workflow-flow.mmd`](mermaid/workflow-flow.mmd) | W-1 start and W-3 approve: admission-then-engine ordering, scope re-resolution, guarded gate update, `scope_revoked` | ARCHITECTURE.md § Workflow flow, LLD §9 |
 | [`event-outbox-flow.mmd`](mermaid/event-outbox-flow.mmd) | Enqueue validation → outbox on each database → relays → `RoutingPublisher` → two SNS topics; the six consumer queues and the poison path | ARCHITECTURE.md § Event and outbox flow, LLD §12 |
 | [`cache-strategy.mmd`](mermaid/cache-strategy.mmd) | Valkey key namespaces, TTLs, read and invalidation paths, the known gaps | ARCHITECTURE.md § Cache strategy, LLD §11 |
-| [`data-model.mmd`](mermaid/data-model.mmd) | ER diagram of the 5 `llm_corpus` and 19 `llm_generation` tables (no FK across the two) | ARCHITECTURE.md § Data model, LLD §4 |
+| [`data-model.mmd`](mermaid/data-model.mmd) | ER diagram of the 6 `llm_corpus` and 18 `llm_generation` tables (no FK across the two) | ARCHITECTURE.md § Data model, LLD §4 |
 | [`rls-guc-flow.mmd`](mermaid/rls-guc-flow.mmd) | `app.tenant_id` GUC injection per request or consumer (RLS-6) behind PgBouncer | ARCHITECTURE.md § RLS and GUC injection, LLD §4.8 |
 | [`observability-stack.mmd`](mermaid/observability-stack.mmd) | Logs, spans and Tier-3 metrics, and why metrics are off by default | ARCHITECTURE.md § Observability stack, LLD §16 |
 

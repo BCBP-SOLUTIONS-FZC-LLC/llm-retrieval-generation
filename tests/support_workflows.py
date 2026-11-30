@@ -38,6 +38,7 @@ from rag.application.shared.gateway import Completion, GatewayContext
 from rag.application.verification.verify import VerificationConfig, VerifySection
 from rag.application.workflows.bridges import QuotaRunResumer
 from rag.application.workflows.common import RunActions
+from rag.application.workflows.freeze import PauseTenantRuns, ResumeTenantRuns
 from rag.application.workflows.operator import RematerialiseRun
 from rag.application.workflows.ports import StartOutcome, StartRequest
 from rag.application.workflows.signals import (
@@ -204,6 +205,27 @@ class WorldRuns:
 
     def __init__(self, world: World) -> None:
         self.w = world
+        self.tenant: UUID | None = None  # set: only this tenant's runs are listed (RLS)
+
+    async def async_run_ids(
+        self,
+        tx: Any,
+        *,
+        status: RunStatus,
+        failure_reason: RunFailureReason | None = None,
+        after: UUID | None = None,
+        limit: int,
+    ) -> list[UUID]:
+        ids = sorted(
+            r.id
+            for r in self.w.runs.values()
+            if r.status is status
+            and r.workflow_id is not None
+            and (failure_reason is None or r.failure_reason is failure_reason)
+            and (self.tenant is None or r.tenant_id == self.tenant)
+            and (after is None or r.id > after)
+        )
+        return ids[:limit]
 
     async def get_run(self, tx: Any, run_id: UUID, *, lock: bool = False) -> GenerationRun | None:
         run = self.w.runs.get(run_id)
@@ -725,6 +747,10 @@ class WfRig:
             workflows=self.workflows, events=self.events, audit_log=self.audit, clock=clock,
         )  # fmt: skip
         self.approve, self.revise = ApproveOutline(self.actions), ReviseOutline(self.actions)
+        self.pause_runs, self.resume_runs = (
+            PauseTenantRuns(self.actions),
+            ResumeTenantRuns(self.actions),
+        )
         self.cancel, self.resume = CancelGeneration(self.actions), ResumeGeneration(self.actions)
         self.rematerialise = RematerialiseRun(
             self.tx, self.runs, self.workflows, self.queues, self.audit, clock

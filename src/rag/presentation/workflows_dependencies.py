@@ -25,6 +25,7 @@ from rag.application.shared.ports import TransactionRunner
 from rag.application.shared.scope import ScopeAuthorizer
 from rag.application.workflows.bridges import OrphanRestarter, QuotaRunResumer
 from rag.application.workflows.common import RunActions
+from rag.application.workflows.freeze import PauseTenantRuns, ResumeTenantRuns
 from rag.application.workflows.operator import RematerialiseRun
 from rag.application.workflows.ports import PrincipalDirectory, WorkflowClient
 from rag.application.workflows.signals import (
@@ -78,6 +79,8 @@ class WorkflowServices:
     resolve_conflict: ResolveFactConflict
     restarter: OrphanRestarter
     resumer: QuotaRunResumer
+    pause_tenant_runs: PauseTenantRuns
+    resume_tenant_runs: ResumeTenantRuns
 
 
 def build_workflow_services(
@@ -174,6 +177,8 @@ def build_workflow_services(
         ),
         restarter=OrphanRestarter(client, queues),
         resumer=QuotaRunResumer(generation_tx, runs, resume, directory, client),
+        pause_tenant_runs=PauseTenantRuns(actions),
+        resume_tenant_runs=ResumeTenantRuns(actions),
     )
 
 

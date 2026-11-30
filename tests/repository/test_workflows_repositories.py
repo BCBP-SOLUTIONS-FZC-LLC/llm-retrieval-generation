@@ -51,6 +51,7 @@ from rag.domain.shared.enums import (
     EligibilityState,
     GenerationMode,
     GrantLevel,
+    RunFailureReason,
     RunStatus,
 )
 from rag.domain.shared.errors import DomainError, ErrorCode
@@ -233,6 +234,95 @@ async def test_resuming_a_suspended_run_clears_suspended_at(db: Db) -> None:
     )
     got = await row(db, "generation_runs", run_id)
     assert (got["status"], got["suspended_at"]) == ("generating", None)
+
+
+async def test_a_freeze_pauses_and_a_reactivation_resumes_against_real_rows_and_rls(db: Db) -> None:
+    """Rev 2.160: the pause stamps ``suspended_at``, the resume clears it, tenants never mix."""
+    from rag.application.workflows.freeze import PauseTenantRuns, ResumeTenantRuns
+
+    _, mine, _ = await long_form(db, A, status="generating", outline="approved")
+    _, theirs, _ = await long_form(db, B, status="generating", outline="approved")
+    _, gate_wait, _ = await long_form(db, A)  # awaiting outline approval
+    _, quota, _ = await long_form(db, A, status="suspended", outline="approved")
+    _, sync, _ = await long_form(db, A, status="generating", outline="approved")
+    conn = await db.admin()
+    try:
+        await conn.execute(
+            "UPDATE generation_runs SET suspended_at = now(), failure_reason = 'quota_exhausted' "
+            "WHERE id = $1",
+            quota,
+        )
+        await conn.execute("UPDATE generation_runs SET workflow_id = NULL WHERE id = $1", sync)
+    finally:
+        await conn.close()
+    a, wf = actions(db)
+    with as_tenant(A):
+        assert await PauseTenantRuns(a).execute() == 1  # only A's generating async run
+        assert await PauseTenantRuns(a).execute() == 0  # a redelivery
+    paused = await row(db, "generation_runs", mine)
+    assert (paused["status"], paused["failure_reason"]) == ("suspended", "tenant_suspended")
+    assert paused["suspended_at"] is not None  # the 30-day deadline reads it
+    for untouched, status in ((theirs, "generating"), (gate_wait, "awaiting_outline_approval"),
+                              (quota, "suspended"), (sync, "generating")):  # fmt: skip
+        assert (await row(db, "generation_runs", untouched, B if untouched == theirs else A))[
+            "status"
+        ] == status
+    with as_tenant(A):
+        assert await ResumeTenantRuns(a).execute() == 1  # the quota-suspended run is not theirs
+    resumed = await row(db, "generation_runs", mine)
+    assert (resumed["status"], resumed["failure_reason"], resumed["suspended_at"]) == (
+        "generating",
+        None,
+        None,
+    )
+    assert (await row(db, "generation_runs", quota))["failure_reason"] == "quota_exhausted"
+    assert [s[1] for s in wf.signals] == ["resume"]
+    events = await sql(
+        db,
+        A,
+        lambda c: c.fetch(
+            "SELECT payload FROM outbox_events WHERE event_type = 'GenerationProgressed' "
+            "ORDER BY ordering_seq"
+        ),
+        read_only=True,
+    )
+    assert len(events) == 2  # one for the pause, one for the resume, none for another tenant's run
+    assert "tenant_suspended" in str(events[0]["payload"])
+    assert "tenant_suspended" not in str(events[1]["payload"])
+
+
+async def test_async_run_ids_filter_by_status_reason_workflow_and_page_by_id(db: Db) -> None:
+    ids = [(await long_form(db, A, status="generating", outline="approved"))[1] for _ in range(3)]
+    quota = (await long_form(db, A, status="suspended", outline="approved"))[1]
+    conn = await db.admin()
+    try:
+        await conn.execute(
+            "UPDATE generation_runs SET failure_reason = 'quota_exhausted' WHERE id = $1", quota
+        )
+    finally:
+        await conn.close()
+
+    async def page(**kw: Any) -> list[UUID]:
+        return await sql(db, A, lambda c: runs.async_run_ids(c, limit=2, **kw), read_only=True)
+
+    first = await page(status=RunStatus.GENERATING)
+    assert first == sorted(ids)[:2]
+    assert await page(status=RunStatus.GENERATING, after=first[-1]) == sorted(ids)[2:]
+    assert await page(
+        status=RunStatus.SUSPENDED, failure_reason=RunFailureReason.QUOTA_EXHAUSTED
+    ) == [quota]
+    assert (
+        await page(status=RunStatus.SUSPENDED, failure_reason=RunFailureReason.TENANT_SUSPENDED)
+        == []
+    )
+    with as_tenant(B):
+        assert (
+            await db.app_tx.run_in_tx(
+                lambda c: runs.async_run_ids(c, status=RunStatus.GENERATING, limit=10),
+                read_only=True,
+            )
+            == []
+        )  # another tenant lists none of A's runs
 
 
 async def test_save_gate_is_one_guarded_update_on_status_and_record_version(db: Db) -> None:
