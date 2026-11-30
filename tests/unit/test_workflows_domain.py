@@ -34,6 +34,7 @@ from rag.domain.workflows import gate
 from rag.domain.workflows.ids import (
     original_workflow_id,
     regeneration_workflow_id,
+    require_known_plan,
     task_queue_for,
 )
 from rag.domain.workflows.input import ScopeSeed, WorkflowInput
@@ -52,10 +53,27 @@ def test_workflow_ids_are_deterministic_and_never_collide() -> None:
     # that produced the artefact
 
 
+@pytest.mark.parametrize("plan", [None, "", "free", "premium", "basic", "trial", "model_tier"])
+@pytest.mark.parametrize("residency", ["standard", "strict"])
+def test_a_missing_or_unknown_plan_is_refused_whatever_the_residency(
+    plan: str | None, residency: str
+) -> None:
+    """H-9: no guessed tier. A model tier is not a plan, and a trial is a status."""
+    with pytest.raises(DomainError) as caught:
+        task_queue_for(plan, residency, default="q", enterprise="q-ent", strict="q-strict")
+    assert caught.value.code is ErrorCode.PLAN_NOT_RECOGNISED
+    assert caught.value.spec.status == 403
+
+
+@pytest.mark.parametrize("plan", ["starter", "pro", "enterprise", "Pro", "ENTERPRISE"])
+def test_every_plan_iam_sends_is_known(plan: str) -> None:
+    assert require_known_plan(plan) == plan.lower()
+
+
 @pytest.mark.parametrize(
     ("plan", "residency", "queue"),
     [
-        (None, "standard", "q"),
+        ("pro", "standard", "q"),
         ("starter", "standard", "q"),
         ("Enterprise", "standard", "q-ent"),
         ("starter", "strict", "q-strict"),

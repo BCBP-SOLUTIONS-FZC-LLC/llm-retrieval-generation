@@ -106,6 +106,8 @@ class RegenerateSectionCommand:
     """Prompt input for this request only: never persisted, never cached (REGEN-3)."""
     recipients: tuple[Recipient, ...] = ()
     correlation_id: str = ""
+    domain: str | None = None
+    profile_version: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +119,8 @@ class RegenerateDocumentCommand:
     instruction: str | None = None
     recipients: tuple[Recipient, ...] = ()
     correlation_id: str = ""
+    domain: str | None = None
+    profile_version: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +203,7 @@ class RegenerateDocument:
         rules.guard_document_base(artefact, cmd.base_version_id)  # REGEN-2
         rules.require_regenerable(artefact)
         self._starter.require_engine()
+        self._starter.require_plan(identity.plan)
         instruction = (cmd.instruction or "").strip() or None
         request = AdmissionRequest(
             kind=artefact.kind,
@@ -211,6 +216,8 @@ class RegenerateDocument:
             correlation_id=cmd.correlation_id,
             target_ref=artefact.target_ref,
             recipients=cmd.recipients,
+            domain=cmd.domain,
+            pinned_pack_version=cmd.profile_version,
         )
         try:
             prep = await self._admit.prepare(identity, request)
@@ -276,6 +283,7 @@ class RegenerateDocument:
             scope_seed=ScopeSeed(artefact.tender_id),
             tender_id=artefact.tender_id,
             target_ref=artefact.target_ref,
+            domain=request.domain,
             correlation_id=cmd.correlation_id,
             kind="document",
             outline_gate=False,
@@ -434,6 +442,8 @@ class RegenerateSection:
             tender_section_ref=section.tender_section_ref,
             correlation_id=cmd.correlation_id,
             recipients=cmd.recipients,
+            domain=cmd.domain,
+            pinned_pack_version=cmd.profile_version,
         )
         try:
             prep = await self._admit.prepare(identity, request)

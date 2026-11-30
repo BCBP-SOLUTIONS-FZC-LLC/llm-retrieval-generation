@@ -42,7 +42,7 @@ C-I1 `POST /resolve`, C-I2 `GET /{id}`, C-I4 `POST /{id}/index-generations/{n}/a
 - **Status commits at the first byte** of an SSE body (LD-2): everything that can be an HTTP problem runs before the stream opens (API-6). After it, failure is a terminal `error` frame on the `200`.
 - `206` where retrieval or extraction degraded; `202` + handle for async starts; `200` on an idempotent replay; `201` vs `200` on C-I1 and P-6 (create vs existing).
 - Pagination: `limit` (default 100, clamped to 500) and `offset`.
-- Errors: RFC 9457 problem bodies, 33 codes (`domain/shared/errors.py`, `presentation/errors.py`).
+- Errors: RFC 9457 problem bodies, 35 codes (`domain/shared/errors.py`, `presentation/errors.py`).
 - `Idempotency-Key` on W-1 and W-6 (TTL 1 h); a failed or cancelled run releases its key.
 
 ## 6. Caching (Valkey; an outage is a miss)
@@ -50,7 +50,7 @@ C-I1 `POST /resolve`, C-I2 `GET /{id}`, C-I4 `POST /{id}/index-generations/{n}/a
 | Cache | Key | TTL | Invalidation |
 |---|---|---|---|
 | Scope | tenant, principal, roles → `ScopeToken` | 60 s (`SCOPE_CACHE_TTL_SECONDS`); token 600 s | Expiry only; the purge epoch rides the token, so a purge can show up to 60 s late. Scope-cache `DEL` on collection writes is **not built** |
-| Pack | `{tenant}:pack:{domain}:{language}:{concern}:{version}` | per pack | `DomainProfilePublished` → `SCAN` + `DEL` (`ValkeyProfileCache`) |
+| Pack | `{tenant}:pack:{domain}:{version}` (`current` for a latest read) | per pack | `DomainProfilePublished` → `DEL {tenant}:pack:{domain}:current` (`ValkeyProfileCache`); a pinned entry never goes stale |
 | Retrieval set | tenant-prefixed | 15 min; an insufficient or degraded outcome is not stored | None; a document revision does not invalidate it (LD-38) |
 | Placement | `{tenant}:coll:{collection_id}` | — | `DEL` on a purge-epoch bump (`ValkeyPlacementCache`) |
 | IAM user context | per user | 300 s | Expiry; 300 ms budget, breaker |

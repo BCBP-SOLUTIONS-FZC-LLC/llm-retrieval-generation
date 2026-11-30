@@ -141,6 +141,19 @@ async def _fail_and_announce(
     failed: FailedArtefact | None = await repo.fail_artefact(tx, stuck.artefact_id, now)
     if failed is None:
         return False
+    await _announce(tx, events, audit_append, service_account_id, failed, now)
+    return True
+
+
+async def _announce(
+    tx: TxHandle,
+    events: EventPublisher,
+    audit_append: AppendAuditEntry,
+    service_account_id: UUID,
+    failed: FailedArtefact,
+    now: datetime,
+) -> None:
+    """Publish ``GenerationFailed`` and its audit entry for a run a sweep closed."""
     payload = GenerationFailed(
         artefact_id=str(failed.artefact_id),
         generation_id=None if failed.run_id is None else str(failed.run_id),
@@ -177,7 +190,6 @@ async def _fail_and_announce(
             },
         ),
     )
-    return True
 
 
 class OrphanPendingArtefacts(_PerTenantSweep):
@@ -188,6 +200,10 @@ class OrphanPendingArtefacts(_PerTenantSweep):
     in fact started (RUN-8); a second failure moves artefact and run to ``failed`` / ``internal``
     and publishes ``GenerationFailed``. Rows are never deleted. With no workflow client wired the
     sweep does nothing: failing rows it could not retry would be a false verdict.
+
+    A regeneration (A-5) leaves the same stranded row on an artefact that stays ``complete``, so it
+    is found by its run (``pending_regenerations``), started the same way, and on a second failure
+    only the run fails: the artefact keeps the version it has (AS-7, workers WOQ-17).
     """
 
     name = ORPHAN_ARTEFACTS
@@ -219,17 +235,41 @@ class OrphanPendingArtefacts(_PerTenantSweep):
         stuck = await self._tx.run_in_tx(
             lambda tx: self._repo.pending_artefacts(tx, self._cutoff()), read_only=True
         )
+        regenerations = await self._tx.run_in_tx(
+            lambda tx: self._repo.pending_regenerations(tx, self._cutoff()), read_only=True
+        )
         failed = 0
         for item in stuck:
-            try:
-                await self._starter.start(item.workflow_id, item.run_input)
+            if await self._started(item):
                 continue
-            except Exception:  # noqa: BLE001 - the second failure is the verdict
-                log.warning(
-                    "artefact_restart_failed", artefact_id=str(item.artefact_id), exc_info=True
-                )
             failed += await self._fail(item)
+        for item in regenerations:
+            if await self._started(item):
+                continue
+            failed += await self._fail_run_only(item)
         return failed
+
+    async def _started(self, item: StuckArtefact) -> bool:
+        try:
+            await self._starter.start(item.workflow_id, item.run_input)
+            return True
+        except Exception:  # noqa: BLE001 - the second failure is the verdict
+            log.warning("artefact_restart_failed", artefact_id=str(item.artefact_id), exc_info=True)
+            return False
+
+    async def _fail_run_only(self, item: StuckArtefact) -> int:
+        """A regeneration that twice failed to start: its run fails, its artefact is untouched."""
+        assert item.run_id is not None
+        now = self._clock()
+
+        async def work(tx: TxHandle) -> bool:
+            failed = await self._repo.fail_regeneration_run(tx, item.run_id, now)  # type: ignore[arg-type]
+            if failed is None:
+                return False
+            await _announce(tx, self._events, self._audit, self._sa, failed, now)
+            return True
+
+        return int(await self._tx.run_in_tx(work))
 
     async def _fail(self, item: StuckArtefact) -> int:
         now = self._clock()

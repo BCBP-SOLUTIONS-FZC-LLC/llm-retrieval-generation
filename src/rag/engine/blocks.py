@@ -48,17 +48,29 @@ from rag.domain.generation.prompt import ComposedPrompt, PromptChunk
 from rag.domain.generation.prompt import compose_prompt as _compose
 from rag.domain.packs.profile import PackBundle
 from rag.domain.shared.enums import ArtefactKind, GrantLevel, RunStage, SectionState
-from rag.domain.shared.errors import DomainError, ErrorCode
+from rag.domain.shared.errors import (
+    DomainError,
+    ErrorCode,
+    IamOutageError,
+    IamRefusedError,
+    TenantNotActiveError,
+)
 from rag.domain.shared.identity import RequestIdentity
 from rag.engine.context import RunContext
 from rag.engine.errors import (
+    IamRefused,
+    IamUnavailable,
     InferenceUnavailable,
     ProfileUnavailable,
+    ProfileVersionNotFound,
     QuotaRefused,
     ResidencyRefused,
     RunGone,
     SchemaViolation,
     ScopeRevoked,
+    TenantAccessSuspended,
+    TenantInactive,
+    TenantReadOnly,
 )
 
 TASK_DRAFT = "draft"
@@ -115,6 +127,15 @@ def _blocks(ctx: RunContext) -> Blocks:
     return blocks  # type: ignore[no-any-return]
 
 
+def _tenant_error(subscription_status: str) -> Exception:
+    """IAM's word for a tenant that admits no work, as the engine's error (LLD rev 2.153)."""
+    if subscription_status == "suspended":
+        return TenantAccessSuspended()
+    if subscription_status == "cancelled":
+        return TenantReadOnly()
+    return TenantInactive()
+
+
 def translate(exc: Exception) -> Exception:
     """The engine's error for an application refusal; any other exception comes back unchanged."""
     if isinstance(exc, GatewayQuotaRefused):
@@ -123,6 +144,12 @@ def translate(exc: Exception) -> Exception:
         return ResidencyRefused()
     if isinstance(exc, (GatewayError, GatewayDeadlineExceeded, TimeoutError)):
         return InferenceUnavailable()
+    if isinstance(exc, IamOutageError):
+        return IamUnavailable()
+    if isinstance(exc, IamRefusedError):
+        return IamRefused()
+    if isinstance(exc, TenantNotActiveError):
+        return _tenant_error(exc.subscription_status)
     if isinstance(exc, DomainError):
         match exc.code:
             case ErrorCode.QUOTA_EXHAUSTED:
@@ -133,6 +160,8 @@ def translate(exc: Exception) -> Exception:
                 return InferenceUnavailable()
             case ErrorCode.PACK_UNAVAILABLE:
                 return ProfileUnavailable()
+            case ErrorCode.PROFILE_VERSION_NOT_FOUND:
+                return ProfileVersionNotFound()
             case ErrorCode.COLLECTION_NOT_FOUND | ErrorCode.GRANT_LEVEL_INSUFFICIENT:
                 return ScopeRevoked()
             case ErrorCode.EXTRACTION_SCHEMA_VIOLATION:
@@ -143,9 +172,12 @@ def translate(exc: Exception) -> Exception:
 async def _identity(ctx: RunContext) -> RequestIdentity:
     """The principal's roles and departments, re-read from IAM (ASYNC-11): never from the input."""
     inp = ctx.input
-    return await _blocks(ctx).directory.identity_for(
-        ctx.tenant_id, ctx.principal_id, plan=inp.plan, residency_mode=inp.residency_mode
-    )
+    try:
+        return await _blocks(ctx).directory.identity_for(
+            ctx.tenant_id, ctx.principal_id, plan=inp.plan, residency_mode=inp.residency_mode
+        )
+    except DomainError as exc:
+        raise translate(exc) from exc
 
 
 def _spec(ctx: RunContext) -> ScopeSpec:
@@ -170,12 +202,16 @@ def gateway_context(ctx: RunContext, section_ref: str = "run", attempt: int = 1)
 
 async def load_pack(ctx: RunContext) -> PackBundle:
     """The pack version the run pinned at start, never the latest (``ASYNC-3``)."""
-    bundle, _ = await resolve_or_default(
-        _blocks(ctx).packs,
-        ctx.tenant_id,
-        pinned_version=ctx.input.domain_profile_version,
-        allow_default=False,
-    )
+    try:
+        bundle, _ = await resolve_or_default(
+            _blocks(ctx).packs,
+            ctx.tenant_id,
+            domain=ctx.input.domain,
+            pinned_version=ctx.input.domain_profile_version,
+            allow_default=False,
+        )
+    except DomainError as exc:
+        raise translate(exc) from exc
     return bundle
 
 
@@ -208,6 +244,7 @@ async def retrieve(
                 limit=limit,
                 required_level=GrantLevel.GENERATE,
                 pinned_pack_version=ctx.input.domain_profile_version,
+                domain=ctx.input.domain,
             ),
         )
         recorded = await b.recorder.record(
@@ -381,6 +418,7 @@ async def run_extraction(ctx: RunContext) -> ExtractionResult:
         check_pack=check,
         target_ref=inp.target_ref,
         pinned_pack_version=inp.domain_profile_version,
+        domain=inp.domain,
     )
 
     async def rows(tx: Any) -> tuple[Any, Any, Any]:

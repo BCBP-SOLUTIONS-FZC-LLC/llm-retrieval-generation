@@ -186,16 +186,12 @@ class FakeValkey:
         self.deleted.extend(keys)
 
 
-async def test_profile_cache_drops_matching_keys_and_reports_the_version() -> None:
-    """Bytes and str keys are decoded; the last segment of the last key is the version."""
+async def test_profile_cache_drops_the_latest_entry_of_the_domain() -> None:
+    """Only ``{tenant}:pack:{domain}:current`` goes stale on a publish; the version is unknown."""
     t = uuid4()
-    client = FakeValkey([f"{t}:pack:d:l:c:v1".encode(), f"{t}:pack:d:l:c:v2"])
-    cache = ValkeyProfileCache(client)
-    assert await cache.invalidate(t, "d", "l", "c") == "v2"
-    assert client.deleted == [f"{t}:pack:d:l:c:v1", f"{t}:pack:d:l:c:v2"]
-    empty = FakeValkey([])
-    assert await ValkeyProfileCache(empty).invalidate(t, "d", "l", "c") is None
-    assert empty.deleted == []
+    client = FakeValkey([])
+    assert await ValkeyProfileCache(client).invalidate(t, "d", "l", "c") is None
+    assert client.deleted == [f"{t}:pack:d:current"]
 
 
 async def test_placement_cache_deletes_the_one_key() -> None:

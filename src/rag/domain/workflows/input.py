@@ -70,6 +70,8 @@ class WorkflowInput:
     scope_seed: ScopeSeed
     tender_id: UUID | None = None
     target_ref: str | None = None
+    domain: str | None = None
+    """The Domain key the request named (Tender HLD TND-D126): the profile is read for it."""
     trace_id: str = ""
     correlation_id: str = ""
     kind: str = "document"
@@ -90,7 +92,7 @@ class WorkflowInput:
                 raise InvariantViolation("ASYNC-12", f"{key} may not ride in a run input")
             if not isinstance(value, str) or len(value) > MAX_SCALAR_CHARS:
                 raise InvariantViolation("ASYNC-12", f"{key} is not a short identifier")
-        for name in ("capability", "target_ref", "correlation_id", "trace_id"):
+        for name in ("capability", "target_ref", "domain", "correlation_id", "trace_id"):
             value = getattr(self, name)
             if value is not None and len(value) > MAX_SCALAR_CHARS:
                 raise InvariantViolation("ASYNC-12", f"{name} is not a short identifier")
@@ -119,6 +121,8 @@ class WorkflowInput:
             "outline_gate": self.outline_gate,
             "origin": self.origin,
         }
+        if self.domain is not None:
+            out["domain"] = self.domain
         if self.base_version_id is not None:
             out["base_version_id"] = str(self.base_version_id)
         if self.instruction is not None:

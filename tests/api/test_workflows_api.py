@@ -30,7 +30,7 @@ from rag.infrastructure.config import Settings
 from rag.presentation.main import create_app
 from rag.presentation.workflows_dependencies import WorkflowServices, get_workflows
 
-HEADERS = {"x-tenant-id": str(TENANT), "x-user-id": str(USER)}
+HEADERS = {"x-tenant-id": str(TENANT), "x-user-id": str(USER), "x-plan": "pro"}
 OPERATOR = {**HEADERS, "x-tenant-roles": "platform_operator"}
 W1 = {"tender_id": str(TENDER), "capability": "method_statement", "outline_gate": True}
 KEY = {"Idempotency-Key": "9f3c"}
@@ -87,6 +87,41 @@ def test_w1_202_with_the_handle_pins_and_eligibility(h: Harness) -> None:
     assert body["eligibility"]["state"] == "GENERATABLE"
     assert "scope" not in json.dumps(body) and "token" not in json.dumps(body)  # no ScopeToken
     assert h.rig.workflows.starts[0].workflow_id == body["artefact_id"]  # the handle's artefact
+
+
+def test_w1_the_domain_and_pinned_version_reach_the_profile_read(h: Harness) -> None:
+    body = {**W1, "domain": "tender", "profile_version": "v7+q2"}
+    assert h.post("/api/v1/generations", body, {**HEADERS, **KEY}).status_code == 202
+    assert h.rig.packs.seen[0] == {"domain": "tender", "pinned_version": "v7+q2"}
+
+
+def test_w1_a_missing_pinned_version_is_a_404_problem(h: Harness) -> None:
+    h.rig.packs.missing = True
+    r = h.post(
+        "/api/v1/generations",
+        {**W1, "domain": "tender", "profile_version": "x"},
+        {**HEADERS, **KEY},
+    )
+    assert problem(r, 404, "PROFILE_VERSION_NOT_FOUND")["status"] == 404
+    assert h.rig.world.runs == {}
+
+
+def test_w1_an_empty_domain_is_refused_before_anything_is_written(h: Harness) -> None:
+    r = h.post("/api/v1/generations", {**W1, "domain": ""}, {**HEADERS, **KEY})
+    assert r.status_code == 400 and r.json()["errorCode"] == "VALIDATION_FAILED"
+    assert h.rig.world.runs == {}
+
+
+@pytest.mark.parametrize("plan", [None, "free", "model_tier"])
+def test_w1_a_missing_or_unknown_plan_is_a_403_problem_and_nothing_is_written(
+    h: Harness, plan: str | None
+) -> None:
+    headers = {k: v for k, v in HEADERS.items() if k != "x-plan"} | KEY
+    if plan is not None:
+        headers["x-plan"] = plan
+    r = h.post("/api/v1/generations", W1, headers)
+    assert problem(r, 403, "PLAN_NOT_RECOGNISED")["status"] == 403
+    assert h.rig.world.runs == {} and h.rig.workflows.starts == []
 
 
 def test_w1_idempotency_key_is_required(h: Harness) -> None:

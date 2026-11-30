@@ -28,6 +28,7 @@ from rag.application.generation.flow import (
     Replayed,
     RunLifecycle,
     merge_markers,
+    profile_parts,
     request_hash,
 )
 from rag.application.generation.generate import _prompt_chunk, failure_for
@@ -213,6 +214,7 @@ class ExtractStructured:
             sorted(map(str, cmd.document_ids)),
             sorted(map(str, cmd.scope.collection_ids)),
             sorted(cmd.scope.collection_types),
+            *profile_parts(cmd.domain),
         )
         async with self._obs.span("extraction.admit"):
             adm = await self._admit.execute(
@@ -230,6 +232,7 @@ class ExtractStructured:
                     stage=RunStage.EXTRACT,
                     correlation_id=cmd.correlation_id,
                     check_pack=check,
+                    domain=cmd.domain,
                 ),
             )
         if isinstance(adm, Replayed):
@@ -287,6 +290,7 @@ class ExtractStructured:
                 query=_query(schema),
                 scope=cmd.scope,
                 required_level=GrantLevel.GENERATE,
+                domain=a.request.domain,
                 pinned_pack_version=None if a.bundle.is_platform_default else dp.version,
             ),
         )

@@ -102,6 +102,34 @@ async def test_answer_streams_draft_frames_then_one_verdict_and_writes_the_artef
     assert rows.section_version.retrieval_set_id == v.retrieval_set_id
 
 
+def _draft_rig() -> GenRig:
+    rig = GenRig()
+    rig.packs.bundle = replace(
+        rig.packs.bundle,
+        domain_profile=replace(rig.packs.bundle.domain_profile, required_inputs={}),
+    )  # the rig's drawing rule is not under test here
+    return rig
+
+
+async def test_draft_reads_the_domain_at_the_deliverables_pinned_version() -> None:
+    rig = _draft_rig()
+    await drain(
+        await rig.draft.execute(identity(), draft_cmd(domain="tender", profile_version="v3"))
+    )
+    await rig.settle()
+    first, retrieval = rig.packs.seen[0], rig.packs.seen[-1]
+    assert first == {"domain": "tender", "pinned_version": "v3"}  # pinned: a Deliverable's profile
+    assert retrieval["domain"] == "tender"  # the retrieval reads the same Domain, at what resolved
+
+
+async def test_draft_with_a_pinned_version_that_does_not_exist_is_a_404_not_a_503() -> None:
+    rig = _draft_rig()
+    rig.packs.missing = True
+    with pytest.raises(DomainError) as e:
+        await rig.draft.execute(identity(), draft_cmd(domain="tender", profile_version="gone"))
+    assert e.value.code is ErrorCode.PROFILE_VERSION_NOT_FOUND
+
+
 async def test_run_row_records_pinned_packs_and_the_clamp_at_admission() -> None:
     """GEN-6, RUN-1: the verdict is on the run before anything is dispatched."""
     rig = GenRig(

@@ -35,6 +35,10 @@ class DraftCommand:
     idempotency_key: str | None = None
     correlation_id: str = ""
     prior: PriorRefinement | None = None
+    domain: str | None = None
+    """The Domain key the profile is read for (Tender HLD TND-D126)."""
+    profile_version: str | None = None
+    """The Deliverable's pinned profile version: a generation reads that version, not the latest."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,3 +52,5 @@ class ExtractCommand:
     trigger_document_version_id: str | None = None
     idempotency_key: str | None = None
     correlation_id: str = ""
+    domain: str | None = None
+    """The Domain key the profile is read for; an extraction reads the latest version."""

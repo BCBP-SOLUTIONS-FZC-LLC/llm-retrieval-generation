@@ -32,6 +32,7 @@ from rag.application.generation.flow import (
     RunLifecycle,
     SectionRegeneration,
     merge_markers,
+    profile_parts,
     request_hash,
 )
 from rag.application.generation.frames import (
@@ -416,6 +417,7 @@ class ShortFormEngine:
                     scope=spec.scope,
                     section_type=spec.profile_section,
                     required_level=spec.required_level,
+                    domain=a.request.domain,
                     pinned_pack_version=None if a.bundle.is_platform_default else dp.version,
                     enforce_required_inputs=spec.enforce_required,
                 ),
@@ -876,6 +878,7 @@ class GenerateSectionDraft:
             sorted(map(str, cmd.scope.collection_ids)),
             sorted(cmd.scope.collection_types),
             cmd.requested_mode.value,
+            *profile_parts(cmd.domain, cmd.profile_version),
         )
         admission = AdmissionRequest(
             kind=ArtefactKind.SECTION_DRAFT,
@@ -891,6 +894,8 @@ class GenerateSectionDraft:
             idempotency_key=cmd.idempotency_key,
             request_hash=digest,
             correlation_id=cmd.correlation_id,
+            domain=cmd.domain,
+            pinned_pack_version=cmd.profile_version,
         )
         # The section type is the retrieval query's anchor: a draft with no prompt still needs one.
         query = f"{cmd.section_type} {cmd.user_prompt}".strip()

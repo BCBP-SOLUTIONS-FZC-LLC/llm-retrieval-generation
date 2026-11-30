@@ -44,15 +44,21 @@ from rag.engine.documents import (
 from rag.engine.errors import (
     ContentUnavailable,
     EngineError,
+    IamRefused,
+    IamUnavailable,
     InferenceUnavailable,
     NothingToMint,
     ProfileUnavailable,
+    ProfileVersionNotFound,
     QuotaRefused,
     ResidencyRefused,
     RunGone,
     RunTerminal,
     SchemaViolation,
     ScopeRevoked,
+    TenantAccessSuspended,
+    TenantInactive,
+    TenantReadOnly,
 )
 from rag.engine.runs import begin_stage, complete_run, fail_run, run_state, suspend_for_quota
 from rag.engine.sections import (
@@ -67,7 +73,7 @@ from rag.engine.sections import (
 )
 from rag.infrastructure.persistence.generation.engine import OutlineEntry
 
-ENGINE_API_VERSION = "1.2.0"
+ENGINE_API_VERSION = "1.3.0"
 
 __all__ = [
     "ENGINE_API_VERSION",
@@ -81,10 +87,13 @@ __all__ = [
     "EvidenceChunk",
     "FactDraft",
     "GapDraft",
+    "IamRefused",
+    "IamUnavailable",
     "InferenceUnavailable",
     "ModelAnswer",
     "NothingToMint",
     "ProfileUnavailable",
+    "ProfileVersionNotFound",
     "OutlineEntry",
     "PromptChunk",
     "QuotaRefused",
@@ -98,6 +107,9 @@ __all__ = [
     "ScopeSnapshot",
     "SectionDraft",
     "SkeletonSection",
+    "TenantAccessSuspended",
+    "TenantInactive",
+    "TenantReadOnly",
     "VerificationRequest",
     "VerificationResult",
     "begin_section",

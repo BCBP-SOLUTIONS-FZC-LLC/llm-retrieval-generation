@@ -96,6 +96,8 @@ class GenerationWorkflowInput:
     trace_id: str = ""
     correlation_id: str = ""
     target_ref: str | None = None
+    domain: str | None = None
+    """The Domain key the request named: the profile is read for it (absent on an older run)."""
     plan: str | None = None
     scope_seed: ScopeSeed = field(default_factory=ScopeSeed)
     kind: str = "document"
@@ -136,6 +138,7 @@ class GenerationWorkflowInput:
             trace_id=str(raw.get("trace_id") or ""),
             correlation_id=str(raw.get("correlation_id") or ""),
             target_ref=None if raw.get("target_ref") is None else str(raw["target_ref"]),
+            domain=None if raw.get("domain") is None else str(raw["domain"]),
             plan=None if raw.get("plan") is None else str(raw["plan"]),
             scope_seed=ScopeSeed(
                 None if seed.get("tender_id") is None else str(seed["tender_id"]),

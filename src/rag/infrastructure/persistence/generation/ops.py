@@ -85,6 +85,22 @@ class PgSweepRepository:
         )
         return [_stuck(r) for r in rows]
 
+    async def pending_regenerations(self, tx: Conn, before: datetime) -> list[StuckArtefact]:
+        """``pending`` A-5 runs older than ``before`` on an artefact that is still ``complete``.
+
+        An artefact that was cancelled or failed meanwhile is not a document to regenerate.
+        """
+        rows = await tx.fetch(
+            "SELECT a.id, a.tender_id, r.id AS run_id, r.principal_id, r.workflow_id, r.run_input "
+            "FROM generation_runs r JOIN artefacts a ON a.id = r.artefact_id "
+            "WHERE r.status = 'pending' AND r.origin = 'regeneration' "
+            "AND r.workflow_id IS NOT NULL AND r.run_input IS NOT NULL "
+            "AND a.status = 'complete' AND r.created_at < $1 "
+            f"ORDER BY r.created_at, r.id LIMIT {_BATCH}",
+            before,
+        )
+        return [_stuck(r) for r in rows]
+
     async def stalled_artefacts(self, tx: Conn, before: datetime) -> list[StuckArtefact]:
         """Generating artefacts untouched since ``before`` whose runs are all quiet too."""
         rows = await tx.fetch(
@@ -169,6 +185,45 @@ class PgSweepRepository:
             run_id=None if run is None else run["id"],
             principal_id=a["created_by"] if run is None else run["principal_id"],
             failed_at_stage=None if stage is None else str(stage),
+            sections_complete=counts["done"],
+            sections_total=counts["total"],
+        )
+
+    async def fail_regeneration_run(
+        self, tx: Conn, run_id: UUID, now: datetime
+    ) -> FailedArtefact | None:
+        """A ``pending`` regeneration run to ``failed`` / ``internal``, and nothing else.
+
+        The artefact is left as it is: a regeneration that never started leaves the current version
+        in place (AS-7), so failing the artefact would throw a good document away. Written as SQL
+        for the same reason as ``fail_artefact``.
+        """
+        run = await tx.fetchrow(
+            "SELECT r.id, r.principal_id, r.current_stage, a.id AS artefact_id, a.tenant_id, "
+            "a.tender_id FROM generation_runs r JOIN artefacts a ON a.id = r.artefact_id "
+            "WHERE r.id = $1 AND r.status = 'pending' AND r.origin = 'regeneration' "
+            "FOR UPDATE OF r",
+            run_id,
+        )
+        if run is None:
+            return None
+        await tx.execute(
+            "UPDATE generation_runs SET status = 'failed', failure_reason = 'internal', "
+            "failed_at_stage = current_stage WHERE id = $1",
+            run_id,
+        )
+        counts = await tx.fetchrow(
+            "SELECT count(*) FILTER (WHERE state = 'complete') AS done, count(*) AS total "
+            "FROM artefact_sections WHERE artefact_id = $1",
+            run["artefact_id"],
+        )
+        return FailedArtefact(
+            artefact_id=run["artefact_id"],
+            tenant_id=run["tenant_id"],
+            tender_id=run["tender_id"],
+            run_id=run["id"],
+            principal_id=run["principal_id"],
+            failed_at_stage=None if run["current_stage"] is None else str(run["current_stage"]),
             sections_complete=counts["done"],
             sections_total=counts["total"],
         )

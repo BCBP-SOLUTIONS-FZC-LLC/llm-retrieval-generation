@@ -6,6 +6,7 @@ from dataclasses import replace
 from uuid import uuid4
 
 import pytest
+from tests.support_logs import RecordingLog
 from tests.support_workflows import (
     SCHEMA,
     TENANT,
@@ -35,10 +36,16 @@ from rag.domain.shared.enums import (
     RunStatus,
     SectionState,
 )
-from rag.domain.shared.errors import DomainError, ErrorCode
+from rag.domain.shared.errors import (
+    DomainError,
+    ErrorCode,
+    IamOutageError,
+    IamRefusedError,
+    TenantNotActiveError,
+)
 from rag.domain.shared.identity import READ_ONLY_FLAG, RequestIdentity, ResidencyMode
 
-ID = RequestIdentity(tenant_id=TENANT, principal_id=USER)
+ID = RequestIdentity(tenant_id=TENANT, principal_id=USER, plan="pro")
 
 
 def revoked() -> DomainError:
@@ -96,6 +103,52 @@ async def test_w1_input_is_identifiers_and_a_seed_only() -> None:
     assert body["scope_seed"]["tender_id"] == str(TENDER)
     assert body["origin"] == "original" and body["kind"] == "document"
     assert body["domain_profile_version"] == "dp-1"  # pinned at start (ASYNC-3)
+
+
+async def test_w1_the_domain_and_pinned_version_are_read_and_ride_the_run_input() -> None:
+    r = WfRig()
+    h = await r.start.execute(ID, cmd(domain="tender", profile_version="v7+q2"))
+    assert r.packs.seen == [
+        {"domain": "tender", "pinned_version": "v7+q2"}
+    ]  # pinned: a Deliverable
+    run = r.world.runs[h.generation_id]
+    assert run.run_input is not None and run.run_input["domain"] == "tender"
+    assert r.workflows.starts[0].run_input["domain"] == "tender"  # the worker reads the Domain too
+
+
+async def test_w1_naming_neither_reads_the_latest_and_leaves_no_trace_in_the_input() -> None:
+    r = WfRig()
+    h = await r.start.execute(ID, cmd())
+    assert r.packs.seen == [{"domain": None, "pinned_version": None}]
+    assert "domain" not in (r.world.runs[h.generation_id].run_input or {})
+
+
+async def test_w1_a_pinned_version_that_does_not_exist_is_a_404_and_writes_nothing() -> None:
+    r = WfRig()
+    r.packs.missing = True
+    await raises(
+        r.start.execute(ID, cmd(domain="tender", profile_version="gone")),
+        ErrorCode.PROFILE_VERSION_NOT_FOUND,
+    )
+    assert r.world.runs == {} and r.workflows.starts == []
+
+
+async def test_w1_the_domain_and_version_are_part_of_the_request_hash() -> None:
+    r = WfRig()
+    await r.start.execute(ID, cmd(domain="tender", profile_version="v1"))
+    await r.start.execute(ID, cmd(domain="tender", profile_version="v1"))  # a replay is a replay
+    assert len(r.world.runs) == 1
+    for other in ({"domain": "other", "profile_version": "v1"}, {"domain": "tender"}, {}):
+        await raises(r.start.execute(ID, cmd(**other)), ErrorCode.IDEMPOTENCY_KEY_CONFLICT)
+
+
+async def test_w1_a_request_naming_neither_hashes_as_it_did_before_the_fields_existed() -> None:
+    from rag.application.generation.flow import profile_parts, request_hash
+
+    assert profile_parts(None, None) == ()
+    parts = ("generation", TENDER, "method_statement", None, [], [], "assistance", True)
+    assert request_hash(*parts, *profile_parts(None, None)) == request_hash(*parts)
+    assert request_hash(*parts, *profile_parts("tender")) != request_hash(*parts)
 
 
 async def test_w1_ordering_is_commit_before_start() -> None:
@@ -225,6 +278,40 @@ async def test_w1_task_queue_is_chosen_from_plan_and_residency(
     assert r.workflows.starts[0].task_queue == queue  # WP-10
 
 
+@pytest.mark.parametrize("plan", [None, "", "free", "premium", "standard", "model_tier"])
+async def test_w1_a_missing_or_unknown_plan_is_refused_before_any_row_and_alerts(
+    monkeypatch: pytest.MonkeyPatch, plan: str | None
+) -> None:
+    """H-9: the plan decides the queue; it is never guessed, and a person is told."""
+    import rag.application.workflows.start as start_mod
+
+    rec = RecordingLog()
+    monkeypatch.setattr(start_mod, "log", rec)
+    r = WfRig()
+    await raises(r.start.execute(replace(ID, plan=plan), cmd()), ErrorCode.PLAN_NOT_RECOGNISED)
+    await raises(
+        r.start_extraction.execute(replace(ID, plan=plan), xcmd()), ErrorCode.PLAN_NOT_RECOGNISED
+    )
+    assert r.world.runs == {} and r.world.artefacts == {} and r.workflows.starts == []
+    assert r.packs.calls == 0  # refused before the profile is even read
+    assert [f["plan"] for f in rec.find("ALERT plan_not_recognised", "error")] == [(plan or "")] * 2
+
+
+async def test_w1_the_engine_being_down_is_still_the_first_refusal() -> None:
+    r = WfRig()
+    r.workflows.available = False
+    await raises(
+        r.start.execute(replace(ID, plan=None), cmd()), ErrorCode.WORKFLOW_ENGINE_UNAVAILABLE
+    )
+
+
+@pytest.mark.parametrize("plan", ["starter", "pro", "enterprise"])
+async def test_w1_every_plan_iam_sends_starts_a_run(plan: str) -> None:
+    r = WfRig()
+    await r.start.execute(replace(ID, plan=plan), cmd())
+    assert len(r.workflows.starts) == 1
+
+
 async def test_w1_the_gate_is_skipped_only_where_the_pack_permits() -> None:
     r = WfRig()
     h = await r.start.execute(ID, cmd(outline_gate=False))
@@ -238,6 +325,13 @@ async def test_w1_the_gate_is_skipped_only_where_the_pack_permits() -> None:
 def xcmd(**kw: object) -> StartExtractionCommand:
     base: dict[str, object] = dict(tender_id=TENDER, schema_ref=SCHEMA.ref, idempotency_key="x-1")
     return StartExtractionCommand(**{**base, **kw})  # type: ignore[arg-type]
+
+
+async def test_w6_the_domain_is_read_and_the_latest_version_is_used() -> None:
+    r = WfRig()
+    h = await r.start_extraction.execute(ID, xcmd(domain="tender"))
+    assert r.packs.seen == [{"domain": "tender", "pinned_version": None}]  # an extraction: latest
+    assert r.world.runs[h.generation_id].run_input["domain"] == "tender"  # type: ignore[index]
 
 
 async def test_w6_starts_an_extraction_workflow_with_its_one_section() -> None:
@@ -625,7 +719,7 @@ async def test_quota_restored_consumer_resumes_as_the_stored_principal() -> None
     r = WfRig()
     _, run, _ = suspended(r)
     await r.resumer.resume(SuspendedRun(run.id, run.artefact_id, run.principal_id))
-    assert r.directory.calls == [(TENANT, USER, "standard", "standard")]  # ASYNC-11: re-read
+    assert r.directory.calls == [(TENANT, USER, "pro", "standard")]  # ASYNC-11: re-read
     assert r.scope.calls[-1][0].principal_id == USER  # scope re-resolved for the stored principal
     assert r.world.runs[run.id].status is RunStatus.GENERATING
     assert r.workflows.signals == [(run.workflow_id, "resume", None)]
@@ -655,6 +749,32 @@ async def test_quota_consumer_an_iam_outage_raises_and_never_resolves_an_empty_i
     )
     assert r.scope.calls == []  # nothing was resolved against a guessed identity
     assert r.world.runs[run.id].status is RunStatus.SUSPENDED  # redelivery will retry
+
+
+@pytest.mark.parametrize("status", ["suspended", "trial_expired", "offboarded", "cancelled"])
+async def test_quota_consumer_leaves_a_run_of_a_tenant_that_admits_no_work_and_acks(
+    status: str,
+) -> None:
+    r = WfRig()
+    _, run, _ = suspended(r)
+    r.directory.error = TenantNotActiveError(status)
+    await r.resumer.resume(SuspendedRun(run.id, run.artefact_id, run.principal_id))  # no raise
+    assert r.scope.calls == [] and r.workflows.signals == []
+    assert r.world.runs[run.id].status is RunStatus.SUSPENDED  # IAM, not this consumer, decides
+
+
+@pytest.mark.parametrize("error", [IamOutageError(), IamRefusedError()])
+async def test_quota_consumer_an_iam_outage_or_refusal_raises_so_the_message_is_redelivered(
+    error: DomainError,
+) -> None:
+    r = WfRig()
+    _, run, _ = suspended(r)
+    r.directory.error = error
+    await raises(
+        r.resumer.resume(SuspendedRun(run.id, run.artefact_id, run.principal_id)),
+        ErrorCode.SCOPE_STORE_UNAVAILABLE,
+    )
+    assert r.world.runs[run.id].status is RunStatus.SUSPENDED
 
 
 async def test_quota_consumer_an_empty_scope_ends_the_run_and_is_not_an_error() -> None:

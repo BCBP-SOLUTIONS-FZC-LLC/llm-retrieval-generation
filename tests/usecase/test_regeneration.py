@@ -43,7 +43,7 @@ from rag.domain.shared.enums import (
 from rag.domain.shared.errors import DomainError, ErrorCode
 from rag.domain.shared.identity import READ_ONLY_FLAG, RequestIdentity
 
-ID = RequestIdentity(tenant_id=TENANT, principal_id=USER)
+ID = RequestIdentity(tenant_id=TENANT, principal_id=USER, plan="pro")
 OLD = b"Old section text about crane erection."
 
 
@@ -135,6 +135,25 @@ async def test_a5_opens_a_run_under_the_derived_workflow_id_and_starts_it() -> N
     )  # the worker moves it
     assert r.world.types() == ["GenerationStarted"]
     assert r.world.events[0].payload["synchronous"] is False
+
+
+async def test_a5_the_domain_and_pinned_version_are_read_and_ride_the_run_input() -> None:
+    r = WfRig()
+    doc = seed(r)
+    await r.regenerate_document.execute(ID, a5(doc, domain="tender", profile_version="v7"))
+    assert r.packs.seen[-1] == {"domain": "tender", "pinned_version": "v7"}
+    (run,) = r.world.runs.values()
+    assert run.run_input is not None and run.run_input["domain"] == "tender"
+
+
+@pytest.mark.parametrize("plan", [None, "free"])
+async def test_a5_a_missing_or_unknown_plan_is_refused_before_any_run(plan: str | None) -> None:
+    r = WfRig()
+    doc = seed(r)
+    with pytest.raises(DomainError) as caught:
+        await r.regenerate_document.execute(replace(ID, plan=plan), a5(doc))
+    assert caught.value.code is ErrorCode.PLAN_NOT_RECOGNISED
+    assert r.world.runs == {} and r.workflows.starts == []
 
 
 async def test_a5_a_repeat_from_the_same_base_version_is_one_run() -> None:

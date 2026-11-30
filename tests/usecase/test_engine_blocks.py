@@ -29,17 +29,30 @@ from rag.application.verification.gateway import GatewayEntailer, GatewayJudge, 
 from rag.application.verification.verify import VerificationRequest
 from rag.domain.generation.prompt import compose_prompt
 from rag.domain.shared.enums import ArtefactKind, ArtefactStatus, GrantLevel, RunStage, RunStatus
-from rag.domain.shared.errors import DomainError, ErrorCode
+from rag.domain.shared.errors import (
+    DomainError,
+    ErrorCode,
+    IamOutageError,
+    IamRefusedError,
+    TenantNotActiveError,
+)
 from rag.domain.workflows.input import ScopeSeed, WorkflowInput
 from rag.engine import blocks as b
 from rag.engine.context import EngineServices, RunContext
 from rag.engine.errors import (
+    IamRefused,
+    IamUnavailable,
     InferenceUnavailable,
+    ProfileUnavailable,
+    ProfileVersionNotFound,
     QuotaRefused,
     ResidencyRefused,
     RunGone,
     SchemaViolation,
     ScopeRevoked,
+    TenantAccessSuspended,
+    TenantInactive,
+    TenantReadOnly,
 )
 
 PRINCIPAL = identity().principal_id
@@ -123,6 +136,8 @@ def blocks_with(**kw: Any) -> Any:
         (DomainError(ErrorCode.RESIDENCY_CAPACITY), ResidencyRefused),
         (DomainError(ErrorCode.INFERENCE_UNAVAILABLE), InferenceUnavailable),
         (DomainError(ErrorCode.COLLECTION_NOT_FOUND), ScopeRevoked),
+        (DomainError(ErrorCode.PACK_UNAVAILABLE), ProfileUnavailable),
+        (DomainError(ErrorCode.PROFILE_VERSION_NOT_FOUND), ProfileVersionNotFound),
         (DomainError(ErrorCode.GRANT_LEVEL_INSUFFICIENT), ScopeRevoked),
         (DomainError(ErrorCode.EXTRACTION_SCHEMA_VIOLATION), SchemaViolation),
     ],
@@ -147,6 +162,17 @@ def test_the_gateway_context_carries_run_section_attempt_as_the_correlation_id()
     assert (g.plan, g.residency_mode, g.tenant_id) == ("enterprise", "strict", TENANT)
 
 
+@pytest.mark.parametrize(
+    ("pack", "expected"),
+    [(FakePacks(down=True), ProfileUnavailable), (FakePacks(missing=True), ProfileVersionNotFound)],
+)
+async def test_the_workers_pack_read_names_an_outage_apart_from_a_missing_version(
+    pack: FakePacks, expected: type[Exception]
+) -> None:
+    with pytest.raises(expected):
+        await b.load_pack(ctx_with(blocks_with(packs=pack)))
+
+
 async def test_the_pack_is_read_at_the_version_the_run_pinned() -> None:
     packs = FakePacks()
     seen: dict[str, Any] = {}
@@ -159,6 +185,13 @@ async def test_the_pack_is_read_at_the_version_the_run_pinned() -> None:
     packs.resolve = spy  # type: ignore[method-assign]
     await b.load_pack(ctx_with(blocks_with(packs=packs)))
     assert seen["pinned_version"] == "dp-9"  # never the latest (ASYNC-3)
+    assert seen["domain"] is None  # a run started before runs named their Domain
+
+
+async def test_the_pack_is_read_for_the_domain_the_run_named() -> None:
+    packs = FakePacks()
+    await b.load_pack(ctx_with(blocks_with(packs=packs), winput(domain="tender")))
+    assert packs.seen == [{"domain": "tender", "pinned_version": "dp-9"}]
 
 
 class Directory:
@@ -179,6 +212,30 @@ async def test_reresolve_reads_iam_and_reports_counts_and_an_empty_scope_is_revo
     with pytest.raises(DomainError) as exc:  # fails closed: never a default scope (SCOPE-6)
         await b.reresolve(ctx_with(blocks_with(scope=down, directory=Directory())))
     assert exc.value.code is ErrorCode.SCOPE_STORE_UNAVAILABLE
+
+
+@pytest.mark.parametrize(
+    ("raised", "expected"),
+    [
+        (IamOutageError(), IamUnavailable),
+        (IamRefusedError(), IamRefused),
+        (TenantNotActiveError("suspended"), TenantAccessSuspended),
+        (TenantNotActiveError("offboarded"), TenantInactive),
+        (TenantNotActiveError("cancelled"), TenantReadOnly),
+    ],
+)
+async def test_an_iam_failure_reaches_the_worker_as_its_typed_error_from_both_reads(
+    raised: Exception, expected: type[Exception]
+) -> None:
+    class Failing:
+        async def identity_for(self, *args: Any, **kw: Any) -> Any:
+            raise raised
+
+    c = ctx_with(blocks_with(directory=Failing(), scope=FakeScopeProvider(scope())))
+    with pytest.raises(expected):
+        await b.reresolve(c)
+    with pytest.raises(expected):  # retrieve reads the identity outside its own try
+        await b.retrieve(c, "a question")
 
 
 class Gateway:

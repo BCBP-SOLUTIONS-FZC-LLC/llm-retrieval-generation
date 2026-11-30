@@ -6,45 +6,33 @@ from collections.abc import Awaitable
 from typing import Any, Protocol
 from uuid import UUID
 
+from rag.infrastructure.tender.packs import pack_key
+
 
 class _Valkey(Protocol):
-    def scan_iter(self, match: str, count: int = ...) -> Any: ...
-
     def delete(self, *keys: str) -> Awaitable[Any]: ...
 
 
 class ValkeyProfileCache:
-    """``ProfileCache``: delete ``{tenant}:pack:{domain}:{language}:{concern}:*`` entries.
+    """``ProfileCache``: drop ``{tenant}:pack:{domain}:current``, the latest-read entry.
 
-    ASSUMPTION: §11.1 gives the key as ``{tenant}:pack:{identity}:{version}`` without fixing the
-    identity's shape; it is taken as ``{domain}:{language}:{concern}`` here, a one-line change in
-    ``pattern`` if the retrieval slice settles it differently. The tenant prefix is what isolates.
-    The dropped version is the last key segment, so ``from_version`` is a best guess.
+    ``ValkeyPackCache`` stores a bundle under the version asked for (``current`` for a latest read)
+    and under its own version. Only ``current`` goes stale on a publish: a published version never
+    changes (Tender HLD §7.3), so a pinned entry stays right, and a run's pin lives in its row
+    (EVT-4). ``language`` and ``concern`` ride the event but select nothing here: a profile has one
+    compound version (§7.4) and no per-language read. The version dropped is not recorded in the
+    key, so the answer is always ``None``.
     """
 
     def __init__(self, client: _Valkey) -> None:
         self._c = client
 
-    @staticmethod
-    def pattern(tenant_id: UUID, domain: str, language: str, concern: str) -> str:
-        """The SCAN pattern of one tenant's entries for one profile."""
-        return f"{tenant_id}:pack:{domain}:{language}:{concern}:*"
-
     async def invalidate(
         self, tenant_id: UUID, domain: str, language: str, concern: str
     ) -> str | None:
-        """Drop the matching entries; the version of the last one dropped, if any."""
-        version: str | None = None
-        keys: list[str] = []
-        async for key in self._c.scan_iter(
-            match=self.pattern(tenant_id, domain, language, concern), count=200
-        ):
-            text = key.decode() if isinstance(key, bytes) else str(key)
-            keys.append(text)
-            version = text.rsplit(":", 1)[-1]
-        if keys:
-            await self._c.delete(*keys)
-        return version
+        """Drop the tenant's latest entry for the Domain (idempotent); the version is unknown."""
+        await self._c.delete(pack_key(tenant_id, domain, None))
+        return None
 
 
 class ValkeyPlacementCache:

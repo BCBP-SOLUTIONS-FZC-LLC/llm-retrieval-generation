@@ -11,6 +11,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from rag.application.generation.extract import ExtractionOutcome
+from rag.domain.packs.profile import DOMAIN_KEY_PATTERN
 from rag.domain.shared.enums import GenerationMode
 from rag.presentation.api.public.retrieval_models import PriorRefinementBody, ScopeBody
 from rag.presentation.api.public.text import NoNul, Text
@@ -41,6 +42,8 @@ class DraftRequest(BaseModel):
     user_prompt: NoNul = Field(default="", max_length=8000)
     prior_refinement: PriorRefinementBody | None = None
     requested_mode: Mode = "assistance"
+    domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
+    profile_version: NoNul | None = Field(default=None, min_length=1, max_length=256)
 
     def mode(self) -> GenerationMode:
         """The requested mode as the domain enum."""
@@ -55,6 +58,7 @@ class ExtractRequest(BaseModel):
     schema_ref: NoNul = Field(min_length=1, max_length=256)
     document_ids: list[UUID] = Field(default_factory=list, max_length=100)
     trigger_document_version_id: NoNul | None = Field(default=None, max_length=256)
+    domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
 
 
 class EligibilityBody(BaseModel):

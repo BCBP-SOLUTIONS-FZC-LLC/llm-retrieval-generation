@@ -16,12 +16,14 @@ STATUS_BY_CODE = {
     "QUOTA_EXHAUSTED": 429,
     "SCOPE_STORE_UNAVAILABLE": 503,
     "OPERATOR_REQUIRED": 403,
+    "PROFILE_VERSION_NOT_FOUND": 404,
+    "PLAN_NOT_RECOGNISED": 403,
 }
 
 
-def test_taxonomy_has_the_32_live_domain_codes() -> None:
-    """§24: 33 live domain codes; the five platform codes are not among them."""
-    assert len(ErrorCode) == len(ERROR_TAXONOMY) == 33
+def test_taxonomy_has_the_35_live_domain_codes() -> None:
+    """§24: 35 live domain codes; the five platform codes are not among them."""
+    assert len(ErrorCode) == len(ERROR_TAXONOMY) == 35
     assert not {
         "VALIDATION_FAILED",
         "UNAUTHORIZED",

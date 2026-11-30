@@ -7,6 +7,7 @@ there. Both packs are resolved per tenant at one pinned version (``ASYNC-3``).
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -143,8 +144,31 @@ class PackBundle:
         return self.source is PackSource.PLATFORM_DEFAULT
 
 
+DOMAIN_KEY_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$"
+"""A Domain key (Tender HLD TND-D126: the registered Domain's key, such as ``tender``).
+
+It becomes one segment of a URL path and part of a cache key. Starting with a letter or digit keeps
+``.`` and ``..`` out (an HTTP client collapses them, which would climb a path level), and no ``/``,
+``:``, ``?`` or ``#`` can appear, so the segment and the key are unambiguous.
+"""
+_DOMAIN_KEY = re.compile(DOMAIN_KEY_PATTERN)
+
+
+def is_domain_key(value: str) -> bool:
+    """Whether ``value`` can be a Domain key."""
+    return _DOMAIN_KEY.fullmatch(value) is not None
+
+
 class PackUnavailable(Exception):  # noqa: N818
     """Tender cannot supply a pack: breaker open, or failure after the retries (§14.3)."""
+
+
+class PackVersionNotFound(Exception):  # noqa: N818
+    """Tender holds no such profile version: a pinned read answered ``PROFILE_VERSION_NOT_FOUND``.
+
+    Not an outage and not a ``PackUnavailable``: a published version never changes and is never
+    removed (Tender HLD §7.3), so the answer is final and no retry or default can stand in for it.
+    """
 
 
 class PackCache(Protocol):

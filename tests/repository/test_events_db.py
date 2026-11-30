@@ -278,6 +278,108 @@ async def test_stalled_and_pending_selection_and_fail_artefact(db: Db) -> None:
         assert await tx.run_in_tx(lambda t: repo.fail_artefact(t, pending, now)) is None
 
 
+async def _base_version(db: Db, tenant: UUID, art: UUID, run: UUID | None) -> UUID:
+    """The version a regeneration builds on (``fk_run_base_version``), minted by ``run``."""
+    conn = await db.admin()
+    try:
+        return await conn.fetchval(  # type: ignore[no-any-return]
+            "INSERT INTO artefact_versions (artefact_id, tenant_id, version_no, minted_reason, "
+            "evidence_tier, completeness, eligibility_state, requested_mode, effective_mode, "
+            "domain_profile_version, language_pack_version, model_profile_id, prompt_hash, "
+            "parser_version, chunker_version, generation_run_id, delivery) VALUES ($1, $2, 1, "
+            "'completion', 'SUPPORTED', 'complete', 'GENERATABLE', 'assistance', 'assistance', "
+            "'dp-1', 'lp-1', 'gen-large', 'sha256:aa', 'p-1', 'c-1', $3, 'delivered') RETURNING id",
+            art,
+            tenant,
+            run,
+        )
+    finally:
+        await conn.close()
+
+
+async def _regeneration(
+    db: Db, tenant: UUID, art: UUID, base: UUID, *, age: str = "1 hour", workflow: bool = True
+) -> UUID:
+    """A ``pending`` A-5 run on ``art``, backdated; ``workflow=False`` makes it an A-6's shape."""
+    conn = await db.admin()
+    try:
+        await conn.execute("ALTER TABLE generation_runs DISABLE TRIGGER trg_touch_updated_at")
+        return await conn.fetchval(  # type: ignore[no-any-return]
+            "INSERT INTO generation_runs (artefact_id, tenant_id, tender_id, principal_id, origin, "
+            "base_version_id, requested_mode, effective_mode, eligibility_state, "
+            "domain_profile_version, language_pack_version, status, workflow_id, run_input, "
+            f"current_stage, created_at, updated_at) VALUES ($1, $2, $3, $4, 'regeneration', $5, "
+            "'assistance', 'assistance', 'GENERATABLE', 'dp-1', 'lp-1', 'pending', $6, "
+            f"'{{\"kind\": \"document\"}}'::jsonb, 'stage2', now() - interval '{age}', "
+            f"now() - interval '{age}') RETURNING id",
+            art,
+            tenant,
+            TENDER,
+            seed.USER,
+            base,
+            f"regen:{uuid4()}" if workflow else None,
+        )
+    finally:
+        await conn.close()
+
+
+async def test_a_stranded_regeneration_is_found_by_its_run_and_only_the_run_fails(db: Db) -> None:
+    """WOQ-17: the artefact stays ``complete``, so ``pending_artefacts`` never sees this run."""
+    art, original = await artefact(db, A, status="complete", run_status="complete", workflow=False)
+    base = await _base_version(db, A, art, original)
+    stranded = await _regeneration(db, A, art, base)
+    await _regeneration(db, A, art, base, age="1 minute")  # too recent: its start may be running
+    await _regeneration(db, A, art, base, workflow=False)  # an A-6 runs in its request, no workflow
+    pending, _ = await artefact(db, A, status="pending", run_status="pending", age="1 hour")
+    for gone in ("cancelled", "failed"):  # cancelled or failed meanwhile: nothing to regenerate
+        dead, dead_run = await artefact(db, A, status=gone, run_status="complete", workflow=False)
+        await _regeneration(db, A, dead, await _base_version(db, A, dead, dead_run))
+    repo, tx = PgSweepRepository(), db.app_tx
+    now = await (await db.admin()).fetchval("SELECT now()")
+    with as_tenant(A):
+        cutoff = now - timedelta(minutes=5)
+        found = await tx.run_in_tx(lambda t: repo.pending_regenerations(t, cutoff))
+        assert [(x.run_id, x.artefact_id) for x in found] == [(stranded, art)]
+        assert found[0].workflow_id.startswith("regen:") and found[0].run_input == {
+            "kind": "document"
+        }
+        orphans = await tx.run_in_tx(lambda t: repo.pending_artefacts(t, cutoff))
+        assert [x.artefact_id for x in orphans] == [pending]  # the original path is unchanged
+        failed = await tx.run_in_tx(lambda t: repo.fail_regeneration_run(t, stranded, now))
+        assert failed is not None and (failed.tenant_id, failed.artefact_id) == (A, art)
+        assert failed.run_id == stranded and failed.failed_at_stage == "stage2"
+        assert await tx.run_in_tx(lambda t: repo.fail_regeneration_run(t, stranded, now)) is None
+        assert await tx.run_in_tx(lambda t: repo.pending_regenerations(t, cutoff)) == []
+    conn = await db.admin()
+    row = await conn.fetchrow(
+        "SELECT status, failure_reason FROM generation_runs WHERE id = $1", stranded
+    )
+    assert (row["status"], row["failure_reason"]) == ("failed", "internal")
+    assert await conn.fetchval("SELECT status FROM artefacts WHERE id = $1", art) == "complete"
+    await conn.close()
+    with as_tenant(B):  # another tenant sees and fails nothing of A's
+        assert await tx.run_in_tx(lambda t: repo.pending_regenerations(t, cutoff)) == []
+
+
+async def test_an_original_run_is_never_taken_for_a_regeneration(db: Db) -> None:
+    await artefact(db, A, status="pending", run_status="pending", age="1 hour")
+    repo, tx = PgSweepRepository(), db.app_tx
+    now = await (await db.admin()).fetchval("SELECT now()")
+    with as_tenant(A):
+        assert await tx.run_in_tx(lambda t: repo.pending_regenerations(t, now)) == []
+
+
+async def test_the_sweeper_finds_a_tenant_whose_only_orphan_is_a_regeneration(
+    db: Db, sweeper: Pool
+) -> None:
+    art, original = await artefact(db, A, status="complete", run_status="complete", workflow=False)
+    await _regeneration(db, A, art, await _base_version(db, A, art, original))
+    await artefact(db, B, status="complete", run_status=None)  # nothing stranded here
+    directory = PgTenantDirectory(sweeper, sweeper)
+    now = (await (await db.admin()).fetchval("SELECT now()")) + timedelta(hours=1)
+    assert await directory.tenants_with_work(s.ORPHAN_ARTEFACTS, now) == [A]
+
+
 async def test_a_live_run_keeps_a_quiet_artefact_out_of_the_stalled_sweep(db: Db) -> None:
     art, run = await artefact(db, A, status="generating", run_status="generating", workflow=False)
     await admin_sql(db, ("UPDATE generation_runs SET updated_at = now() WHERE id = $1", (run,)))

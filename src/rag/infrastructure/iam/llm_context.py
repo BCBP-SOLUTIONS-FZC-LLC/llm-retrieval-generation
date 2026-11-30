@@ -18,6 +18,7 @@ from fastapicommon.propagation import create_platform_http_client
 from rag.application.generation.ports import UserContext, UserContextUnavailable
 from rag.application.retrieval.ports import KeyValueCache
 from rag.domain.shared.identity import RequestIdentity
+from rag.infrastructure.iam.system_caller import as_llm_system
 from rag.infrastructure.resilience import BreakerOpen, CircuitBreaker
 
 log = get_logger("rag.llm_context")
@@ -65,26 +66,27 @@ class HttpUserContext:
         """The caller's layer-3 context, or ``None`` where IAM holds none."""
         key = f"{identity.tenant_id}:llmctx:{identity.principal_id}"
         if self._cache is not None and (hit := await self._cache.get(key)) is not None:
-            return _text(json.loads(hit))
+            try:
+                return _text(json.loads(hit))
+            except ValueError:  # a corrupt entry is a miss, never a failed request
+                log.warning("llm_context_cache_entry_unreadable")
 
         async def fetch() -> dict[str, Any]:
-            async with create_platform_http_client(
-                base_url=self._base_url, timeout=TIMEOUT_SECONDS
-            ) as client:
-                response = await client.get(
-                    f"/api/v1/internal/users/{identity.principal_id}/llm-context",
-                    headers={
-                        "x-tenant-id": str(identity.tenant_id),
-                        "x-user-id": str(identity.principal_id),
-                    },
-                )
-                if response.status_code == 404:
-                    return {}
-                response.raise_for_status()
-                body = response.json()
-                if not isinstance(body, dict):
-                    raise ValueError("llm-context is not an object")
-                return {k: body.get(k) for k in READ_FIELDS}
+            # The caller is ``llm-system`` (IAM note 2026-11-29); the user is in the path.
+            with as_llm_system(identity.tenant_id):
+                async with create_platform_http_client(
+                    base_url=self._base_url, timeout=TIMEOUT_SECONDS
+                ) as client:
+                    response = await client.get(
+                        f"/api/v1/internal/users/{identity.principal_id}/llm-context"
+                    )
+            if response.status_code == 404:
+                return {}
+            response.raise_for_status()
+            body = response.json()
+            if not isinstance(body, dict):
+                raise ValueError("llm-context is not an object")
+            return {k: body.get(k) for k in READ_FIELDS}
 
         try:
             body = await self._breaker.call(fetch)

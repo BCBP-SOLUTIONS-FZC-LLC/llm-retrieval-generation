@@ -4,7 +4,15 @@ from __future__ import annotations
 
 from uuid import UUID
 
+from rag.domain.shared.errors import DomainError, ErrorCode
+
 REGEN_PREFIX = "regen:"
+KNOWN_PLANS = frozenset({"starter", "pro", "enterprise"})
+"""The plan names IAM sends in ``x-plan``, compared in lower case (IAM note 2026-11-29, IA-4).
+
+IAM's ``tenant_plan`` enum: a fourth plan needs a migration on their side. A trial is a status, not
+a plan, and a ``model_tier`` is never a plan. Empty on an operator request.
+"""
 ENTERPRISE_PLANS = frozenset({"enterprise"})
 """Plans that get the enterprise queues, compared in lower case.
 
@@ -28,6 +36,17 @@ def regeneration_workflow_id(base_version_id: UUID) -> str:
     return f"{REGEN_PREFIX}{base_version_id}"
 
 
+def require_known_plan(plan: str | None) -> str:
+    """The plan in lower case, or ``403 PLAN_NOT_RECOGNISED`` where it is missing or unknown.
+
+    The plan decides the queue and so the capacity a run gets: guessing a tier for a tenant whose
+    plan we cannot place would run it where it should not be (H-9, workers LLD WQ-7).
+    """
+    if plan is None or plan.lower() not in KNOWN_PLANS:
+        raise DomainError(ErrorCode.PLAN_NOT_RECOGNISED, "The tenant's plan is not recognised.")
+    return plan.lower()
+
+
 def task_queue_for(
     plan: str | None,
     residency_mode: str,
@@ -40,9 +59,11 @@ def task_queue_for(
     """The queue for the tenant (WP-10): strict residency, then enterprise, else shared.
 
     Strict residency wins over plan: a strict tenant needs a queue of its own whatever it pays.
+    A missing or unknown plan is refused first, for every residency (``require_known_plan``).
     """
+    tier = require_known_plan(plan)
     if residency_mode != "standard":
         return strict
-    if plan is not None and plan.lower() in enterprise_plans:
+    if tier in enterprise_plans:
         return enterprise
     return default

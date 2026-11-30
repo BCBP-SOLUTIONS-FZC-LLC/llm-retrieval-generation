@@ -98,7 +98,7 @@ class ProposeClassification:
     ) -> ClassificationResult:
         """The proposal; a role outside the taxonomy is ``unknown`` at zero confidence."""
         bundle, _ = await resolve_or_default(
-            self._packs, identity.tenant_id, domain_profile_ref=cmd.domain_profile_ref
+            self._packs, identity.tenant_id, domain=cmd.domain_profile_ref
         )
         profile = bundle.domain_profile
         roles = list(profile.document_roles)

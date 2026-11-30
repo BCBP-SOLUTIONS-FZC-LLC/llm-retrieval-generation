@@ -19,6 +19,7 @@ from rag.application.generation.flow import (
     AdmitGeneration,
     AsyncAdmitted,
     AsyncReplayed,
+    profile_parts,
     request_hash,
 )
 from rag.application.retrieval.scope import ScopeSpec
@@ -41,7 +42,7 @@ from rag.domain.shared.enums import (
 )
 from rag.domain.shared.errors import DomainError, ErrorCode
 from rag.domain.shared.identity import RequestIdentity
-from rag.domain.workflows.ids import task_queue_for
+from rag.domain.workflows.ids import require_known_plan, task_queue_for
 
 log = get_logger(__name__)
 
@@ -69,13 +70,14 @@ class QueueNames:
             names = (self.extraction, self.extraction_enterprise, self.extraction_strict)
         else:
             names = (self.default, self.enterprise, self.strict)
-        return task_queue_for(
-            plan if isinstance(plan, str) else None,
-            residency,
-            default=names[0],
-            enterprise=names[1],
-            strict=names[2],
-        )
+        given = plan if isinstance(plan, str) else None
+        try:
+            return task_queue_for(
+                given, residency, default=names[0], enterprise=names[1], strict=names[2]
+            )
+        except DomainError:  # a stored run, a restart or an operator call: nobody else has alerted
+            log.error("ALERT plan_not_recognised", plan=(given or "")[:32])
+            raise
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +93,8 @@ class StartGenerationCommand:
     outline_gate: bool = True
     recipients: tuple[Recipient, ...] = ()
     correlation_id: str = ""
+    domain: str | None = None
+    profile_version: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +109,7 @@ class StartExtractionCommand:
     trigger_document_version_id: str | None = None
     recipients: tuple[Recipient, ...] = ()
     correlation_id: str = ""
+    domain: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,6 +172,18 @@ class RunStarter:
                 ErrorCode.WORKFLOW_ENGINE_UNAVAILABLE, "No workflow engine is configured."
             )
 
+    def require_plan(self, plan: str | None) -> None:
+        """Refuse a missing or unknown plan before admission, so no row is made for it (H-9).
+
+        The plan comes from IAM's I-8 through ``x-plan``; a value outside its enum means the
+        identity path moved under us, which needs a person, so it alerts.
+        """
+        try:
+            require_known_plan(plan)
+        except DomainError:
+            log.error("ALERT plan_not_recognised", plan=(plan or "")[:32])
+            raise
+
     async def begin(self, run: GenerationRun, workflow_type: str) -> None:
         """Start under the run's own id and input; a repeat the engine absorbs is success."""
         if run.workflow_id is None or run.run_input is None:
@@ -203,6 +220,7 @@ class _AsyncStart:
         self, identity: RequestIdentity, request: AdmissionRequest, workflow_type: str
     ) -> RunHandle:
         self._starter.require_engine()
+        self._starter.require_plan(identity.plan)
         async with self._obs.span("workflow.admit"):
             adm = await self._admit.execute_async(identity, request)
         replayed = isinstance(adm, AsyncReplayed)
@@ -229,6 +247,7 @@ class StartGeneration(_AsyncStart):
             sorted(scope.collection_types),
             cmd.requested_mode.value,
             cmd.outline_gate,
+            *profile_parts(cmd.domain, cmd.profile_version),
         )
         return await self.run(
             identity,
@@ -247,6 +266,8 @@ class StartGeneration(_AsyncStart):
                 target_ref=cmd.target_ref,
                 outline_gate=cmd.outline_gate,
                 recipients=cmd.recipients,
+                domain=cmd.domain,
+                pinned_pack_version=cmd.profile_version,
             ),
             WORKFLOW_GENERATION,
         )
@@ -274,6 +295,7 @@ class StartAsyncExtraction(_AsyncStart):
             cmd.trigger_document_version_id,
             sorted(map(str, scope.collection_ids)),
             sorted(scope.collection_types),
+            *profile_parts(cmd.domain),
         )
         extras = {"schema_ref": cmd.schema_ref}
         if cmd.trigger_document_version_id is not None:
@@ -297,6 +319,7 @@ class StartAsyncExtraction(_AsyncStart):
                 outline_gate=False,
                 extras=extras,
                 recipients=cmd.recipients,
+                domain=cmd.domain,
             ),
             WORKFLOW_EXTRACTION,
         )

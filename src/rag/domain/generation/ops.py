@@ -79,6 +79,15 @@ class SweepRepository(Protocol):
         """``status = 'pending'`` and created before ``before`` (``idx_artefacts_pending``)."""
         ...
 
+    async def pending_regenerations(self, tx: Tx, before: datetime) -> list[StuckArtefact]:
+        """``pending`` regeneration runs created before ``before``, on a ``complete`` artefact.
+
+        An A-5 regeneration commits its run ``pending`` on an artefact that stays ``complete``, so
+        ``pending_artefacts`` never sees it. Only a run with a workflow: a section regeneration
+        (A-6) runs in the request and has none.
+        """
+        ...
+
     async def stalled_artefacts(self, tx: Tx, before: datetime) -> list[StuckArtefact]:
         """``status = 'generating'``, not updated since ``before``, with no live run.
 
@@ -96,6 +105,15 @@ class SweepRepository(Protocol):
         self, tx: Tx, artefact_id: UUID, now: datetime
     ) -> FailedArtefact | None:
         """Artefact and its non-terminal run to ``failed`` / ``internal``; ``None`` if it moved."""
+        ...
+
+    async def fail_regeneration_run(
+        self, tx: Tx, run_id: UUID, now: datetime
+    ) -> FailedArtefact | None:
+        """A ``pending`` regeneration run to ``failed`` / ``internal``; the artefact is not touched.
+
+        The artefact keeps its current version (AS-7). ``None`` if the run moved on.
+        """
         ...
 
     async def clear_idempotency_keys(self, tx: Tx, before: datetime) -> int:

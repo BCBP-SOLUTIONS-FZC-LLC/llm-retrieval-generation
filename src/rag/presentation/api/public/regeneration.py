@@ -70,6 +70,8 @@ async def regenerate_document(
             instruction=body.instruction,
             recipients=recipients_of(body.recipients),
             correlation_id=_correlation(),
+            domain=body.domain,
+            profile_version=body.profile_version,
         ),
     )
     if handle.replayed:
@@ -98,6 +100,8 @@ async def regenerate_section(
             review_context=body.review_context,
             recipients=recipients_of(body.recipients),
             correlation_id=_correlation(),
+            domain=body.domain,
+            profile_version=body.profile_version,
         ),
         is_disconnected=_probe(request),
     )

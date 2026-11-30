@@ -300,8 +300,7 @@ async def test_llm_context_builds_layer_3_caches_it_and_degrades_on_failure() ->
         calls: list[str] = []
 
         def ok(req: httpx.Request) -> httpx.Response:
-            calls.append(req.url.path)
-            assert req.headers["x-user-id"] == str(IDENT.principal_id)
+            calls.append(req.url.path)  # the caller headers: tests/unit/test_iam_system_caller.py
             return httpx.Response(
                 200,
                 json={"display_name": "Alice", "job_title": "Engineer", "writing_tone": "formal",
@@ -327,6 +326,20 @@ async def test_llm_context_builds_layer_3_caches_it_and_degrades_on_failure() ->
         down = llm_context(lambda r: httpx.Response(500))
         with pytest.raises(UserContextUnavailable):
             await down.get(IDENT)
+    finally:
+        mod.create_platform_http_client = original  # type: ignore[assignment]
+
+
+async def test_a_corrupt_llm_context_cache_entry_is_a_miss_not_a_failed_request() -> None:
+    import rag.infrastructure.iam.llm_context as mod
+
+    original = mod.create_platform_http_client
+    try:
+        cache = DictKV()
+        cache.data[f"{TENANT}:llmctx:{IDENT.principal_id}"] = "{not json"
+        provider = llm_context(lambda r: httpx.Response(200, json={"display_name": "Alice"}), cache)
+        assert await provider.get(IDENT) == UserContext("Name: Alice", None)  # read from IAM
+        assert "Alice" in next(iter(cache.data.values()))  # and the entry is replaced
     finally:
         mod.create_platform_http_client = original  # type: ignore[assignment]
 

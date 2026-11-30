@@ -6,7 +6,12 @@ from uuid import UUID
 
 from rag.application.packs.ports import PackResolver
 from rag.application.retrieval.ports import NullObserver, PipelineObserver
-from rag.domain.packs.profile import PLATFORM_DEFAULT_BUNDLE, PackBundle, PackUnavailable
+from rag.domain.packs.profile import (
+    PLATFORM_DEFAULT_BUNDLE,
+    PackBundle,
+    PackUnavailable,
+    PackVersionNotFound,
+)
 from rag.domain.retrieval.plan import DegradationMarker
 from rag.domain.shared.errors import DomainError, ErrorCode
 
@@ -16,8 +21,7 @@ async def resolve_or_default(
     tenant_id: UUID,
     observer: PipelineObserver | None = None,
     *,
-    domain_profile_ref: str | None = None,
-    language: str | None = None,
+    domain: str | None = None,
     pinned_version: str | None = None,
     allow_default: bool = True,
 ) -> tuple[PackBundle, list[DegradationMarker]]:
@@ -26,16 +30,17 @@ async def resolve_or_default(
     Falls back only when Tender is unavailable (breaker open, or a failure after the retries).
     ``allow_default=False`` is for generation and extraction: output made under a substitute
     profile cannot be reproduced, so the outage is a retryable ``503 PACK_UNAVAILABLE`` instead.
+    A pinned version Tender does not hold is ``404 PROFILE_VERSION_NOT_FOUND`` whatever
+    ``allow_default`` says: it is final, and a default would not be that version.
     """
     obs = observer or NullObserver()
     try:
-        bundle = await resolver.resolve(
-            tenant_id,
-            domain_profile_ref=domain_profile_ref,
-            language=language,
-            pinned_version=pinned_version,
-        )
+        bundle = await resolver.resolve(tenant_id, domain=domain, pinned_version=pinned_version)
         return bundle, []
+    except PackVersionNotFound as exc:
+        raise DomainError(
+            ErrorCode.PROFILE_VERSION_NOT_FOUND, "The Domain Profile version does not exist."
+        ) from exc
     except PackUnavailable as exc:
         if not allow_default:
             raise DomainError(
