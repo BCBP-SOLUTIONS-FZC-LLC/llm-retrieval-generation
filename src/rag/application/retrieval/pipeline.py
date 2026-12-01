@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, replace
-from decimal import Decimal
 
 from rag.application.packs.ports import PackResolver
 from rag.application.packs.resolve import resolve_or_default
@@ -509,8 +508,3 @@ def _limited(outcome: RetrievalOutcome, req: PipelineRequest) -> RetrievalOutcom
     n = min(req.limit or outcome.plan.rerank_out, outcome.plan.rerank_out)
     first = _limited(outcome.first_attempt, req) if outcome.first_attempt else None
     return replace(outcome, chunks=outcome.chunks[:n], first_attempt=first)
-
-
-def to_decimal(value: float) -> Decimal:
-    """A float score as the exact ``numeric`` the record stores."""
-    return Decimal(repr(value))

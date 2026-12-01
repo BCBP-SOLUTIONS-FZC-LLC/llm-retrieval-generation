@@ -51,7 +51,7 @@ tests/{unit,usecase,repository,api,events,architecture,isolation}
 ### Endpoints (LLD §5.4)
 R-1 search `[~]` · R-2 answers `[~]` · R-3 drafts `[~]` · R-4 extractions `[~]` (unit, use-case and API tests on fakes; admission/completion SQL ran on PG16 only; never against the real Gateway, S3, Tender, IAM) · R-5 retrieval-set `[~]` (re-resolves scope through the real authorizer now) · R-6 classify `[~]` · R-7 required-input `[~]`  (`[~]` = unit, use-case and API tests run on fakes; no Qdrant/Valkey/Gateway/Tender/IAM/Docker integration run)
 A-1 `[~]` A-2 `[~]` A-3 `[~]` A-4 `[~]` A-5 `[~]` A-6 `[~]` A-7 `[~]` A-8 (503) `[~]` A-9 `[~]`
-W-1 `[~]` W-2 `[~]` W-3 `[~]` W-4 `[~]` W-5 `[~]` W-6 `[~]` W-7 `[~]` W-8 `[~]` (workflows + regeneration slice: unit, use-case, API and PG16 integration tests on fakes; **never run against a real Temporal server, Gateway, S3, Tender or IAM**, and no Worker Pool exists to consume the signals)
+W-1 `[~]` W-2 `[~]` W-3 `[~]` W-4 `[~]` W-5 `[~]` W-6 `[~]` W-7 `[~]` W-8 `[~]` (workflows + regeneration slice: unit, use-case, API and PG16 integration tests on fakes; **never run against a real Temporal server (a dev server runs the client adapter since rev 2.175), Gateway (stub, and real local models since rev 2.180), S3 (floci's S3 since rev 2.180), Tender or IAM**, and no Worker Pool exists to consume the signals)
 P-1 `[~]` P-2 `[~]` P-3 `[~]` P-6 `[~]`
 C-I1 `[~]` C-I2 `[~]` C-I4 `[~]` C-I5 `[~]` C-I6 `[~]` C-I8 `[~]` · C-M1 `[~]`
 

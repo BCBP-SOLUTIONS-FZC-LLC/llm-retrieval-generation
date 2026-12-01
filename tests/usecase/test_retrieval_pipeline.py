@@ -488,14 +488,6 @@ async def test_an_unexpected_search_error_is_raised_not_turned_into_a_marker() -
         await ok.pipeline.run(identity(), REQ)
 
 
-def test_a_score_is_stored_as_its_exact_decimal() -> None:
-    from decimal import Decimal
-
-    from rag.application.retrieval.pipeline import to_decimal
-
-    assert to_decimal(0.1) == Decimal("0.1") and to_decimal(1.0) == Decimal("1.0")
-
-
 async def test_embedding_cache_is_used_for_a_repeated_query() -> None:
     """§11.1 ``qemb``: the second embed of the same text never reaches the Gateway."""
     rig = Rig(cache=True)

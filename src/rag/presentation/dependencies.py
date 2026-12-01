@@ -116,12 +116,6 @@ def build_container(
     )
 
 
-def get_container(request: Request) -> Container:
-    """The app's container."""
-    container: Container = request.app.state.container
-    return container
-
-
 def get_settings(request: Request) -> Settings:
     """The app's settings (available without the lifespan, unlike the container)."""
     settings: Settings = request.app.state.settings

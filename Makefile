@@ -320,6 +320,10 @@ gateway-down:
 test-gateway:  ## our client against the real gateway image and the model stub (make gateway-up first; not with the Ollama config)
 	$(PY) -m pytest -m gateway tests/gateway
 
+.PHONY: test-realmodel
+test-realmodel:  ## our client against a real local model (make gateway-up-vllm or gateway-up-ollama first; one backend at a time on a 4 GB Docker VM)
+	REALMODEL_GATEWAY_URL=$${REALMODEL_GATEWAY_URL:-http://localhost:1975} $(PY) -m pytest tests/realmodel -v -rs
+
 .PHONY: docker-down
 docker-down:
 	@echo "Stopping local containers..."

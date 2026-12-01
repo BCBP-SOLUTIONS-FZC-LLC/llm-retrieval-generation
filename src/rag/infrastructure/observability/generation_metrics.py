@@ -12,7 +12,8 @@ band (``tier0_disagreement_band_total``) because a ratio is not a duration, and
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import functools
+from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
@@ -44,6 +45,7 @@ METRIC_NAMES = {
         "tokens_total",
         "delivery_state_total",
         "idempotent_replay_total",
+        "coherence_conflict_total",
     ],
     "histogram": [
         "answer_first_token_seconds",
@@ -58,6 +60,7 @@ METRIC_NAMES = {
 
 LABELS = {
     "claim_outcome_total": ["outcome"],
+    "coherence_conflict_total": ["fact_key"],
     "verification_tier_total": ["tier_decided"],
     "groundedness_band_total": ["band"],
     "evidence_tier_total": ["tier"],
@@ -307,8 +310,48 @@ class TracingGenerationObserver(LoggingGenerationObserver):
                 raise
 
 
+_coherence_hook: Callable[[str], None] | None = None
+
+
+def set_coherence_conflict_hook(hook: Callable[[str], None] | None) -> None:
+    """Install (or clear) the counter ``rag.engine.documents.record_coherence`` calls."""
+    global _coherence_hook
+    _coherence_hook = hook
+
+
+def coherence_conflict(fact_key: str) -> None:
+    """One NEW fact conflict row was written (§16.2); a no-op until a hook is installed.
+
+    ``fact_key`` is the pack-declared key (a name the pack author chose, never document text);
+    the LLD names it as this metric's label.
+    """
+    if _coherence_hook is not None:
+        _coherence_hook(fact_key)
+
+
+@functools.cache
+def _coherence_conflicts() -> Any:
+    return new_counter(
+        _p() + "coherence_conflict_total",
+        "New fact conflicts surfaced by the coherence check",
+        LABELS["coherence_conflict_total"],
+    )
+
+
+def install_coherence_conflict_hook(settings: Settings) -> None:
+    """Count new conflicts by pack-declared fact key; no-op when metrics are off (set at build)."""
+    if not settings.enable_metrics:
+        return
+    try:
+        counter = _coherence_conflicts()
+    except MetricsNotInitializedError:
+        return
+    set_coherence_conflict_hook(lambda key: counter.labels(fact_key=key).inc())
+
+
 def build_generation_observer(settings: Settings) -> GenerationObserver:
     """Structured logs always; Prometheus collectors when metrics are on and initialised."""
+    install_coherence_conflict_hook(settings)
     inner: GenerationObserver = NullGenerationObserver()
     if settings.enable_metrics:
         try:

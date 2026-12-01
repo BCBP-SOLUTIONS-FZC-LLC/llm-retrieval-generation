@@ -32,6 +32,7 @@ from rag.domain.shared.enums import (
 )
 from rag.engine.context import RunContext
 from rag.engine.errors import NothingToMint, RunGone, RunTerminal
+from rag.infrastructure.observability.generation_metrics import coherence_conflict
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +139,7 @@ async def record_coherence(
                     ),
                 )
                 surfaced += 1
+                coherence_conflict(c.fact_key)
             await s.engine.flag_section(tx, c.section_id, f"fact_conflict:{c.fact_key}")
         return CoherenceResult(result.value, surfaced)
 
