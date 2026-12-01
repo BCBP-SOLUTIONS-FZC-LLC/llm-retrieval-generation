@@ -13,6 +13,7 @@ band (``tier0_disagreement_band_total``) because a ratio is not a duration, and
 from __future__ import annotations
 
 import functools
+import re
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
@@ -319,6 +320,9 @@ def set_coherence_conflict_hook(hook: Callable[[str], None] | None) -> None:
     _coherence_hook = hook
 
 
+_SAFE_FACT_KEY = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+
+
 def coherence_conflict(fact_key: str) -> None:
     """One NEW fact conflict row was written (§16.2); a no-op until a hook is installed.
 
@@ -326,7 +330,9 @@ def coherence_conflict(fact_key: str) -> None:
     the LLD names it as this metric's label.
     """
     if _coherence_hook is not None:
-        _coherence_hook(fact_key)
+        # The engine takes the key from its caller and does not check it against the pack, so the
+        # label is bounded here: a key outside a short, plain character set is counted as `other`.
+        _coherence_hook(fact_key if _SAFE_FACT_KEY.fullmatch(fact_key) else "other")
 
 
 @functools.cache

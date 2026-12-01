@@ -79,3 +79,14 @@ def test_registered_with_the_fact_key_label() -> None:
         "llm",
         "retrieval-generation",
     )
+
+
+def test_an_unsafe_or_overlong_fact_key_is_counted_as_other() -> None:
+    seen: list[str] = []
+    gm.set_coherence_conflict_hook(seen.append)
+    try:
+        for key in ("price.total", "a b", "x" * 65, "", "k\n"):
+            gm.coherence_conflict(key)
+    finally:
+        gm.set_coherence_conflict_hook(None)
+    assert seen == ["price.total", "other", "other", "other", "other"]
