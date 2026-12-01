@@ -1,6 +1,6 @@
 # Runbook: Scope Store Unavailable
 
-**Alert:** `RagScopeStoreUnavailable` *(proposed; see [`observability/runbooks.md`](observability/runbooks.md#ragscopestoreunavailable-proposed))*
+**Alert:** `LLMScopeStoreUnavailable` *(see [`observability/runbooks.md`](observability/runbooks.md#llmscopestoreunavailable); no rule yet)*
 **Severity:** High — retrieval, generation and C-I1 are refused rather than answered with a default (CG-4).
 
 ## Symptoms

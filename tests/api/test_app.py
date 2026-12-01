@@ -8,8 +8,6 @@ from uuid import UUID
 
 import pytest
 from fastapi import Depends, FastAPI
-from fastapi.dependencies.models import Dependant
-from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from rag.domain.shared.errors import DomainError, ErrorCode
@@ -21,12 +19,11 @@ from rag.presentation.identity import (
     require_identity,
     require_tenant,
 )
-from rag.presentation.main import create_app
+from rag.presentation.main import _api_routes, anonymous_routes, create_app
 
 TENANT = "0a3f0000-0000-7000-8000-000000000001"
 USER = "0a3f0000-0000-7000-8000-000000000002"
 DEPT = "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-PLATFORM_ROUTES = {"/health", "/live", "/ready", "/metrics"}
 C_M1 = "/api/internal/models"  # API-11 / CI-1 exempt it by name (mTLS only, no tenant)
 
 
@@ -214,47 +211,12 @@ def test_parse_departments_drops_malformed() -> None:
     assert [d.role for d in parse_departments(f"{DEPT}:a,x:b,{DEPT}:c")] == ["a", "c"]
 
 
-def _calls(dependant: Dependant) -> Iterator[Any]:
-    for dep in dependant.dependencies:
-        yield dep.call
-        yield from _calls(dep)
-
-
-def _api_routes(app: FastAPI) -> Iterator[tuple[str, Dependant]]:
-    """``(path, dependant)`` of every API route, including those mounted by ``include_router``.
-
-    FastAPI 0.16x keeps an included router as one opaque ``_IncludedRouter`` entry in
-    ``app.routes``, so a plain ``isinstance(r, APIRoute)`` scan sees none of them and the
-    check below would pass vacuously.
-    """
-    for r in app.routes:
-        if isinstance(r, APIRoute):
-            yield r.path, r.dependant
-        elif hasattr(r, "effective_route_contexts"):
-            for ctx in r.effective_route_contexts():
-                if isinstance(ctx.original_route, APIRoute):
-                    yield ctx.path, ctx.original_route.dependant
-
-
-def anonymous_routes(app: FastAPI) -> list[str]:
-    """CI-1 / API-11: routes (outside the library's own) with no authentication dependency."""
-    from fastapicommon.auth import require_authenticated_user
-
-    auth = {require_authenticated_user, require_tenant}
-    return [
-        path
-        for path, dependant in _api_routes(app)
-        if path not in PLATFORM_ROUTES and not auth & set(_calls(dependant))
-    ]
-
-
 def test_ci1_every_route_declares_authentication(app: FastAPI) -> None:
     """The probe routes with auth pass; the checker flags the anonymous ones."""
     assert set(anonymous_routes(app)) == {
         "/probe/extra",
         "/probe/domain-error",
         "/probe/quota",
-        C_M1,
     }
 
 
@@ -265,5 +227,5 @@ def test_ci1_sees_routes_mounted_by_include_router(app: FastAPI) -> None:
 
 
 def test_ci1_clean_app_has_no_anonymous_routes(settings: Settings) -> None:
-    """A fresh app has only the library's exempt routes, and C-M1 (named in API-11)."""
-    assert anonymous_routes(create_app(settings)) == [C_M1]
+    """A fresh app has no anonymous route: C-M1 is exempt by name (API-11), so is the library's."""
+    assert anonymous_routes(create_app(settings)) == []

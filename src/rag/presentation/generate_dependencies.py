@@ -12,7 +12,7 @@ from fastapi import Request
 
 from rag.application.generation.clock import SystemClock
 from rag.application.generation.commands import AppendAuditEntry, MarkVersionsSuperseded
-from rag.application.generation.extract import ExtractStructured
+from rag.application.generation.extract import ExtractStructured, StoreAvailability
 from rag.application.generation.flow import (
     AdmitGeneration,
     CompleteGeneration,
@@ -114,7 +114,7 @@ def build_generate_services(
         clock,
         cfg,
     )
-    lifecycle = RunLifecycle(generation_tx, repo, audit, clock)
+    lifecycle = RunLifecycle(generation_tx, repo, audit, clock, events=events)
     complete = CompleteGeneration(
         generation_tx,
         repo,
@@ -131,6 +131,8 @@ def build_generate_services(
                 entail_supported=settings.verify_entail_supported,
                 entail_unsupported=settings.verify_entail_unsupported,
                 tier0_disagreement=settings.verify_tier0_disagreement,
+                correction_min_overlap=settings.verification_correction_min_overlap,
+                correction_min_content_tokens=settings.verification_correction_min_content_tokens,
             ),
             tiers=TierThresholds(
                 settings.groundedness_partial_threshold, settings.groundedness_supported_threshold
@@ -172,6 +174,7 @@ def build_generate_services(
             binder=binder,
             settings=cfg,
             observer=observer,
+            availability=_store_availability(store, settings),
         ),
         admit=admit,
         lifecycle=lifecycle,
@@ -186,3 +189,17 @@ def get_generate(request: Request) -> GenerateServices:
     """The app's R-2/R-3/R-4 services (tests override this dependency)."""
     services: GenerateServices = request.app.state.container.generate
     return services
+
+
+def _store_availability(
+    store: ArtefactContentStore, settings: Settings
+) -> StoreAvailability | None:
+    """R-4's S3 pre-check (#72): off for a store that has no ``probe`` (the in-memory fakes)."""
+    probe = getattr(store, "probe", None)
+    if probe is None:
+        return None
+    return StoreAvailability(
+        probe,
+        timeout=settings.extraction_s3_probe_timeout_seconds,
+        ttl=settings.extraction_s3_probe_ttl_seconds,
+    )

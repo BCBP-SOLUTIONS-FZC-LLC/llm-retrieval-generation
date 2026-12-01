@@ -8,7 +8,7 @@ its own physical collection, shard key and generation (SCOPE-5).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -16,6 +16,24 @@ from qdrant_client import models
 
 from rag.corpusscope.errors import FilterError
 from rag.corpusscope.token import ScopedCollection, ScopeToken
+
+_violation_hook: Callable[[str], None] | None = None
+
+
+def set_violation_hook(hook: Callable[[str], None] | None) -> None:
+    """Install (or clear) a callback told of a SCOPE-1 hole just before the guard raises.
+
+    The reason is a fixed word (``not_a_token`` or ``foreign_collection``), never content. The
+    hole guards are structurally unreachable (LLD 16.4 ``LLMScopeResolutionRaise``); a data state
+    such as "no active index generation" is not one and does not call it. Stdlib only.
+    """
+    global _violation_hook
+    _violation_hook = hook
+
+
+def _hole(reason: str) -> None:
+    if _violation_hook is not None:
+        _violation_hook(reason)
 
 
 def _match(key: str, value: str | int | bool) -> models.FieldCondition:
@@ -25,10 +43,12 @@ def _match(key: str, value: str | int | bool) -> models.FieldCondition:
 def mandatory_conditions(token: ScopeToken, collection: ScopedCollection) -> list[models.Condition]:
     """The four mandatory terms. Raises where the collection is empty (SCOPE-12) or foreign."""
     if not isinstance(token, ScopeToken):  # runtime backstop for the type rule (ISO-3)
+        _hole("not_a_token")
         raise TypeError("filters are built from a ScopeToken only")
     if collection.index_generation is None:
         raise FilterError(f"collection {collection.id} has no active index generation")
     if token.collection(collection.id) != collection:
+        _hole("foreign_collection")
         raise FilterError(f"collection {collection.id} is not the token's")
     # Payload uuids are strings compared byte for byte: canonical lower case (§4.10).
     return [
@@ -41,6 +61,7 @@ def mandatory_conditions(token: ScopeToken, collection: ScopedCollection) -> lis
 
 def _live(token: ScopeToken, collection_id: UUID, now: datetime) -> ScopedCollection:
     if not isinstance(token, ScopeToken):  # runtime backstop for the type rule (ISO-3)
+        _hole("not_a_token")
         raise TypeError("filters are built from a ScopeToken only")
     token.require_live(now)
     return token.collection(collection_id)
@@ -54,8 +75,11 @@ def search_filter(
     document_roles: Sequence[str] = (),
     language: str | None = None,
     entity_type: str | None = None,
+    document_ids: Sequence[UUID] = (),
 ) -> models.Filter:
     """Dense-search filter: mandatory terms + ``is_current`` + optional structural predicates.
+
+    ``document_ids`` only narrows (one more ``must`` term); empty adds none.
 
     ``language`` matches on the primary subtag (§4.10): ``en`` reaches ``en-GB``. This assumes
     Ingestion indexes ``language`` as a word-tokenised text field (assumption, §20).
@@ -74,6 +98,12 @@ def search_filter(
         must.append(models.FieldCondition(key="language", match=models.MatchText(text=primary)))
     if entity_type:
         must.append(_match("entity_types", entity_type))
+    if document_ids:
+        must.append(
+            models.FieldCondition(
+                key="document_id", match=models.MatchAny(any=[str(d) for d in document_ids])
+            )
+        )
     return models.Filter(must=must)
 
 
@@ -93,7 +123,22 @@ def count_filter(
         must.append(_match("entity_types", entity_type))
     if document_role:
         must.append(_match("document_role", document_role))
-    return models.Filter(must=must)
+    return models.Filter(must=must, must_not=_unreadable_points())
+
+
+READ_REQUIRED = ("document_id", "document_version", "text", "document_title", "document_role")
+"""The payload fields a search hit must carry: a point missing one is dropped, never guessed
+(``QdrantDenseSearch.to_candidate``, LLD 4.10)."""
+
+
+def _unreadable_points() -> list[models.Condition]:
+    """``must_not`` terms so the required-input count excludes what search would discard (#65).
+
+    It only narrows: the mandatory compound is untouched, and a point matching one of these is a
+    point search drops, so the count and the search agree. A null value is a close but not exact
+    match (search keeps ``None`` as the string 'None'); it can only undercount a malformed point.
+    """
+    return [models.IsEmptyCondition(is_empty=models.PayloadField(key=k)) for k in READ_REQUIRED]
 
 
 def delete_filter(

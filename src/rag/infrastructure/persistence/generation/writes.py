@@ -27,6 +27,7 @@ from rag.domain.shared.enums import (
     RunStage,
     RunStatus,
 )
+from rag.infrastructure.persistence.generation.locks import unwritable_on_lock_timeout
 from rag.infrastructure.persistence.generation.rows import dump_json, load_json
 
 type Conn = Any
@@ -42,6 +43,8 @@ def _run(r: Any) -> GenerationRun:
         tender_id=r["tender_id"],
         origin=ArtefactOrigin(r["origin"]),
         base_version_id=r["base_version_id"],
+        regime=r["regime"],
+        structure=r["structure"],
         workflow_id=r["workflow_id"],
         run_input=None if r["run_input"] is None else load_json(r["run_input"]),
         current_stage=None if r["current_stage"] is None else RunStage(r["current_stage"]),
@@ -71,6 +74,7 @@ def _run(r: Any) -> GenerationRun:
     )
 
 
+@unwritable_on_lock_timeout
 class PgGenerationWriteRepository:
     """``GenerationWriteRepository`` over the ``pgcommon`` transaction."""
 
@@ -135,10 +139,10 @@ class PgGenerationWriteRepository:
             "INSERT INTO generation_runs (id, artefact_id, tenant_id, tender_id, principal_id, "
             "origin, base_version_id, workflow_id, run_input, current_stage, idempotency_key, "
             "request_hash, status, requested_mode, effective_mode, eligibility_state, clamped, "
-            "clamp_reason, domain_profile_version, language_pack_version) "
+            "clamp_reason, domain_profile_version, language_pack_version, regime, structure) "
             "VALUES ($1, $2, $3, $4, $5, $6::artefact_origin, $7, $8, $9::jsonb, "
             "$10::run_stage, $11, $12, $13::run_status, $14::generation_mode, "
-            "$15::generation_mode, $16::eligibility_state, $17, $18, $19, $20) "
+            "$15::generation_mode, $16::eligibility_state, $17, $18, $19, $20, $21, $22) "
             "ON CONFLICT DO NOTHING RETURNING id",
             run.id,
             run.artefact_id,
@@ -160,6 +164,8 @@ class PgGenerationWriteRepository:
             run.clamp_reason,
             run.domain_profile_version,
             run.language_pack_version,
+            run.regime,
+            run.structure,
         )
         if inserted is None:
             raise IdempotencyRace

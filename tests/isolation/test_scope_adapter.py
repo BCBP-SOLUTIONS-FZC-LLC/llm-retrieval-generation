@@ -100,7 +100,7 @@ async def test_iso16_tac4_down_503_for_named_restricted_only() -> None:
 
 
 async def test_iso18_revoked_grant_is_404_after_the_cache_bound() -> None:
-    """ISO-18 / API-10: the authorizer re-resolves; a revoked overlay grant 404s after 60 s."""
+    """ISO-18, API-10, CACHE-1: the authorizer re-resolves; a revoked grant 404s after 60 s."""
     clock, cache = Clock(), DictCache()
     c = row("tender", restricted=True)
     tac4 = FakeTac4({c.tender_id: "edit"})
@@ -190,3 +190,15 @@ async def test_iso18_a9_revoked_grant_looks_exactly_like_an_absent_artefact() ->
         await a9.execute(who, uuid4(), ref, 1)
     assert revoked.value.code is absent.value.code is ErrorCode.ARTEFACT_NOT_FOUND
     assert revoked.value.detail == absent.value.detail
+
+
+async def test_a_target_of_reference_collections_alone_is_readable_but_not_writable() -> None:
+    """Rev 2.179: reference-only reads pass up to `answer` (§6.2); `generate` needs standing."""
+    ref = row("reference")
+    a, _ = adapter([ref])
+    target = ScopeTarget(collection_ids=(ref.id,))
+    await a.require_level(identity("member"), target, GrantLevel.ANSWER)
+    assert (
+        await code_of(a.require_level(identity("member"), target, GrantLevel.GENERATE))
+        is ErrorCode.GRANT_LEVEL_INSUFFICIENT
+    )

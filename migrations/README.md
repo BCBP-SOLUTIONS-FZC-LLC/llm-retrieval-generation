@@ -34,9 +34,11 @@ instance** (`0002`, `0003`, ... in merge order, no gaps, never renumbered). Name
 | `0004_generation_workflows` | | `uq_run_workflow` (RUN-2: one run row per `workflow_id`), `idx_fc_section` |
 | `0005_reference_seed` | the reference collection and its generation 1 (rev 2.164): one explicit transaction, `PLATFORM` tenant setting `LOCAL`, `trg_generation_transition` off for the one insert and on again; idempotent; the down removes exactly those two rows | |
 | `0005_generation_schema_violation_reason` | | `run_failure_reason` gains `schema_violation` (R-4); the down rebuilds the type, a row holding the value reads `internal` |
+| `0006_tenant_state_watermarks` | `tenant_state_watermarks` (rev 2.173): IAM's `changed_at` of the newest applied freeze or restore, one row per tenant; RLS + FORCE; `rag_app` S/I/U, no DELETE, nothing for `rag_activity`; left by a tenant purge | |
 | `0006_generation_worker_pool_support` | | `run_failure_reason` gains `tenant_suspended` (the down rebuilds the type, a row holding the value reads `internal`); `generation_runs.suspended_at`; `rag_sweeper` reads `status` and `updated_at` of `generation_runs`; `rag_activity` may `DELETE` an `artefact_sections` row, and the trigger `reject_unsafe_section_delete` refuses any section that is not `pending` or that holds a version |
 | `0007_audit_source_service_default` | | `artefact_audit_chain.source_service` defaults to `llm-retrieval-generation` (was `llm-rag-service`); the default only, rows already written keep their value; the down restores the old default |
-| `0008_generation_*` ... | | later generation slices |
+| `0007_grant_projection_granted_by_nullable` | `collection_grants.granted_by` nullable for `source = 'iam_overlay'` rows (`ck_grant_granter`, rev 2.178); the down deletes the `iam_overlay` rows | |
+| `0008_retention_policy_history` / `0008_run_regime_structure` | `retention_policy_history` (rev 2.179): append-only, RLS + FORCE, `rag_app` SELECT and INSERT only, no foreign key | `generation_runs.regime` and `structure`, nullable text (rev 2.178) |
 
 The LLD's phase split (§4.11: tables, then FKs, then triggers/RLS, then seed) is applied **per file**: a slice's
 file creates its tables, then the foreign keys to tables that already exist, then triggers, indexes, RLS

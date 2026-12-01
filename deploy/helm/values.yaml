@@ -4,7 +4,8 @@
 # Anything marked "assumed" is a guess about a peer or the platform and must be confirmed
 # (docs/implementation-plan.md keeps the register).
 
-replicaCount: 2
+# LLD 18: minimum 3 replicas across AZs, ceiling 12 (HLD 17.1). Staging and dev override these low.
+replicaCount: 3
 
 image:
   repository: ghcr.io/bcbp-solutions-fzc-llc/llm-retrieval-generation
@@ -26,8 +27,8 @@ service:
 
 autoscaling:
   enabled: true
-  minReplicas: 2
-  maxReplicas: 8
+  minReplicas: 3
+  maxReplicas: 12
   targetCPUUtilizationPercentage: 70
   targetMemoryUtilizationPercentage: 80
 
@@ -93,6 +94,10 @@ env:
   # its admission of this service there AND Platform has confirmed the mesh sidecar on `tender-app`
   # (LLD OQ-118): without the sidecar every call is refused and the run falls back to the plan.
   ENTITLEMENTS_BASE_URL: ""
+  # The Workflow Stream Gateway, for the progress forwarder (LD-110). Empty: no forwarder. Set it
+  # together with STREAM_QUEUE_URL, and only once Platform has set the namespace of ServiceAccount
+  # `llm-retrieval-generation` for the gateway's mesh policy (PL-11): until then it answers 403.
+  STREAM_BASE_URL: ""
   # Empty keeps async routes answering 503 WORKFLOW_ENGINE_UNAVAILABLE: the Worker Pool owns the
   # workflow code and the engine address.
   TEMPORAL_ADDRESS: ""
@@ -125,6 +130,8 @@ envFromSecretOptional:
   - IAM_MEMBERSHIP_QUEUE_URL
   - TENDER_QUEUE_URL
   - USAGE_QUEUE_URL
+  - STREAM_QUEUE_URL                 # LD-110, optional: with STREAM_BASE_URL, the forwarder
+  - PRINCIPAL_HASH_SALT              # QR-3, optional: keys the principal hash of the refinement tables
 
 # existingSecret (preferred in production): a pre-provisioned Secret whose keys match the two lists
 # above. When set, the chart creates no Secret and secretValues is ignored.
@@ -151,10 +158,18 @@ secretValues:
   IAM_MEMBERSHIP_QUEUE_URL: ""
   TENDER_QUEUE_URL: ""
   USAGE_QUEUE_URL: ""
+  STREAM_QUEUE_URL: ""
+  PRINCIPAL_HASH_SALT: ""
 
 # Shutdown order: stop accepting, drain the generation producers (bounded by REQUEST_TIMEOUT_SECONDS,
 # 120 s), stop the relays and consumers (OUTBOX_DRAIN_TIMEOUT 30 s in parallel), close the pools.
 terminationGracePeriodSeconds: 160
+
+# Spread across availability zones (LLD 18, "across AZs"). ScheduleAnyway here so a cluster with
+# fewer zones than replicas (dev, kind) still schedules; the prod overlay makes it DoNotSchedule.
+topologySpread:
+  enabled: true
+  whenUnsatisfiable: ScheduleAnyway
 
 podDisruptionBudget:
   enabled: true
@@ -199,8 +214,9 @@ livenessProbe:
   failureThreshold: 3
   timeoutSeconds: 3
 
-# /ready does not yet reflect the outbox relay (app.state.relay_ready is not wired); a stalled
-# relay will not fail readiness. See docs/observability/runbooks.md.
+# /ready reflects the outbox relay when events are enabled (app.state.relay_ready, wired in
+# src/rag/presentation/events_dependencies.py and checked in main.py); a stalled relay fails
+# readiness. See docs/observability/runbooks.md.
 readinessProbe:
   httpGet:
     path: /ready
@@ -299,12 +315,14 @@ callers:
       kubernetes.io/metadata.name: tender
     podSelector: {}
 
-# The alert on a stalled outbox relay (LLD §16, LLMOutboxLag). Off like the ServiceMonitor: it needs
+# The alert rules of LLD 16.4 (deploy/prometheus/llm-alerts.rules.yaml). Off like the ServiceMonitor: it needs
 # the Prometheus Operator CRDs and the metrics scraped.
 prometheusRule:
   enabled: false
   additionalLabels: {}
-  outboxOldestPendingSeconds: 300
+  # The 28-day SLI recording rules (LLD 16.1), all marked validation="not-yet-validated". They need
+  # 28 days of retention to mean anything, so they are separate from the alerts.
+  sliRecordingRules: false
 
 # ServiceMonitor needs kube-prometheus-stack, so it is off until that is installed. The app serves
 # /metrics once ENABLE_METRICS is true with OBSERVABILITY_DOMAIN=llm (the default above).
@@ -316,7 +334,9 @@ serviceMonitor:
   relabelings: []
   namespaceSelector: {}
 
-# Ingress is off by default. Only the listed paths are routed; /api/v1/internal/* stays in-cluster.
+# Ingress is off by default. Only the listed paths are routed; /api/v1/internal/* and
+# /api/internal/models (C-M1) stay in-cluster. The list is every public prefix of the OpenAPI
+# document plus the operator route.
 #   type: HTTPRoute  Gateway API (Envoy Gateway), recommended
 #   type: Ingress    classic controller
 ingress:
@@ -326,9 +346,16 @@ ingress:
     - host: llm-retrieval-generation.internal.example.com
       paths:
         - path: /api/v1/answers
-        - path: /api/v1/sections
+        - path: /api/v1/artefacts
+        - path: /api/v1/classification
         - path: /api/v1/collections
+        - path: /api/v1/extractions
+        - path: /api/v1/generations
         - path: /api/v1/operator
+        - path: /api/v1/required-input-checks
+        - path: /api/v1/retrieval-sets
+        - path: /api/v1/search
+        - path: /api/v1/sections
   gateway:
     name: ""
     namespace: ""

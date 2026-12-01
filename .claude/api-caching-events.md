@@ -42,7 +42,7 @@ C-I1 `POST /resolve`, C-I2 `GET /{id}`, C-I4 `POST /{id}/index-generations/{n}/a
 - **Status commits at the first byte** of an SSE body (LD-2): everything that can be an HTTP problem runs before the stream opens (API-6). After it, failure is a terminal `error` frame on the `200`.
 - `206` where retrieval or extraction degraded; `202` + handle for async starts; `200` on an idempotent replay; `201` vs `200` on C-I1 and P-6 (create vs existing).
 - Pagination: `limit` (default 100, clamped to 500) and `offset`.
-- Errors: RFC 9457 problem bodies, 35 codes (`domain/shared/errors.py`, `presentation/errors.py`).
+- Errors: RFC 9457 problem bodies, 36 codes (`domain/shared/errors.py`, `presentation/errors.py`).
 - `Idempotency-Key` on W-1 and W-6 (TTL 1 h); a failed or cancelled run releases its key.
 
 ## 6. Caching (Valkey; an outage is a miss)
@@ -79,7 +79,7 @@ Emitted today: the corpus events, `ProfileCacheRefreshed`, `GenerationFailed` (s
 |---|---|---|---|
 | `llm-document-rag-q` | `purge_projection` | plain | `DocumentPurged` |
 | `domainprofile-llm-invalidate-q` | `pack_invalidation` | plain | `DomainProfilePublished` |
-| `membership-rag-q` | `membership` | Glue | `TenantMembershipsPurged`, `TenantStateChanged`, `MembershipRevoked` (eviction only; IAM's filter does not deliver it yet, LLD OQ-119) |
+| `membership-rag-q` | `membership` | Glue | `TenantMembershipsPurged`, `TenantStateChanged`, `MembershipRevoked` (eviction only; the subscription filter is ours to set at provisioning and must list all three, LLD OQ-119) |
 | `tender-rag-q` | `tender_lifecycle` | plain | `TenderRestricted`, `TenderDepartmentsChanged`, `TenderPurged`, the six terminal outcomes (`TenderRejected/Declined/Contracted/Lost/Lapsed/Withdrawn`, Tender 27 Nov 2026; `TenderWon` is ignored) |
 | `usage-rag-q` | `quota_resume` | plain | `TenantQuotaRestored` |
 

@@ -397,7 +397,7 @@ def test_a6_validation(h: Harness) -> None:
     doc = seed(h.rig)
     assert h.post(a6_path(doc), {}).status_code == 400
     assert h.post(a6_path(doc), {"base_version_id": "nope"}).status_code == 400
-    long = {"base_version_id": str(doc.sv1.id), "instruction": "x" * 2001}
+    long = {"base_version_id": str(doc.sv1.id), "instruction": "x" * 8001}  # LLD §5.2: 8,000
     assert h.post(a6_path(doc), long).status_code == 400
     nul = {"base_version_id": str(doc.sv1.id), "instruction": "a\x00b"}
     assert h.post(a6_path(doc), nul).status_code == 400  # #110

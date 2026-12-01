@@ -1,0 +1,29 @@
+# Opt-in: the OpenTelemetry Collector of the usage feed (collector.yaml next to this file).
+#   docker compose -f deploy/usage-feed/docker-compose.yml up -d
+# The forwarder (`python -m usage_feed`) runs separately; USAGE_FEED_ENDPOINT says where it is.
+name: ${COMPOSE_PROJECT_NAME:-usage-feed}
+services:
+  collector:
+    image: otel/opentelemetry-collector-contrib:0.110.0
+    command: ["--config=/etc/otelcol/collector.yaml"]
+    # the image's user cannot write a fresh named volume; the queue directory must be writable
+    user: "0:0"
+    environment:
+      USAGE_FEED_ENDPOINT: ${USAGE_FEED_ENDPOINT:-http://host.docker.internal:4319}
+      QUEUE_DIR: /var/lib/otelcol/queue
+    volumes:
+      - ./collector.yaml:/etc/otelcol/collector.yaml:ro
+      - queue:/var/lib/otelcol/queue
+    ports:
+      - "${COLLECTOR_GRPC_PORT:-4317}:4317"
+      - "${COLLECTOR_HTTP_PORT:-4318}:4318"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+volumes:
+  queue:
+
+networks:
+  default:
+    name: ${USAGE_FEED_NETWORK:-usage-feed}

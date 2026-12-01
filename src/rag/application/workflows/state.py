@@ -11,13 +11,12 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
+from rag.application.generation.artefact_access import require_artefact_access
 from rag.application.shared.ports import TransactionRunner
-from rag.application.shared.scope import ScopeAuthorizer, ScopeTarget
-from rag.application.workflows.common import not_found
+from rag.application.shared.scope import ScopeAuthorizer
+from rag.application.workflows.common import AccessRunRepository, not_found
 from rag.domain.shared.enums import GrantLevel, SectionState
-from rag.domain.shared.errors import DomainError, ErrorCode
 from rag.domain.shared.identity import RequestIdentity
-from rag.domain.workflows.repositories import RunRepository
 from rag.domain.workflows.views import RunStateView, SectionProgress
 
 
@@ -151,7 +150,9 @@ def state_dto(view: RunStateView) -> GenerationStateDTO:
 class GetGenerationState:
     """W-2."""
 
-    def __init__(self, tx: TransactionRunner, runs: RunRepository, scope: ScopeAuthorizer) -> None:
+    def __init__(
+        self, tx: TransactionRunner, runs: AccessRunRepository, scope: ScopeAuthorizer
+    ) -> None:
         self._tx, self._runs, self._scope = tx, runs, scope
 
     async def execute(self, identity: RequestIdentity, run_id: UUID) -> GenerationStateDTO:
@@ -161,12 +162,14 @@ class GetGenerationState:
         )
         if view is None:
             raise not_found()
-        try:
-            await self._scope.require_level(
-                identity, ScopeTarget(tender_id=view.run.tender_id), GrantLevel.ANSWER
-            )
-        except DomainError as exc:
-            if exc.code is ErrorCode.COLLECTION_NOT_FOUND:
-                raise not_found() from exc
-            raise
+        await require_artefact_access(
+            self._tx,
+            self._runs,
+            self._scope,
+            identity,
+            artefact_id=view.run.artefact_id,
+            tender_id=view.run.tender_id,
+            created_by=view.artefact.created_by,
+            level=GrantLevel.ANSWER,
+        )
         return state_dto(view)

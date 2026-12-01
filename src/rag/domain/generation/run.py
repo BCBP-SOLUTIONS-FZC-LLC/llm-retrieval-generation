@@ -67,6 +67,9 @@ class GenerationRun:
     tender_id: UUID | None = None
     origin: ArtefactOrigin = ArtefactOrigin.ORIGINAL
     base_version_id: UUID | None = None
+    regime: str | None = None
+    structure: str | None = None
+    """Tender's own values (LD-83), recorded as sent and never interpreted (API-4)."""
     workflow_id: str | None = None
     run_input: dict[str, Any] | None = None
     current_stage: RunStage | None = None

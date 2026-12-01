@@ -1,0 +1,58 @@
+# SLI recording rules of LLD 16.1, 28-day rolling windows. Every series carries
+# validation="not-yet-validated": the flag flips only against a measured baseline (LLD 16.1).
+# These are SLIs, not alerts. Prometheus evaluates `rate(...[28d])` over the whole window, so
+# retention of at least 28 days is assumed, and evaluation is heavy: tune `interval`.
+# Latency SLIs divide the histogram bucket at the SLO edge by its count (the client renders the
+# edges as le="2.5", "6.0", "20.0", "90.0"). The denominator is the
+# observations, so a request that never reached its observation point is not counted bad (optimistic;
+# LLD 16.1 defines the valid events more widely). Not built: retrieval latency (no request-level
+# histogram, only per-stage), section duration (no metric), recall@20 and groundedness (gauges absent).
+groups:
+  - name: llm-retrieval-generation.sli
+    interval: 5m
+    rules:
+      # Availability: anything not 5xx over every request reaching a handler.
+      - record: llm:sli_availability:ratio_rate28d
+        expr: |
+          sum(rate(platform_http_requests_total{service="retrieval-generation",error_class!="server_error"}[28d]))
+            / sum(rate(platform_http_requests_total{service="retrieval-generation"}[28d]))
+        labels:
+          slo: availability
+          target: "0.999"
+          validation: not-yet-validated
+      # First token: p95 < 2.5 s, good = a first draft frame inside 2.5 s.
+      - record: llm:sli_answer_first_token_under_2_5s:ratio_rate28d
+        expr: |
+          sum(rate(llm_retrieval_generation_answer_first_token_seconds_bucket{le="2.5"}[28d]))
+            / sum(rate(llm_retrieval_generation_answer_first_token_seconds_count[28d]))
+        labels:
+          slo: answer_first_token
+          target: "0.95"
+          validation: not-yet-validated
+      # Verified answer: p95 < 6 s.
+      - record: llm:sli_answer_verified_under_6s:ratio_rate28d
+        expr: |
+          sum(rate(llm_retrieval_generation_answer_verified_seconds_bucket{le="6.0"}[28d]))
+            / sum(rate(llm_retrieval_generation_answer_verified_seconds_count[28d]))
+        labels:
+          slo: answer_verified
+          target: "0.95"
+          validation: not-yet-validated
+      # Interactive section draft: p95 < 20 s.
+      - record: llm:sli_draft_verified_under_20s:ratio_rate28d
+        expr: |
+          sum(rate(llm_retrieval_generation_draft_verified_seconds_bucket{le="20.0"}[28d]))
+            / sum(rate(llm_retrieval_generation_draft_verified_seconds_count[28d]))
+        labels:
+          slo: draft_verified
+          target: "0.95"
+          validation: not-yet-validated
+      # Structured extraction: p95 < 90 s.
+      - record: llm:sli_extraction_under_90s:ratio_rate28d
+        expr: |
+          sum(rate(llm_retrieval_generation_extraction_duration_seconds_bucket{le="90.0"}[28d]))
+            / sum(rate(llm_retrieval_generation_extraction_duration_seconds_count[28d]))
+        labels:
+          slo: extraction
+          target: "0.95"
+          validation: not-yet-validated

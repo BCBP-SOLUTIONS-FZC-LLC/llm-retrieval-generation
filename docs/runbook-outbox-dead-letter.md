@@ -1,6 +1,6 @@
 # Runbook: Outbox Dead Letter
 
-**Alert:** `RagOutboxDeadLetters` *(proposed; see [`observability/runbooks.md`](observability/runbooks.md#ragoutboxdeadletters-proposed-critical))*
+**Alert:** `LLMOutboxDeadLetters` *(see [`observability/runbooks.md`](observability/runbooks.md#llmoutboxdeadletters))*
 **Severity:** Critical — domain events are being lost to a table nobody reads.
 
 ## Symptoms

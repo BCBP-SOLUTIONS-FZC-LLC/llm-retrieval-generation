@@ -77,8 +77,9 @@ def build_retrieval_services(
     packs = HttpPackResolver(
         settings.tender_base_url, ValkeyPackCache(cache) if cache is not None else None
     )
-    qdrant_breaker = CircuitBreaker(name="qdrant")  # search and entity count share it (§14.3)
-    inspector = QdrantPointInspector(scope.reader, qdrant_breaker)
+    qdrant_breaker = CircuitBreaker(name="qdrant")  # the dense search's (§14.3)
+    # The R-7 count has its own: a failing count must not open the search's breaker (#43)
+    inspector = QdrantPointInspector(scope.reader, CircuitBreaker(name="qdrant_count"))
     checker = RequiredInputChecker(inspector, observer)
     provider = provider or scope.adapter
     refiner = QueryRefiner(
@@ -87,6 +88,7 @@ def build_retrieval_services(
         enabled=settings.refiner_query_enabled,
         deadline_seconds=settings.refiner_query_deadline_ms / 1000,
         observer=observer,
+        principal_hash_salt=settings.principal_hash_salt,
     )
     pipeline = RetrievalPipeline(
         provider,
@@ -115,12 +117,18 @@ def build_retrieval_services(
         observer,
     )
     recorder = RecordRetrievalSet(
-        generation_tx, PgRetrievalSetRepository(), PgQueryRefinementRepository()
+        generation_tx,
+        PgRetrievalSetRepository(),
+        PgQueryRefinementRepository(),
+        principal_hash_salt=settings.principal_hash_salt,
     )
     return RetrievalServices(
         search=SearchDocuments(pipeline, recorder),
         classify=ProposeClassification(
-            gateway, packs, deadline_seconds=min(settings.request_timeout_seconds, 30.0)
+            gateway,
+            packs,
+            deadline_seconds=min(settings.request_timeout_seconds, 30.0),
+            cache=cache,
         ),
         required_input=CheckRequiredInputs(provider, packs, checker, observer),
         pipeline=pipeline,

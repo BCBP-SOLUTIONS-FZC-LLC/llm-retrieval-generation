@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code when working with the **Retrieval & Generation Service** (`llm-retrieval-generation`), a Python/FastAPI microservice in the LLM subsystem (Tender Management SaaS platform). It implements the LLD at `docs/lld/llm-lld-retrieval-generation-service.md`; where the LLD and the LLM HLD disagree, the HLD is authoritative. Build status, per-slice deviations, assumed peer contracts and the traceability matrix are in `docs/implementation-plan.md` — read it before changing behaviour the LLD describes.
 
+This repository also holds one small extra process, `src/usage_feed/` (the usage feed's forwarder, LD-117), run separately from the API; its coverage is not in the `src/rag` gate.
+
 The subsystem has four planned deployables: Ingestion, Retrieval & Generation (this repo), Worker Pool and Model Gateway (Agent Router, formerly Envoy AI Gateway). **Only this one exists here.** The Worker Pool runs and registers the workflows and activities and owns every LangGraph graph (scope cut S-1), calling this repo's `rag.engine` for every table write and building block; the Gateway is Agent Router (formerly Envoy AI Gateway, renamed September 2026), whose route configuration is not in this repo.
 
 ## What This Repo Is
@@ -9,7 +11,7 @@ The subsystem has four planned deployables: Ingestion, Retrieval & Generation (t
 A **private Python service** (`github.com/BCBP-SOLUTIONS-FZC-LLC/llm-retrieval-generation`, Python 3.15+, FastAPI) that owns the **retrieval and generation layer**: which collections a caller may search, hybrid retrieval, grounded answers and drafts, structured extraction, long-form runs (started and signalled, not executed), verification, and the audit record of all of it.
 
 **Key responsibilities (sole writer for, except where the Worker Pool's activities write under `rag_activity`):**
-- **Collections** (`collections`, `collection_grants`, `index_generations`, `retention_policies`, `tenant_lifecycle`, `tender_departments` in `llm_corpus`) — placement, overlay answers, activation, retention, freeze and purge.
+- **Collections** (`collections`, `collection_grants`, `index_generations`, `retention_policies`, `tenant_lifecycle`, `tenant_state_watermarks`, `tender_departments` in `llm_corpus`) — placement, overlay answers, activation, retention, freeze and purge.
 - **The generation record** (`llm_generation`) — artefacts, versions, sections, section versions, `generation_runs`.
 - **The retrieval record** — `retrieval_sets`, `retrieval_set_chunks`, refinements.
 - **Verification** — `groundedness_reports`, `claim_verifications`, `completeness_checks`, facts and conflicts.
@@ -36,13 +38,19 @@ make test-e2e         # real app over a real RLS Postgres (needs Docker)
 make extract-schemas  # derive schemas/events/*.json from the event contracts
 make swag             # extract-schemas + regenerate docs/swagger/*, api/asyncapi.*
 make swag-check       # fail if the generated specs or event schemas are stale (drift gate)
+make error-contract-check # fail if LLD 24, the route map, the error enum and the OpenAPI disagree (CI-5)
+make test-refiners-off # the whole suite with both refiner flags off (CI-2; needs Docker)
+make route-check      # every hosted LLD 5.4 route has exactly one OpenAPI operation (LLD 5.1)
+make migration-guard  # no destructive change to active_index_generation / purge_epoch (LLD 4.11)
+make rules-check      # promtool check + test of the alert and SLO rules in deploy/prometheus (LLD 16.4)
+make dbml-check       # docs/schema/retrieval_generation_schema.dbml is not stale (needs Docker; `make dbml` regenerates)
 make rls-check        # fail on a non-LOCAL SET app.tenant_id (RLS-6; CI calls it)
 make cover-check      # test-ci, then the coverage gate (95%)
 make build            # uv build into dist/
 make run              # API on :8080 (creates .env if missing, kills port 8080 first)
 make sweeps           # run the sweep runner locally
 make migrate          # outbox schema, then both numbered migration sets
-make ci               # lock-check + fmt-check + lint + typecheck + rls-check + swag-check + test-ci + build
+make ci               # lock-check + fmt-check + lint + typecheck + rls-check + error-contract-check + route-check + migration-guard + rules-check + swag-check + dbml-check + test-ci + build
 make docker-up        # postgres x2 + pgbouncer + valkey + qdrant + floci + floci-ui (http://localhost:4501)
 make docker-down      # stop containers
 make events-peek      # print events waiting in the dev probe queue (does not consume)

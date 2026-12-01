@@ -320,6 +320,7 @@ class StreamGateway(FakeGateway):
         temperature: float = 0.2,
     ) -> AsyncIterator[StreamChunk]:
         self.stream_calls.append((task_class, system, user, temperature))
+        self.ctxs.append(("stream", ctx))
         if self.before_first is not None:
             raise self.before_first
         deltas = self.second if (temperature > 0.5 and self.second is not None) else self.deltas
@@ -340,6 +341,8 @@ class StreamGateway(FakeGateway):
         ctx: GatewayContext,
         deadline_seconds: float,
     ) -> Completion:
+        if task_class in ("judge", "extract"):
+            self.ctxs.append((task_class, ctx))
         if task_class == "judge":
             self.judge_calls.append(system[:20])
             if self.judge_error is not None:

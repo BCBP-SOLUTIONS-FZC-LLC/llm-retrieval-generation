@@ -29,7 +29,7 @@ from rag.corpusscope.model import (
     Principal,
     ScopeRequest,
 )
-from rag.corpusscope.ports import CollectionStore, ScopeCache, TenderAccess
+from rag.corpusscope.ports import CollectionStore, GrantProjector, ScopeCache, TenderAccess
 from rag.corpusscope.qdrant import DenseHit, QdrantScopedReader
 from rag.corpusscope.resolver import ScopeResolver
 from rag.corpusscope.token import ScopedCollection, ScopeToken
@@ -42,6 +42,7 @@ __all__ = [
     "CollectionStore",
     "DenseHit",
     "FilterError",
+    "GrantProjector",
     "Level",
     "PhysicalCollectionMissing",
     "Principal",

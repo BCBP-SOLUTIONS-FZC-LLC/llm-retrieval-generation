@@ -2,14 +2,23 @@
 
 from __future__ import annotations
 
-from uuid import UUID
+import asyncio
+from uuid import UUID, uuid4
+
+from fastapicommon.logging import get_logger
 
 from rag.application.corpus.commands import (
     ActivateGenerationCommand,
     MigrationOutcome,
     MigrationResultCommand,
+    RetryMigrationCommand,
 )
-from rag.application.corpus.dtos import ActivationDto, MigrationResultDto, PurgeEpochDto
+from rag.application.corpus.dtos import (
+    ActivationDto,
+    MigrationResultDto,
+    PurgeEpochDto,
+    RetryMigrationDto,
+)
 from rag.application.corpus.events import (
     StatusReason,
     collection_status_changed,
@@ -34,6 +43,19 @@ from rag.domain.corpus.errors import (
     OptimisticLockConflict,
 )
 from rag.domain.shared.enums import CollectionStatus, IndexGenerationStatus
+from rag.domain.shared.errors import DomainError, ErrorCode
+
+log = get_logger(__name__)
+
+INT32_MAX = 2**31 - 1
+"""``index_generations.generation`` is a 32-bit integer column."""
+POINT_COUNT_TIMEOUT_SECONDS = 3.0
+"""C-I8 counts Qdrant points while it holds two row locks; the count must end before the 5 s
+``lock_timeout`` of a waiting writer does (Q50)."""
+FAILURE_REASON_LOG_CHARS = 120
+
+
+_NOT_CUT_OVER = frozenset({CollectionStatus.PROVISIONING, CollectionStatus.MIGRATION_FAILED})
 
 
 class ActivateIndexGeneration:
@@ -65,15 +87,30 @@ class ActivateIndexGeneration:
     async def _run(
         self, tx: TxHandle, cmd: ActivateGenerationCommand
     ) -> tuple[ActivationDto, UUID]:
-        c = await self._r.collections.get(tx, cmd.collection_id)
+        if not 1 <= cmd.generation <= INT32_MAX:  # no such generation, and no query to ask
+            raise CollectionNotFound(
+                f"Collection {cmd.collection_id} has no generation {cmd.generation}."
+            )
+        # The row lock serialises racing activations: the loser waits, then sees the moved
+        # `record_version` and gets the documented 409 (LD-37), never a unique violation.
+        c = await self._r.collections.get(tx, cmd.collection_id, lock=True)
         if c is None:
             raise CollectionNotFound(f"No collection {cmd.collection_id}.")
+        if c.status is CollectionStatus.SUPERSEDED:  # a stale id: C-I1 never returns it
+            raise CollectionNotFound(f"Collection {c.id} is superseded.")
+        if c.is_promotion_target and c.status in _NOT_CUT_OVER:  # C-I8 activates it, not C-I4
+            raise MigrationIncomplete(
+                detail="A promotion target is activated by the cutover (C-I8), not by C-I4."
+            )
         gen = await self._r.generations.get(tx, c.id, cmd.generation)
         if gen is None:
             raise CollectionNotFound(f"Collection {c.id} has no generation {cmd.generation}.")
 
         if gen.status is IndexGenerationStatus.ACTIVE:  # a retry after a lost response
-            previous = await self._r.generations.latest_retired_before(tx, c.id, gen.generation)
+            assert gen.activated_at is not None
+            previous = await self._r.generations.retired_by_activation(
+                tx, c.id, gen.activated_at, gen.generation
+            )
             return ActivationDto(gen.generation, previous, c.record_version), c.tenant_id
         if c.status is CollectionStatus.FROZEN:
             raise CollectionFrozen()
@@ -150,9 +187,11 @@ class ReportMigrationResult:
         *,
         clock: Clock = utc_now,
         scope_cache: ScopeInvalidator | None = None,
+        count_timeout_seconds: float = POINT_COUNT_TIMEOUT_SECONDS,
     ) -> None:
         self._tx, self._r, self._events = tx, repos, events
         self._points, self._clock, self._scope_cache = points, clock, scope_cache
+        self._count_timeout = count_timeout_seconds
 
     async def execute(self, cmd: MigrationResultCommand) -> MigrationResultDto:
         """Idempotent on ``migration_id``; ``points_copied`` is checked, not trusted.
@@ -189,13 +228,22 @@ class ReportMigrationResult:
             raise MigrationMismatch("The target is not in provisioning.")
 
         if cmd.result is MigrationOutcome.FAILED:
-            return await self._fail(tx, target)
+            return await self._fail(tx, target, cmd.reason)
         assert cmd.points_copied is not None  # validated at the boundary: 400 otherwise
         return await self._cutover(tx, target, cmd.points_copied)
 
-    async def _fail(self, tx: TxHandle, target: Collection) -> MigrationResultDto:
+    async def _fail(
+        self, tx: TxHandle, target: Collection, reason: str | None
+    ) -> MigrationResultDto:
         failed = target.fail_migration()  # the source stays active and keeps serving
         version = await self._save(tx, failed, target.record_version)
+        # Ingestion's machine code (OBS-2: ids and the code only, bounded; never stored, Q40)
+        log.warning(
+            "promotion_failed",
+            collection_id=str(target.id),
+            migration_id=str(target.migration_id),
+            reason=(reason or "")[:FAILURE_REASON_LOG_CHARS],
+        )
         await self._events.publish(
             tx, collection_status_changed(target, failed, StatusReason.MIGRATION_FAILED)
         )
@@ -208,7 +256,9 @@ class ReportMigrationResult:
         source = await self._r.collections.get(tx, target.promoted_from, lock=True)
         if source is None or source.status is not CollectionStatus.ACTIVE:
             raise MigrationMismatch("The source collection is not active.")
-        expected = await self._points.count_tender_points(source)
+        if (source.tenant_id, source.tender_id) != (target.tenant_id, target.tender_id):
+            raise MigrationMismatch("The source collection belongs to another tender.")
+        expected = await self._count(source)
         if points_copied < expected:  # no cutover; Ingestion runs another catch-up copy
             raise MigrationIncomplete(expected, points_copied)
 
@@ -227,6 +277,16 @@ class ReportMigrationResult:
             )
         return self._body(active, version)
 
+    async def _count(self, source: Collection) -> int:
+        """The source's point count, bounded: the row locks are held meanwhile (Q50)."""
+        try:
+            async with asyncio.timeout(self._count_timeout):
+                return await self._points.count_tender_points(source)
+        except TimeoutError as exc:
+            raise DomainError(
+                ErrorCode.SCOPE_STORE_UNAVAILABLE, "The vector store did not answer in time."
+            ) from exc
+
     async def _save(self, tx: TxHandle, c: Collection, expected: int) -> int:
         version = await self._r.collections.update(tx, c, expected)
         if version is None:
@@ -238,3 +298,40 @@ class ReportMigrationResult:
         return MigrationResultDto(
             c.id, c.status.value, c.record_version if version is None else version
         )
+
+
+class RetryMigration:
+    """Operator retry of a ``migration_failed`` promotion target (CLI ``retry-migration``).
+
+    There is no route. Telling Ingestion to start a new copy is the C-I7 call, which is not built
+    (OQ-41): until it exists this changes state and publishes the event, and nothing else.
+    """
+
+    def __init__(
+        self, tx: TransactionRunner, repos: CorpusRepositories, events: EventPublisher
+    ) -> None:
+        self._tx, self._r, self._events = tx, repos, events
+
+    async def execute(self, cmd: RetryMigrationCommand) -> RetryMigrationDto:
+        """Back to ``provisioning`` under a fresh ``migration_id``, or a refusal."""
+        return await self._tx.run_in_tx(lambda tx: self._run(tx, cmd))
+
+    async def _run(self, tx: TxHandle, cmd: RetryMigrationCommand) -> RetryMigrationDto:
+        target = await self._r.collections.get(tx, cmd.collection_id, lock=True)
+        if target is None or target.tenant_id != cmd.tenant_id:
+            raise CollectionNotFound(f"No collection {cmd.collection_id}.")
+        if not target.is_promotion_target or target.status is not CollectionStatus.MIGRATION_FAILED:
+            raise MigrationMismatch("Only a migration_failed promotion target can be retried.")
+        assert target.promoted_from is not None
+        source = await self._r.collections.get(tx, target.promoted_from, lock=True)
+        if source is None or source.status is not CollectionStatus.ACTIVE:
+            raise MigrationMismatch("The source is no longer active; the promotion is moot.")
+        retried = target.retry_migration(uuid4())  # a late result of the dead attempt mismatches
+        version = await self._r.collections.update(tx, retried, target.record_version)
+        if version is None:  # locked, so only a defect reaches here
+            raise OptimisticLockConflict("The collection changed; retry.")
+        await self._events.publish(
+            tx, collection_status_changed(target, retried, StatusReason.MIGRATION_RETRIED)
+        )
+        assert retried.migration_id is not None
+        return RetryMigrationDto(retried.id, retried.status.value, retried.migration_id, version)

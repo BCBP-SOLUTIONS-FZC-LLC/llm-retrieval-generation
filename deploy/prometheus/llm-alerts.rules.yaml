@@ -1,0 +1,190 @@
+# Alert rules of LLD section 16.4. THE source of truth: `promtool test rules` runs on this exact file
+# (deploy/prometheus/tests/*.test.yaml, run by scripts/promtool-test.sh) and the
+# Helm chart renders it into the PrometheusRule through deploy/helm/files/ (a symlink to this file).
+# Metric names carry the registered prefix `llm_retrieval_generation_` (observability/prefix.py).
+# Series the engine also emits when it runs in the Worker Pool (`llm_workers_` prefix) are matched
+# with a name regex. Platform series are filtered to this service by `service="retrieval-generation"`
+# (settings.app_name).
+# Thresholds, windows and severities are the LLD's, copied. Where the LLD gives a window but no `for`,
+# the window is in the expression and there is no `for`. Severity label: sev1..sev4 (SEV-1..SEV-4).
+# Not written, with the missing input, in docs/observability/alert-coverage.md.
+groups:
+  - name: llm-retrieval-generation.alerts
+    rules:
+      # MD-14: both search halves down. Any `failed` verdict in 5 min.
+      - alert: LLMRetrievalFailedVerdict
+        expr: sum(increase(llm_retrieval_generation_retrieval_verdict_total{verdict="failed"}[5m])) > 0
+        labels:
+          severity: sev2
+        annotations:
+          summary: "A retrieval ended with a failed verdict in the last 5 minutes (both search halves down)"
+          runbook: "docs/observability/runbooks.md#llmretrievalfailedverdict"
+
+      # Verification silently unavailable: more than 5% of sections over 15 min.
+      - alert: LLMEvidenceTierNotComputedRate
+        expr: |
+          sum(increase({__name__=~"llm_(retrieval_generation|workers)_evidence_tier_total",tier="NOT_COMPUTED"}[15m]))
+            / sum(increase({__name__=~"llm_(retrieval_generation|workers)_evidence_tier_total"}[15m])) > 0.05
+        labels:
+          severity: sev3
+        annotations:
+          summary: "More than 5% of sections had evidence tier NOT_COMPUTED over 15 minutes"
+          runbook: "docs/observability/runbooks.md#llmevidencetiernotcomputedrate"
+
+      # More than 10% over 15 min; the numerator excludes quota_refused and residency_refused (a tenant
+      # state, not capacity). ASSUMED denominator: rerank attempts = observations of the stage histogram
+      # for stage "rerank" (the LLD names no denominator).
+      - alert: LLMRerankSkipRate
+        expr: |
+          sum(increase(llm_retrieval_generation_rerank_skipped_total{reason!~"quota_refused|residency_refused"}[15m]))
+            / sum(increase(llm_retrieval_generation_retrieval_stage_duration_seconds_count{stage="rerank"}[15m])) > 0.10
+        labels:
+          severity: sev3
+        annotations:
+          summary: "More than 10% of rerank attempts were skipped over 15 minutes (refusals excluded)"
+          runbook: "docs/observability/runbooks.md#llmrerankskiprate"
+
+      # HLD 15.5: miscited or unsupported share of claims, week on week. ASSUMED: "rate" is the share of
+      # claims, so a volume change does not read as quality moving.
+      - alert: LLMClaimOutcomeDoubling
+        expr: |
+          (
+            sum(rate({__name__=~"llm_(retrieval_generation|workers)_claim_outcome_total",outcome=~"miscited|unsupported"}[7d]))
+              / sum(rate({__name__=~"llm_(retrieval_generation|workers)_claim_outcome_total"}[7d]))
+          ) > 2 * (
+            sum(rate({__name__=~"llm_(retrieval_generation|workers)_claim_outcome_total",outcome=~"miscited|unsupported"}[7d] offset 7d))
+              / sum(rate({__name__=~"llm_(retrieval_generation|workers)_claim_outcome_total"}[7d] offset 7d))
+          )
+        labels:
+          severity: sev3
+        annotations:
+          summary: "The miscited or unsupported share of claims is more than double last week's"
+          runbook: "docs/observability/runbooks.md#llmclaimoutcomedoubling"
+
+      # Committed and undelivered: oldest unpublished outbox row older than 5 min (the gauge is the
+      # relay's, set in the API pods; it needs the ServiceMonitor).
+      - alert: LLMOutboxLag
+        expr: platform_outbox_oldest_pending_age{service="retrieval-generation"} > 300
+        for: 2m
+        labels:
+          severity: sev3
+        annotations:
+          summary: "The oldest unpublished outbox event is older than 300 seconds"
+          runbook: "docs/observability/runbooks.md#llmoutboxlag"
+
+      # OBX-5. The library counts a row moved to outbox_dead_letters as platform_dlq_messages_total
+      # {operation="outbox_publish"}. ASSUMED: a counter, not a row count (no gauge of the table
+      # exists), so the 1 h window keeps the page up after the move; it does not see a row that stays.
+      - alert: LLMOutboxDeadLetters
+        expr: sum(increase(platform_dlq_messages_total{service="retrieval-generation",operation="outbox_publish"}[1h])) > 0
+        labels:
+          severity: sev2
+        annotations:
+          summary: "An outbox event was moved to outbox_dead_letters in the last hour"
+          runbook: "docs/observability/runbooks.md#llmoutboxdeadletters"
+
+      # Error ratio above 5% over 5 min, or zero successful requests over 2 min. The absent() arm also
+      # fires when the series does not exist at all (pods down, or metrics not scraped).
+      - alert: LLMServiceUnavailable
+        expr: |
+          (
+            sum(rate(platform_http_requests_total{service="retrieval-generation",error_class="server_error"}[5m]))
+              / sum(rate(platform_http_requests_total{service="retrieval-generation"}[5m])) > 0.05
+          )
+          or (sum(increase(platform_http_requests_total{service="retrieval-generation",error_class="success"}[2m])) == 0)
+          or absent(platform_http_requests_total{service="retrieval-generation",error_class="success"})
+        labels:
+          severity: sev1
+        annotations:
+          summary: "More than 5% of requests failed over 5 minutes, or no request succeeded over 2 minutes"
+          runbook: "docs/observability/runbooks.md#llmserviceunavailable"
+
+      # Any message in a consumer's DLQ, per queue (the library sets the gauge on each consumer poll).
+      - alert: LLMConsumerDLQDepth
+        expr: max by (queue) (platform_dlq_depth{service="retrieval-generation"}) > 0
+        labels:
+          severity: sev3
+        annotations:
+          summary: "Queue {{ $labels.queue }} has messages in its dead-letter queue"
+          runbook: "docs/observability/runbooks.md#llmconsumerdlqdepth"
+
+      # NOT an LLD alert name. Covers the sweep exit codes the LLD alerts on (2 = an audit-chain break,
+      # quiet async runs, zombie runs): a CronJob Job that fails. ASSUMES kube-state-metrics is
+      # installed on the platform; it cannot tell exit 2 from exit 1. Severity proposed, not the LLD's.
+      - alert: LLMSweepJobFailed
+        expr: sum by (job_name) (kube_job_status_failed{namespace="tender-app",job_name=~".*retrieval-generation-.*"}) > 0
+        labels:
+          severity: sev2
+        annotations:
+          summary: "Job {{ $labels.job_name }} failed (a sweep exited non-zero; exit 2 is an alert)"
+          runbook: "docs/observability/runbooks.md#llmsweepjobfailed"
+
+      # Any occurrence (§12.2): the library deletes an unparseable event instead of dead-lettering it, so
+      # eventcommon's failed-message counter with reason="malformed" is the only evidence it arrived.
+      # ASSUMED window: 1 h (the LLD gives "any occurrence" and no window; same as LLMOutboxDeadLetters).
+      - alert: LLMMalformedEventRate
+        expr: sum(increase(platform_messages_failed_total{service="retrieval-generation",reason="malformed"}[1h])) > 0
+        labels:
+          severity: sev3
+        annotations:
+          summary: "An event arrived that was not a valid envelope and was deleted (malformed) in the last hour"
+          runbook: "docs/observability/runbooks.md#llmmalformedeventrate"
+
+      # Any 503 RESIDENCY_CAPACITY for a strict tenant: a compliance event, not a capacity one. The counter
+      # is incremented only when the Gateway's residency refusal answers a call made for a strict tenant.
+      # ASSUMED window: 1 h (the LLD gives "any" and no window).
+      - alert: LLMResidencyDenial
+        expr: sum(increase({__name__=~"llm_(retrieval_generation|workers)_residency_denial_total"}[1h])) > 0
+        labels:
+          severity: sev2
+        annotations:
+          summary: "The Gateway refused a strict-residency tenant for lack of in-region capacity in the last hour"
+          runbook: "docs/observability/runbooks.md#llmresidencydenial"
+
+      # LLD 16.4: any occurrence, SEV-1. A guard in corpusscope/filters.py that raises TypeError (not a
+      # ScopeToken) or FilterError "not the token's" is a SCOPE-1 hole; the counter is incremented just
+      # before the raise (set_violation_hook). A FilterError for "no active index generation" is a data
+      # state and is NOT counted. ASSUMED window: 5 m. Counted in the API pods only (the hook is
+      # installed where the API builds its observer, not in the Worker Pool).
+      - alert: LLMScopeResolutionRaise
+        expr: sum(increase(llm_retrieval_generation_scope_violation_total[5m])) > 0
+        labels:
+          severity: sev1
+        annotations:
+          summary: "A SCOPE-1 guard fired in the last 5 minutes: scope filtering has a hole; freeze deploys"
+          runbook: "docs/observability/runbooks.md#llmscoperesolutionraise"
+
+      # LLD 16.4: a sweep's last successful run older than twice its interval, SEV-3. Interval = the
+      # chart's PROPOSED cron schedule (deploy/helm/values.yaml `cronjobs`); the numbers below are twice
+      # it, in seconds, and must be kept in step with the chart. ASSUMES kube-state-metrics (as
+      # LLMSweepJobFailed) and the namespace `tender-app`. A CronJob that never succeeded has no series
+      # and is not seen here; a suspended one stays stale and fires. All 13 sweeps have a CronJob.
+      #   600   stalled-generations (*/5)         1200  stalled-promotions (*/10)
+      #   1800  quiet-async-runs, tenant-purge (*/15)   3600  orphan-artefacts (*/30)
+      #   7200  zombie-runs, idempotency-keys (hourly)
+      #   172800 orphan-objects, retrieval-sets, graph-checkpoints, outbox, processed-events,
+      #          audit-chain (daily)
+      - alert: LLMSweepStale
+        expr: |
+          (time() - kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob=~"llm-retrieval-generation-(stalled-generations)"} > 600)
+          or (time() - kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob=~"llm-retrieval-generation-(stalled-promotions)"} > 1200)
+          or (time() - kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob=~"llm-retrieval-generation-(quiet-async-runs|tenant-purge)"} > 1800)
+          or (time() - kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob=~"llm-retrieval-generation-(orphan-artefacts)"} > 3600)
+          or (time() - kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob=~"llm-retrieval-generation-(zombie-runs|idempotency-keys)"} > 7200)
+          or (time() - kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob=~"llm-retrieval-generation-(orphan-objects|retrieval-sets|graph-checkpoints|outbox|processed-events|audit-chain)"} > 172800)
+        labels:
+          severity: sev3
+        annotations:
+          summary: "CronJob {{ $labels.cronjob }} has not succeeded within twice its schedule (an assumption: the chart's proposed cadence)"
+          runbook: "docs/observability/runbooks.md#llmsweepstale"
+
+      # NOT an LLD alert: the LLD gives `cache_failure_total{op}` no severity or threshold. TL decision,
+      # ASSUMED: sev3, any failure rate sustained for 10 minutes (a blip is not paged).
+      - alert: LLMCacheFailureRate
+        expr: sum by (op) (rate(llm_retrieval_generation_cache_failure_total[5m])) > 0
+        for: 10m
+        labels:
+          severity: sev3
+        annotations:
+          summary: "Valkey {{ $labels.op }} has been failing for 10 minutes (the cache is bypassed; assumed sev3 and threshold)"
+          runbook: "docs/observability/runbooks.md#llmcachefailurerate"

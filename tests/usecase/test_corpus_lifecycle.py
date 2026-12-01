@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 from tests.support_corpus import NOW, OTHER_TENANT, TENANT, TENDER, World
@@ -44,6 +45,64 @@ async def test_freeze_records_interrupted_status_per_collection_and_writes_the_l
     assert (row.state, row.cause) == (TenantState.FROZEN, "TenantSuspended")
     events = w.state.events("CollectionStatusChanged")
     assert {e.payload["reason"] for e in events} == {"tenant_suspended"} and len(events) == 2
+
+
+T0 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
+
+
+async def test_an_older_state_is_dropped_an_equal_one_applied_and_the_mark_stays() -> None:
+    """OQ-121: IAM's ``changed_at`` is monotonic per tenant; last writer wins on it."""
+    w = World()
+    col = w.add_collection(status=C.ACTIVE)
+    state = _tenant_state(w)
+    assert await state.execute(TENANT, "suspended", None, T0) is TenantAction.FREEZE
+    assert await state.execute(TENANT, "active", None, T0 + timedelta(minutes=5)) is (
+        TenantAction.RESTORE
+    )
+    # the late suspension: dropped, so the tenant stays served and no event is written for it
+    before = len(w.state.events("CollectionStatusChanged"))
+    assert await state.is_stale(TENANT, T0 + timedelta(minutes=2)) is True
+    assert await state.execute(TENANT, "suspended", None, T0 + timedelta(minutes=2)) is (
+        TenantAction.IGNORE
+    )
+    assert w.state.collections[col.id].status is C.ACTIVE and TENANT not in w.state.lifecycle
+    assert len(w.state.events("CollectionStatusChanged")) == before
+    assert w.state.watermarks[TENANT] == T0 + timedelta(minutes=5)  # unchanged by the drop
+    # equal is applied, not dropped
+    assert await state.is_stale(TENANT, T0 + timedelta(minutes=5)) is False
+    assert await state.execute(TENANT, "suspended", None, T0 + timedelta(minutes=5)) is (
+        TenantAction.FREEZE
+    )
+
+
+async def test_only_a_freeze_or_a_restore_moves_the_mark() -> None:
+    """past_due, cancelled, offboarded and an unknown status change nothing, the mark included."""
+    w = World()
+    w.add_collection(status=C.ACTIVE)
+    state = _tenant_state(w)
+    for status in ("past_due", "cancelled", "offboarded", "something_new"):
+        await state.execute(TENANT, status, None, T0 + timedelta(minutes=9))
+    assert TENANT not in w.state.watermarks
+    assert await state.is_stale(TENANT, T0) is False
+
+
+async def test_a_purged_tenant_claims_nothing_and_stays_purged_whatever_the_time() -> None:
+    w = World()
+    w.add_collection(status=C.ACTIVE)
+    await OffboardTenant(w.tx, w.repos, w.events, clock=lambda: NOW).execute(TENANT)
+    assert await _tenant_state(w).execute(TENANT, "active", None, T0) is TenantAction.IGNORE
+    assert w.state.lifecycle[TENANT].purged and TENANT not in w.state.watermarks
+    assert await _tenant_state(w).is_served(TENANT) is False
+
+
+async def test_without_a_changed_at_there_is_no_guard_and_no_mark() -> None:
+    """The internal callers that have no IAM time (tests, tools) keep the arrival-order rule."""
+    w = World()
+    w.add_collection(status=C.ACTIVE)
+    state = _tenant_state(w)
+    assert await state.execute(TENANT, "suspended") is TenantAction.FREEZE
+    assert await state.execute(TENANT, "active") is TenantAction.RESTORE
+    assert w.state.watermarks == {} and await state.is_served(TENANT) is True
 
 
 async def test_restore_goes_back_to_the_recorded_status_never_blindly_to_active() -> None:

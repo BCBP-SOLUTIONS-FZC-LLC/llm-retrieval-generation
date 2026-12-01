@@ -69,6 +69,16 @@ class ActivationDto:
 
 
 @dataclass(frozen=True, slots=True)
+class RetryMigrationDto:
+    """What an operator retry did: the target, its new status and the fresh ``migration_id``."""
+
+    collection_id: UUID
+    status: str
+    migration_id: UUID
+    record_version: int
+
+
+@dataclass(frozen=True, slots=True)
 class MigrationResultDto:
     """C-I8 body."""
 

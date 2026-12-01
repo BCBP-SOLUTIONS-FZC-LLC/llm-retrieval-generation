@@ -33,8 +33,9 @@ from rag.domain.generation.run import GenerationRun
 from rag.domain.generation.section import ArtefactSection, SectionVersion
 from rag.domain.shared.enums import ArtefactOrigin, OutlineState, RunFailureReason, SectionState
 from rag.engine.context import RunContext
-from rag.engine.errors import ContentUnavailable, RunGone, RunTerminal
+from rag.engine.errors import ContentIntegrityFailure, ContentUnavailable, RunGone, RunTerminal
 from rag.infrastructure.persistence.generation.engine import OutlineEntry
+from rag.infrastructure.storage.artefact_content_store import tenant_prefix
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,7 +173,9 @@ async def load_section_text(ctx: RunContext, section_id: UUID) -> str:
 
     ``""`` where the section has no version (a gap or a failure). The row is read in the run's
     tenant, the object only under that tenant's prefix, and its bytes must hash to the stored
-    digest (ASV-4), else ``ContentUnavailable``. A section of another artefact is ``RunGone``.
+    digest (ASV-4), else ``ContentIntegrityFailure`` (a digest mismatch or a reference outside
+    the tenant's prefix: permanent) or ``ContentUnavailable`` (any other cause: retryable). A
+    section of another artefact is ``RunGone``.
     """
     s = ctx.services
 
@@ -189,10 +192,12 @@ async def load_section_text(ctx: RunContext, section_id: UUID) -> str:
     if found is None:
         return ""
     ref, digest = found
+    if not ref.startswith(tenant_prefix(ctx.tenant_id)):
+        raise ContentIntegrityFailure  # a stored reference outside the tenant: never retried
     try:
         data = await s.store.get(ctx.tenant_id, ref)
         if hashlib.sha256(data).digest() != digest:
-            raise ContentUnavailable
+            raise ContentIntegrityFailure
         return data.decode("utf-8")
     except ContentUnavailable:
         raise

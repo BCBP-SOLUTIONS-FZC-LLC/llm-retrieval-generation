@@ -55,6 +55,7 @@ from rag.application.workflows.start import (
     StartGeneration,
 )
 from rag.application.workflows.state import GetGenerationState
+from rag.domain.generation.access import RecordedCollections
 from rag.domain.generation.artefact import Artefact, ArtefactVersion
 from rag.domain.generation.facts import DocumentFact, FactConflict
 from rag.domain.generation.instruction import InstructionRefinement
@@ -133,6 +134,7 @@ class World:
         self.events: list[DomainEvent] = []
         self.audit = _Audit()
         self.scope_narrowed = False
+        self.recorded: dict[UUID, RecordedCollections] = {}  # artefact id -> its sets' collections
 
     _STATE = (
         "artefacts",
@@ -261,6 +263,9 @@ class WorldRuns:
         a = self.w.artefacts.get(artefact_id)
         return None if a is None else replace(a)
 
+    async def recorded_collection_ids(self, tx: Any, artefact_id: UUID) -> RecordedCollections:
+        return self.w.recorded.get(artefact_id, RecordedCollections())
+
     async def save_artefact_status(self, tx: Any, artefact: Artefact) -> None:
         self.w.artefacts[artefact.id] = replace(artefact)
 
@@ -382,6 +387,9 @@ class WorldReads:
     async def get_artefact(self, tx: Any, artefact_id: UUID) -> Artefact | None:
         a = self.w.artefacts.get(artefact_id)
         return None if a is None else replace(a)
+
+    async def recorded_collection_ids(self, tx: Any, artefact_id: UUID) -> RecordedCollections:
+        return self.w.recorded.get(artefact_id, RecordedCollections())
 
 
 class WorldRegen:
@@ -714,11 +722,12 @@ class WfRig:
         profile: Any = None,
         packs_kw: dict[str, Any] | None = None,
         entitlements: Any = None,
+        salt: str = "",
     ) -> None:
         self.world = World()
         self.tx, self.events = WorldTx(self.world), WorldEvents(self.world)
         self.gw = WfGateway()
-        self.base = Rig(gateway=self.gw)
+        self.base = Rig(gateway=self.gw, salt=salt)
         self.packs = self.base.packs
         self.packs.bundle = bundle(
             profile or section_profile(),
@@ -738,7 +747,7 @@ class WfRig:
             self.events, clock, self.cfg,
         )  # fmt: skip
         self.audit = AppendAuditEntry(self.world.audit)
-        self.lifecycle = RunLifecycle(self.tx, self.writes, self.audit, clock)
+        self.lifecycle = RunLifecycle(self.tx, self.writes, self.audit, clock, events=self.events)
         self.complete = CompleteGeneration(
             self.tx, self.writes, self.store, self.audit, self.events, clock,
             MarkVersionsSuperseded(self.regen),  # type: ignore[arg-type]
@@ -785,7 +794,9 @@ class WfRig:
             self.scope,
             clock,  # type: ignore[arg-type]
         )
-        self.refiner = InstructionRefiner(self.gw, enabled=True, deadline_seconds=3.0)
+        self.refiner = InstructionRefiner(
+            self.gw, enabled=True, deadline_seconds=3.0, principal_hash_salt=salt
+        )
         self.regenerate_document = RegenerateDocument(
             deps, self.admit, self.writes, self.runs.find_run_by_workflow_id,
             self.runs.lock_workflow_id, self.events, starter,

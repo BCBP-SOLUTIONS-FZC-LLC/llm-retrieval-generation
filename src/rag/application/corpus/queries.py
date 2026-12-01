@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from rag.application.corpus.commands import CollectionQuery, ListCollectionsQuery, ListGrantsQuery
 from rag.application.corpus.dtos import (
     CollectionDto,
@@ -12,7 +14,15 @@ from rag.application.corpus.dtos import (
 from rag.application.corpus.mappers import to_collection_dto
 from rag.application.corpus.ports import CorpusRepositories, ScopeResolver
 from rag.application.shared.ports import TransactionRunner, TxHandle
-from rag.domain.corpus.errors import CollectionNotFound
+from rag.domain.corpus.errors import CollectionNotFound, ListTimedOut
+
+LIST_TIMEOUT_SECONDS = 3
+"""How long the P-1 list read may take (§14.3).
+
+``PG_STATEMENT_TIMEOUT`` stays at the library's 30 s: the API process also runs consumers that
+may legitimately run longer. Cancelling here frees the caller, not the server statement (that runs
+on to the statement timeout).
+"""
 
 
 class ListCollections:
@@ -40,7 +50,11 @@ class ListCollections:
                 [to_collection_dto(c, active.get(c.id)) for c in rows], query.limit, query.offset
             )
 
-        return await self._tx.run_in_tx(work, read_only=True)
+        try:
+            async with asyncio.timeout(LIST_TIMEOUT_SECONDS):
+                return await self._tx.run_in_tx(work, read_only=True)
+        except TimeoutError:
+            raise ListTimedOut from None
 
 
 class GetCollection:

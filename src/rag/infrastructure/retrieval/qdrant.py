@@ -18,7 +18,7 @@ from rag.corpusscope import (
     QdrantScopedReader,
     ScopeToken,
 )
-from rag.corpusscope.model import TYPE_REFERENCE
+from rag.corpusscope.model import TYPE_REFERENCE, TYPE_TENANT
 from rag.domain.retrieval.candidate import Candidate
 from rag.domain.retrieval.plan import StructuralFilters
 from rag.domain.retrieval.scope import ResolvedScope
@@ -30,21 +30,27 @@ log = get_logger(__name__)
 _last_missing_logged = float("-inf")
 
 
-def _reference_not_loaded(missing: PhysicalCollectionMissing) -> None:
-    """A ``reference`` collection with no vector collection is an empty corpus (SCOPE-12).
+def _not_loaded(missing: PhysicalCollectionMissing) -> bool:
+    """Whether a missing vector collection is an empty corpus (SCOPE-12); logged once a minute.
 
-    The seed (migration ``0005``) makes the row exist for every tenant from the start, but the
-    platform loads the corpus only when it decides to (COL-3, COL-5), so until then Qdrant has no
-    collection of that name. Anything else that is missing is a fault and is not handled here.
-    Logged at most once a minute: it is true of every search until the corpus is loaded.
+    A ``reference`` collection exists as a row for every tenant from the start (migration ``0005``)
+    but is loaded only when the platform decides to (COL-3, COL-5); a ``tenant`` collection is
+    created ``active`` before any document is indexed (#67). Both are empty until then. A tender
+    collection that has an active generation and no vectors is an Ingestion inconsistency: it is
+    a fault for the request, never a failure of Qdrant, so the caller raises it after the breaker.
+    Logged at most once a minute: it is true of every search until something is loaded.
     """
     global _last_missing_logged  # noqa: PLW0603 - a process-wide throttle, like the cache's
-    if missing.collection_type != TYPE_REFERENCE:
-        raise missing
+    if missing.collection_type not in (TYPE_REFERENCE, TYPE_TENANT):
+        return False
     now = time.monotonic()
     if now - _last_missing_logged >= LOG_EVERY_SECONDS:
         _last_missing_logged = now
-        log.warning("reference_collection_not_loaded", collection_id=str(missing.collection_id))
+        log.warning(
+            f"{missing.collection_type}_collection_not_loaded",
+            collection_id=str(missing.collection_id),
+        )
+    return True
 
 
 def _token(scope: ResolvedScope) -> ScopeToken:
@@ -105,6 +111,8 @@ class QdrantDenseSearch:
             raise SearchHalfError("the vector store is not configured")
         token, now, weights = _token(scope), self._clock(), scope.weights()
 
+        faulty: list[PhysicalCollectionMissing] = []
+
         async def fan_out() -> list[tuple[UUID, list[DenseHit]]]:
             async def one(cid: UUID) -> tuple[UUID, list[DenseHit]]:
                 try:
@@ -116,9 +124,12 @@ class QdrantDenseSearch:
                         now=now,
                         document_roles=filters.document_roles,
                         language=filters.language,
+                        # only when set: the reader's keyword exists for that case alone
+                        **({"document_ids": filters.document_ids} if filters.document_ids else {}),
                     )
                 except PhysicalCollectionMissing as missing:
-                    _reference_not_loaded(missing)  # re-raises unless it is the reference
+                    if not _not_loaded(missing):
+                        faulty.append(missing)  # an answer about one collection (#43)
                     return cid, []
                 return cid, hits
 
@@ -130,6 +141,8 @@ class QdrantDenseSearch:
             )
         except Exception as exc:
             raise half_failure("dense search failed", exc) from exc
+        if faulty:  # after the breaker: it is not an outage of the store every tenant shares
+            raise SearchHalfError("a collection has no vector collection") from faulty[0]
         scored: list[tuple[float, Candidate]] = []
         for cid, hits in per_collection:
             for hit in hits:
@@ -143,7 +156,8 @@ class QdrantDenseSearch:
 class QdrantPointInspector:
     """``PointInspector``: scoped counts for the required-input check (§6.9).
 
-    The 200 ms timeout and the Qdrant breaker are the dense search's (§14.3).
+    The 200 ms timeout is the dense search's (§14.3); the breaker is the inspector's own (#43), so a
+    failing count cannot open the one the search uses.
     """
 
     def __init__(
@@ -167,6 +181,8 @@ class QdrantPointInspector:
             raise SearchHalfError("the vector store is not configured")
         token, now = _token(scope), self._clock()
 
+        faulty: list[PhysicalCollectionMissing] = []
+
         async def total() -> int:
             async def one(cid: UUID) -> int:
                 try:
@@ -174,12 +190,16 @@ class QdrantPointInspector:
                         token, cid, now=now, entity_type=entity_type, document_role=document_role
                     )
                 except PhysicalCollectionMissing as missing:
-                    _reference_not_loaded(missing)  # re-raises unless it is the reference
+                    if not _not_loaded(missing):
+                        faulty.append(missing)  # an answer about one collection (#43)
                     return 0
 
             return sum(await asyncio.gather(*(one(c.id) for c in scope.searchable)))
 
         try:
-            return await self._breaker.call(lambda: asyncio.wait_for(total(), SEARCH_TIMEOUT))
+            counted = await self._breaker.call(lambda: asyncio.wait_for(total(), SEARCH_TIMEOUT))
         except Exception as exc:
             raise SearchHalfError("point count failed") from exc
+        if faulty:
+            raise SearchHalfError("a collection has no vector collection") from faulty[0]
+        return counted

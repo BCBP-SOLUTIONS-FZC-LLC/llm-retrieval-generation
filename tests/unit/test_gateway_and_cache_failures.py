@@ -23,6 +23,7 @@ from rag.infrastructure.cache.valkey import ValkeyCache, build_cache
 from rag.infrastructure.config import Settings
 from rag.infrastructure.gateway.client import HttpModelGateway
 from rag.infrastructure.iam import tac4
+from rag.infrastructure.tender.packs import pack_key
 
 CTX = GatewayContext(plan="pro", residency_mode="standard", preferred_model=None)
 
@@ -195,7 +196,7 @@ async def test_profile_cache_drops_the_latest_entry_of_the_domain() -> None:
     t = uuid4()
     client = FakeValkey([])
     assert await ValkeyProfileCache(client).invalidate(t, "d", "l", "c") is None
-    assert client.deleted == [f"{t}:pack:d:current"]
+    assert client.deleted == [pack_key(t, "d", None)]  # the key ValkeyPackCache writes (#57)
 
 
 async def test_placement_cache_deletes_the_one_key() -> None:
@@ -398,3 +399,50 @@ async def test_every_cache_failure_is_counted_by_operation_even_when_the_log_is_
     await cache.get("k")
     await cache.set("k", "v", 5)
     assert seen == ["get", "get", "set"]
+
+
+class ScanningRedis:
+    """``scan_iter`` and ``unlink`` as redis-py exposes them, over a fixed key list."""
+
+    def __init__(self, keys: list[str], fail_after: int | None = None) -> None:
+        self.keys, self.matches, self.unlinked = keys, [], []
+        self.fail_after = fail_after
+
+    async def scan_iter(self, match: str, count: int = 0) -> AsyncIterator[str]:
+        self.matches.append(match)
+        for k in self.keys:
+            yield k
+
+    async def unlink(self, *keys: str) -> int:
+        if self.fail_after is not None and len(self.unlinked) >= self.fail_after:
+            raise ConnectionError
+        self.unlinked.append(list(keys))
+        return len(keys)
+
+
+async def test_evicting_a_tenant_scans_its_prefix_and_unlinks_in_batches() -> None:
+    """§21.1: ``{tenant}:*`` only (every key is tenant-prefixed), 500 at a time, never ``KEYS``."""
+    t = uuid4()
+    cache = ValkeyCache("redis://localhost:1/0")
+    client = ScanningRedis([f"{t}:rset:{i}" for i in range(1_200)])
+    cache._client = client  # type: ignore[assignment]
+    assert await cache.evict_tenant(t) == 1_200
+    assert client.matches == [f"{t}:*"]
+    assert [len(b) for b in client.unlinked] == [500, 500, 200]
+
+
+async def test_evicting_a_tenant_with_no_keys_deletes_nothing() -> None:
+    cache = ValkeyCache("redis://localhost:1/0")
+    client = ScanningRedis([])
+    cache._client = client  # type: ignore[assignment]
+    assert await cache.evict_tenant(uuid4()) == 0 and client.unlinked == []
+
+
+async def test_a_failed_eviction_never_raises_and_reports_what_it_deleted() -> None:
+    """The offboarding has committed: a Valkey outage costs at most the longest TTL (24 h)."""
+    t = uuid4()
+    cache = ValkeyCache("redis://localhost:1/0")
+    cache._client = ScanningRedis([f"{t}:k{i}" for i in range(700)], fail_after=1)  # type: ignore[assignment]
+    assert await cache.evict_tenant(t) == 500  # the first batch went, the second failed
+    cache._client = BrokenRedis()  # type: ignore[assignment]
+    assert await cache.evict_tenant(t) == 0

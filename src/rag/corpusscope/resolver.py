@@ -30,7 +30,7 @@ from rag.corpusscope.model import (
     Principal,
     ScopeRequest,
 )
-from rag.corpusscope.ports import CollectionStore, ScopeCache, TenderAccess
+from rag.corpusscope.ports import CollectionStore, GrantProjector, ScopeCache, TenderAccess
 from rag.corpusscope.token import ScopedCollection, ScopeToken
 
 T = TypeVar("T")
@@ -53,6 +53,12 @@ DEFAULT_WEIGHTS = {
 }
 """Assumption: HLD §7.3's per-type defaults come from the Domain Profile, which this vendored
 library does not see. ``weight_override`` on the row wins."""
+
+
+MAX_PROJECTION_WRITES = 4
+MAX_LIVE_PROJECTIONS = 32
+"""CG-11 is best effort: at most this many writes run at once and this many tasks are live; past
+that a projection is dropped, never queued, so it cannot degrade the authoritative scope read."""
 
 
 def _digest(*parts: str) -> str:
@@ -81,6 +87,11 @@ class ScopeResolver:
     store_timeout_seconds: float = 0.1
     weights: dict[str, Decimal] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
+    projector: GrantProjector | None = None
+    _projections: set[asyncio.Task[None]] = field(default_factory=set, repr=False)
+    _writes: asyncio.Semaphore = field(
+        default_factory=lambda: asyncio.Semaphore(MAX_PROJECTION_WRITES), repr=False
+    )
 
     async def resolve(
         self, principal: Principal, request: ScopeRequest, *, required: Level | None = None
@@ -92,7 +103,11 @@ class ScopeResolver:
         now = self.clock()
         token, version = await self._cached(principal, request, now)
         if token is None:
-            token = await self._fresh(principal, request, now)
+            answers: dict[UUID, tuple[Level | None, datetime]] = {}
+            try:
+                token = await self._fresh(principal, request, now, answers)
+            finally:  # a no-access answer is an answer too (CG-5); an unread one is not recorded
+                self._project(principal, answers)
             await self._store_cache(principal, request, token, version)
         if required is not None and token.level < required:
             raise ScopeLevelInsufficient(f"requires {required.label}, holds {token.level.label}")
@@ -193,8 +208,45 @@ class ScopeResolver:
                 last = exc
         raise outage("grant state could not be read") from last
 
+    def _project(
+        self, principal: Principal, answers: dict[UUID, tuple[Level | None, datetime]]
+    ) -> None:
+        """Hand one resolution's TAC-4 answers to the projector in a background task (CG-11).
+
+        Never awaited by the request, and never raises into it: a failed, slow or dropped write
+        changes nothing about the resolution.
+        """
+        projector, who = self.projector, principal.principal_id
+        if projector is None or who is None or not answers:
+            return
+        if len(self._projections) >= MAX_LIVE_PROJECTIONS:
+            return  # dropped, not queued: the next uncached resolution answers again
+
+        async def run() -> None:
+            async with self._writes:
+                try:
+                    await projector.project(principal.tenant_id, who, answers)
+                except Exception:  # noqa: S110 - best effort; the projector logs ids itself
+                    pass
+
+        task = asyncio.get_running_loop().create_task(run())
+        self._projections.add(task)
+        task.add_done_callback(self._projections.discard)
+
+    async def aclose(self) -> None:
+        """Cancel and await the live projections (shutdown path)."""
+        tasks = list(self._projections)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        self._projections.clear()
+
     async def _fresh(
-        self, principal: Principal, request: ScopeRequest, now: datetime
+        self,
+        principal: Principal,
+        request: ScopeRequest,
+        now: datetime,
+        answers: dict[UUID, tuple[Level | None, datetime]] | None = None,
     ) -> ScopeToken:
         rows = await self._read(lambda: self.store.load(principal.tenant_id))
         # Defence in depth beside RLS: only this tenant's rows and the PLATFORM reference rows.
@@ -218,7 +270,7 @@ class ScopeResolver:
         tac_cache: dict[UUID, Level | None] = {}
         granted: list[tuple[CollectionRow, Level]] = []
         for row in candidates:
-            level = await self._standing(principal, request, row, tac_cache)
+            level = await self._standing(principal, request, row, tac_cache, answers)
             if level is not None:
                 granted.append((row, level))
 
@@ -253,6 +305,7 @@ class ScopeResolver:
         request: ScopeRequest,
         row: CollectionRow,
         tac_cache: dict[UUID, Level | None],
+        answers: dict[UUID, tuple[Level | None, datetime]] | None = None,
     ) -> Level | None:
         if row.type == TYPE_REFERENCE:
             return Level.SEARCH
@@ -275,6 +328,8 @@ class ScopeResolver:
                 outage=TenderAccessUnavailable,
             )
             tac_cache[row.tender_id] = None if label is None else TAC4_LEVELS.get(label)
+        if answers is not None:
+            answers[row.id] = (tac_cache[row.tender_id], self.clock())
         return tac_cache[row.tender_id]
 
     def _scoped(self, row: CollectionRow, level: Level) -> ScopedCollection:

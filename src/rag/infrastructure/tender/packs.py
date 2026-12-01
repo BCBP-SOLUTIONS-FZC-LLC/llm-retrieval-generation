@@ -1,7 +1,8 @@
 """Domain Profile resolution against the Domain Profile Service (Tender HLD §7.3, LLD rev 2.156).
 
 Tender is the profile authority and we pull. A hit in the Valkey cache never leaves the process
-(RET-3). A miss calls the service with a 2 s timeout and two retries with backoff behind a breaker.
+(RET-3). A miss calls the service with a 2 s timeout and two retries with backoff behind a breaker,
+the whole read bounded at 2.5 s.
 
 Route: ``GET /api/v1/internal/tenants/{tenant_id}/domains/{domain}/profile``, with ``version`` on a
 pinned read (generation reads pinned, search, answers and extraction read the latest). The latest
@@ -42,6 +43,7 @@ from rag.domain.packs.profile import (
     PackVersionNotFound,
     is_domain_key,
 )
+from rag.domain.retrieval.text import digest
 from rag.infrastructure.resilience import BreakerOpen, CircuitBreaker, is_refusal
 from rag.infrastructure.tender.pack_codec import bundle_from_dict, bundle_to_dict
 
@@ -49,6 +51,8 @@ log = get_logger("rag.packs")
 PROFILE_PATH = "/api/v1/internal/tenants/{tenant}/domains/{domain}/profile"
 VERSION_NOT_FOUND = "PROFILE_VERSION_NOT_FOUND"
 TIMEOUT_SECONDS = 2.0
+TOTAL_DEADLINE_SECONDS = 2.5
+"""The whole fetch, retries and backoff included: three 2 s attempts used to be 6.4 s (#48)."""
 BACKOFF_SECONDS = (0.1, 0.3)
 
 
@@ -159,8 +163,10 @@ class HttpPackResolver:
             raise AssertionError("unreachable")
 
         try:
-            answer = await self._breaker.call(with_retries)
-        except (BreakerOpen, httpx.HTTPError, ValueError) as exc:
+            answer = await self._breaker.call(
+                lambda: asyncio.wait_for(with_retries(), TOTAL_DEADLINE_SECONDS)
+            )
+        except (BreakerOpen, httpx.HTTPError, ValueError, TimeoutError) as exc:
             log.warning("pack_resolution_failed", reason=type(exc).__name__)
             raise PackUnavailable("Tender cannot resolve the pack") from exc
         if isinstance(answer, _Refused):
@@ -180,8 +186,12 @@ class _Refused:
 
 
 def pack_key(tenant_id: UUID, identity: str, version: str | None) -> str:
-    """``{tenant}:pack:{identity}:{version}``; ``current`` is the latest-read entry (§11.1)."""
-    return f"{tenant_id}:pack:{identity}:{version or 'current'}"
+    """``{tenant}:pack:{identity-hash}:{version}``; ``current`` is the latest-read entry (§11.1).
+
+    ``identity`` is the caller's Domain key (R-3, R-6 ``domain_profile_ref``, R-7): hashed, so a key
+    listing shows no caller text (#57). Writes and the publish invalidation both come through here.
+    """
+    return f"{tenant_id}:pack:{digest(identity)}:{version or 'current'}"
 
 
 class ValkeyPackCache:

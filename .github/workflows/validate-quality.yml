@@ -71,6 +71,15 @@ jobs:
       - name: Reject non-LOCAL SET app.tenant_id (RLS-6)
         run: make rls-check
 
+      # CI-5 (ERR-1): LLD 24, the route map, the error enum and the OpenAPI must agree.
+      - name: Error contract check (CI-5)
+        run: make error-contract-check
+
+      # LLD 5.1 and 4.11: every hosted route has exactly one operation; a migration never resets
+      # active_index_generation or purge_epoch. Neither needs Docker.
+      - name: Route coverage and migration guard
+        run: make route-check migration-guard
+
       - name: Format check
         run: make fmt-check
 

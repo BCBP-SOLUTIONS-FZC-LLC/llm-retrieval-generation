@@ -20,7 +20,13 @@ from rag.application.corpus.events import (
     collection_provisioned,
     collection_status_changed,
 )
-from rag.application.corpus.ports import Clock, CorpusRepositories, ScopeInvalidator, utc_now
+from rag.application.corpus.ports import (
+    Clock,
+    CorpusRepositories,
+    ScopeInvalidator,
+    TenantCacheEvictor,
+    utc_now,
+)
 from rag.application.shared.events import EventPublisher
 from rag.application.shared.ports import TransactionRunner, TxHandle
 from rag.domain.corpus.collection import COLLECTION_NAMESPACE, Collection
@@ -77,12 +83,47 @@ class _Base:
 class ApplyTenantState(_Base):
     """``tenant_state`` consumer: freeze, or restore ``status_before_freeze`` (COL-12, TL-2)."""
 
-    async def execute(self, tenant_id: UUID, status: str, cause: str | None = None) -> TenantAction:
+    async def is_stale(self, tenant_id: UUID, changed_at: datetime) -> bool:
+        """Say whether this delivery is older than the newest freeze or restore applied (OQ-121).
+
+        Strictly older: an equal time is not stale.
+
+        A read, for the consumer to ask before it pauses any run. ``execute`` decides again under
+        the tenant's lock, so a race between two deliveries is settled there, not here.
+        """
+
+        async def read(tx: TxHandle) -> bool:
+            mark = await self._r.state_watermarks.get(tx, tenant_id)
+            return mark is not None and changed_at < mark
+
+        return await self._tx.run_in_tx(read, read_only=True)
+
+    async def is_served(self, tenant_id: UUID) -> bool:
+        """Say whether the tenant is neither frozen nor purged (no ``tenant_lifecycle`` row)."""
+
+        async def read(tx: TxHandle) -> bool:
+            return await self._r.lifecycle.get(tx, tenant_id) is None
+
+        return await self._tx.run_in_tx(read, read_only=True)
+
+    async def execute(
+        self,
+        tenant_id: UUID,
+        status: str,
+        cause: str | None = None,
+        changed_at: datetime | None = None,
+    ) -> TenantAction:
         """Apply IAM's ``status``; ``past_due``, ``cancelled`` and ``offboarded`` change nothing.
 
+        ``changed_at`` is IAM's time of the change. IAM's queues are not ordered, and its
+        ``changed_at`` is monotonic per tenant (Org & Membership LLD EVT-16), so a delivery
+        strictly older than the newest freeze or restore applied is dropped, and an equal one is
+        applied (OQ-121). Only a freeze or a restore moves the watermark: a status that changes
+        nothing here must not make an older restore stale. ``None`` skips the guard.
+
         The action returned is the one that was applied: ``IGNORE`` for a purged tenant, whose row
-        is terminal, so a caller that follows a reactivation (the runs it paused) does not act for
-        a tenant that is gone.
+        is terminal, and for a stale delivery, so a caller that follows a reactivation (the runs
+        it paused) does not act for a tenant that is gone or for a change that did not happen.
         """
         action = action_for_status(status)
         if action is TenantAction.IGNORE:
@@ -92,6 +133,10 @@ class ApplyTenantState(_Base):
             row = await self._r.lifecycle.get(tx, tenant_id, lock=True)
             if row is not None and row.purged:  # terminal: a late reactivation changes nothing
                 return False
+            if changed_at is not None and not await self._r.state_watermarks.claim(
+                tx, tenant_id, changed_at
+            ):
+                return False  # older than what is applied: the newer delivery's outcome stands
             rows = await self._r.collections.list_by_tenant(tx, tenant_id)
             if action is TenantAction.FREEZE:
                 for c in rows:
@@ -120,9 +165,26 @@ class ApplyTenantState(_Base):
 class OffboardTenant(_Base):
     """``tenant_offboarding`` phase one: collections to `purging`, lifecycle to `purged` (EVT-15).
 
-    Reference collections are never the tenant's, so they are excluded (SCOPE-9). Nothing is
+    After the commit it also drops every Valkey entry of the tenant (§21.1): cached retrieval sets,
+    refined queries and query embeddings are tenant content, and would otherwise outlive the tenant
+    by their TTL, up to 24 hours.
+
+    Reference collections are never the tenant's, so they are excluded (SCOPE-9). No row is
     deleted here: phase two is ``PurgeTenantCorpus`` after the soak.
     """
+
+    def __init__(
+        self,
+        tx: TransactionRunner,
+        repos: CorpusRepositories,
+        events: EventPublisher,
+        *,
+        clock: Clock = utc_now,
+        scope_cache: ScopeInvalidator | None = None,
+        tenant_cache: TenantCacheEvictor | None = None,
+    ) -> None:
+        super().__init__(tx, repos, events, clock=clock, scope_cache=scope_cache)
+        self._tenant_cache = tenant_cache
 
     async def execute(self, tenant_id: UUID, cause: str | None = None) -> None:
         """One transaction; a repeat changes nothing and keeps the first ``changed_at``."""
@@ -144,6 +206,8 @@ class OffboardTenant(_Base):
 
         await self._tx.run_in_tx(work)
         await self._scope_changed(tenant_id)
+        if self._tenant_cache is not None:  # every entry, the scope version included
+            await self._tenant_cache.evict_tenant(tenant_id)
 
 
 class PurgeTenantCorpus:

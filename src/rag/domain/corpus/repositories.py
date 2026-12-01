@@ -10,7 +10,7 @@ from uuid import UUID
 from rag.domain.corpus.collection import Collection
 from rag.domain.corpus.grant import CollectionGrant
 from rag.domain.corpus.index_generation import IndexGeneration
-from rag.domain.corpus.retention import RetentionPolicy
+from rag.domain.corpus.retention import RetentionChange, RetentionPolicy
 from rag.domain.corpus.tenant_lifecycle import TenantLifecycle
 from rag.domain.shared.enums import CollectionType
 
@@ -28,6 +28,12 @@ class CollectionRepository(Protocol):
         self, tx: Tx, tenant_id: UUID, tender_id: UUID, type_: CollectionType, *, lock: bool = False
     ) -> list[Collection]:
         """Every non-superseded row of ``(tenant, tender, type)``, whatever ``restricted``."""
+        ...
+
+    async def lock_tender_slot(
+        self, tx: Tx, tenant_id: UUID, tender_id: UUID, type_: CollectionType
+    ) -> None:
+        """Transaction-scoped advisory lock on ``(tenant, tender, type)``: serialises C-I1."""
         ...
 
     async def list_by_tenant(self, tx: Tx, tenant_id: UUID) -> list[Collection]:
@@ -80,10 +86,10 @@ class IndexGenerationRepository(Protocol):
         """The ``active`` generation, or ``None``."""
         ...
 
-    async def latest_retired_before(
-        self, tx: Tx, collection_id: UUID, generation: int
+    async def retired_by_activation(
+        self, tx: Tx, collection_id: UUID, activated_at: datetime, generation: int
     ) -> int | None:
-        """The highest retired generation below ``generation`` (a repeat C-I4's ``previous``)."""
+        """The generation retired in the transaction that activated ``generation`` (LD-94)."""
         ...
 
     async def insert(self, tx: Tx, generation: IndexGeneration) -> None:
@@ -128,6 +134,10 @@ class RetentionRepository(Protocol):
         """Update ``WHERE record_version = expected``; the stored row, or ``None`` when stale."""
         ...
 
+    async def record_change(self, tx: Tx, change: RetentionChange) -> None:
+        """RP-5: append one ``retention_policy_history`` row, in the caller's transaction."""
+        ...
+
 
 class TenderDepartmentsRepository(Protocol):
     """``tender_departments``: the departments Tender says work on a Tender or share it."""
@@ -167,4 +177,20 @@ class TenantLifecycleRepository(Protocol):
 
     async def delete(self, tx: Tx, tenant_id: UUID) -> None:
         """Delete a ``frozen`` row on reactivation (TL-2)."""
+        ...
+
+
+class TenantStateWatermarkRepository(Protocol):
+    """``tenant_state_watermarks``: IAM's ``changed_at`` of the newest applied freeze or restore."""
+
+    async def get(self, tx: Tx, tenant_id: UUID) -> datetime | None:
+        """The watermark, or ``None`` when no freeze or restore has been applied yet."""
+        ...
+
+    async def claim(self, tx: Tx, tenant_id: UUID, at: datetime) -> bool:
+        """Move the watermark to ``at`` and return ``True``, unless ``at`` is strictly older.
+
+        Atomic, and it holds the tenant's row until the transaction ends, so two deliveries for the
+        same tenant (even the first ever) are applied one after the other, never side by side.
+        """
         ...

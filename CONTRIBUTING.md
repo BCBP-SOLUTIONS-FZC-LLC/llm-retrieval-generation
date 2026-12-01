@@ -25,7 +25,7 @@ make run        # start the API on :8080
 To run the full CI set (needs Docker):
 
 ```bash
-make ci         # lock-check + fmt-check + lint + typecheck + rls-check + swag-check + test-ci + build
+make ci         # lock-check + fmt-check + lint + typecheck + rls-check + error-contract-check + route-check + migration-guard + rules-check + swag-check + dbml-check + test-ci + build
 make test-e2e   # real app over a real RLS Postgres
 ```
 
@@ -200,7 +200,7 @@ Base new branches off the latest `main`. Long-running integration branches are u
 
 ## Pull request checklist
 
-- [ ] `make ci` passes locally — `lock-check`, `fmt-check`, `lint`, `typecheck`, `rls-check`, `swag-check`, `test-ci` and `build`, mirroring CI
+- [ ] `make ci` passes locally — `lock-check`, `fmt-check`, `lint`, `typecheck`, `rls-check`, `error-contract-check`, `route-check`, `migration-guard`, `rules-check`, `swag-check`, `dbml-check`, `test-ci` and `build`, mirroring CI
 - [ ] `make cover-check` if you added or removed code in a thinly covered module (the gate is 95%)
 - [ ] `make test-e2e` passes if you touched a route, middleware, migration or the app factory
 - [ ] New public functions have type annotations and docstrings

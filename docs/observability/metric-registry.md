@@ -26,6 +26,8 @@ Not constructed here. `platform-fastapicommon` records `platform_http_*` and bui
 | `refiner_latency_seconds` | histogram | `refiner` (`query`, `instruction`) | Refiner call latency; the query refiner's budget is 150 ms, the instruction refiner's 3 s |
 | `retrieval_cache_hit_ratio` | gauge | — | Running hit ratio of the retrieval-set cache |
 | `cache_failure_total` | counter | `op` (`get`, `set`) | A Valkey failure, counted every time (the log line is once per outage, at most once a minute); the cache is bypassed, so a rise means every search is paying the source. Not in LLD §16.2: recorded as a deviation in `docs/implementation-plan.md` |
+| `residency_denial_total` | counter | — | The Gateway's `residency_capacity` refusal on a call made for a `strict` tenant (input of `LLMResidencyDenial`, an addition, not an LLD name) |
+| `scope_violation_total` | counter | `reason` (`not_a_token`, `foreign_collection`) | A SCOPE-1 guard in `corpusscope/filters.py` fired before raising (input of `LLMScopeResolutionRaise`; "no active index generation" is not counted; API pods only) |
 
 ### Generation and verification (`observability/generation_metrics.py`)
 
@@ -48,6 +50,8 @@ Not constructed here. `platform-fastapicommon` records `platform_http_*` and bui
 | `draft_verified_seconds` | histogram | — | R-3: draft to verdict frame |
 | `extraction_duration_seconds` | histogram | — | R-4 duration |
 | `verdict_frame_delivered_ratio` | gauge | — | Running share of verdict frames delivered |
+
+`answer_first_token_seconds`, `answer_verified_seconds`, `draft_verified_seconds` and `extraction_duration_seconds` use `SLO_BUCKETS` (generation_metrics.py), not the platform's default, which stops at 10 s and has no 2.5, 6, 20 or 90: the SLI recording rules (`deploy/prometheus/llm-slo.rules.yaml`) read the bucket at each SLO edge (`le` is rendered `2.5`, `6.0`, `20.0`, `90.0`).
 
 ### Workflows (`observability/workflow_metrics.py`)
 

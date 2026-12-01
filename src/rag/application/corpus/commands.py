@@ -48,6 +48,14 @@ class MigrationResultCommand:
 
 
 @dataclass(frozen=True, slots=True)
+class RetryMigrationCommand:
+    """Operator retry of a ``migration_failed`` promotion target (a CLI, never a route)."""
+
+    tenant_id: UUID
+    collection_id: UUID
+
+
+@dataclass(frozen=True, slots=True)
 class PutRetentionCommand:
     """P-6. No ``record_version`` means create."""
 

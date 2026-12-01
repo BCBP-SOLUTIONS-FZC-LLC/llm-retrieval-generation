@@ -62,15 +62,23 @@ class Settings(PlatformSettings):
     context_user_input_max_fraction: Fraction = 0.10
     provenance_excerpt_chars: PosInt = 240
     completeness_partial_threshold: Unit = 0.70
-    fanout_max_per_document: PosInt = 5
-    activity_start_to_close_seconds: PosInt = 600
-    activity_heartbeat_seconds: PosInt = 30
-    activity_max_attempts: PosInt = 3
-    fanout_max_per_tenant: PosInt = 10
+    # The nine settings below (to replica_lag_window_seconds) are declared and read by nothing in
+    # this service (docs/remaining-work.md row 41). They stay: six are LLD 17 variables the
+    # Worker Pool reads from this contract (docs/worker-pool-contract.md), and a setting removed
+    # here would make the Pool's configuration disagree with the LLD.
+    fanout_max_per_document: PosInt = 5  # read by the Worker Pool (WP-7, worker-pool-contract.md)
+    activity_start_to_close_seconds: PosInt = 600  # read by the Worker Pool (WP-13, same contract)
+    activity_heartbeat_seconds: PosInt = 30  # read by the Worker Pool (WP-13, same contract)
+    activity_max_attempts: PosInt = 3  # read by the Worker Pool (WP-13, same contract)
+    fanout_max_per_tenant: PosInt = 10  # read by the Worker Pool (WP-7, worker-pool-contract.md)
+    # Declared for the Worker Pool, but no owner yet: WP-14 / LLD 20 OQ-48 say the cross-tenant
+    # bound is nobody's. Read by nothing until OQ-48 names one.
     fanout_max_global: PosInt = 100
     review_gate_days: PosInt = 30
-    conflict_report_max: PosInt = 50
-    refinement_retention_days: PosInt | None = None  # deliberately unset (D-28, OQ-20)
+    conflict_report_max: PosInt = (
+        50  # deferred: LD-64 (the corpus-wide conflict check is not built)
+    )
+    refinement_retention_days: PosInt | None = None  # intentionally unset (D-28, OQ-20)
     dr_mode: bool = False
     promotion_timeout_seconds: PosInt = 86400
     tenant_purge_soak_days: PosInt = 7
@@ -89,6 +97,8 @@ class Settings(PlatformSettings):
     page_limit_default: PosInt = 100
     page_limit_max: PosInt = 500
     extraction_sync_timeout_seconds: PosInt = 90
+    # deferred: no replica routing is built, lexical reads use the primary (LLD 4.9;
+    # docs/implementation-plan.md, slice 3 deviation 8)
     replica_lag_window_seconds: PosInt = 30
 
     # --- retrieval slice (design defaults, CFG-1; not LLD §17 variables) ---------------------
@@ -199,15 +209,35 @@ class Settings(PlatformSettings):
     document_queue_url: str = ""  # llm-document-rag-q
     domainprofile_queue_url: str = ""  # domainprofile-llm-invalidate-q
     iam_membership_queue_url: str = (
-        ""  # membership-rag-q: TenantStateChanged + TenantMembershipsPurged
+        ""  # membership-rag-q: TenantStateChanged + TenantMembershipsPurged + MembershipRevoked
     )
     tender_queue_url: str = ""  # tender-rag-q
     usage_queue_url: str = ""  # usage-rag-q
+    # LD-110: the progress forwarder. The queue name is ours and assumed; both must be set to run.
+    stream_queue_url: str = ""  # llm-generation-stream-q, a subscriber of llm-generation-events
+    stream_base_url: str = ""  # the Workflow Stream Gateway; route in forwarder.py
     # LD-86: a message dead-letters at the fourth receive. eventcommon forwards a message whose
     # receive count *exceeds* this value, so 3 makes the fourth receive the one that is
     # forwarded; the queue's own redrive policy (five) is the backstop.
     sqs_max_receive_count: PosInt = 3
     quota_resume_batch_size: PosInt = 10  # LD-70: a value the LLD leaves open
+    # QR-3 (LLD §4.6.1): the secret salt of ``principal_hash`` on the refinement tables. Empty keeps
+    # the unsalted hash of tenant and principal (a deployment that sets none is no worse than
+    # before); set, the hash is a keyed HMAC, so a cohort can still be counted but a principal
+    # cannot be re-identified from the table alone. Never log it.
+    principal_hash_salt: str = ""
+    # Completion-pass settings (rev 2.179), each a design default and not an LLD §17 variable.
+    # #5: the Valkey socket connect and read timeout, so a hung cache is a miss in milliseconds, not
+    # the request timeout. Must stay far below ``request_timeout_seconds``.
+    valkey_timeout_ms: PosInt = 250
+    # #72: R-4 checks S3 before it spends model money; the probe result is cached per process.
+    extraction_s3_probe_timeout_seconds: PosFloat = 1.0
+    extraction_s3_probe_ttl_seconds: PosInt = 10
+    # #90: a tier-1 correction is applied only at or above this span overlap and with at least this
+    # many content tokens. UNMEASURED defaults (like LLD §8.1's other thresholds): tightening is
+    # the conservative direction, because a wrong correction lifts the evidence tier.
+    verification_correction_min_overlap: Fraction = 0.75
+    verification_correction_min_content_tokens: PosInt = 5
     # This service's own service-account id on system-initiated audit entries (§4.6.3, OQ-108).
     service_account_id: str = "00000000-0000-7000-8000-4c4c4d000010"
     processed_events_retention_days: PosInt = 8

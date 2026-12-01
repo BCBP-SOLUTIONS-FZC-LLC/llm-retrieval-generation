@@ -42,6 +42,7 @@ from rag.domain.shared.enums import (
     SectionState,
 )
 from rag.domain.shared.errors import DomainError, ErrorCode
+from rag.domain.shared.identity import RequestIdentity
 
 
 class World:
@@ -245,8 +246,8 @@ async def test_a9_bytes_that_hash_correctly_but_are_not_utf8_are_503() -> None:
     assert err.value.code is ErrorCode.ARTEFACT_CONTENT_UNAVAILABLE
 
 
-async def test_a9_free_standing_answer_resolves_with_a_tenant_wide_scope() -> None:
-    """ART-1/AS-4: no tender, section addressed by id; scope target carries no tender."""
+async def test_a9_free_standing_answer_with_nothing_recorded_is_the_creators_alone() -> None:
+    """ART-1/ART-10/AS-4: no tender, section addressed by id; nothing recorded, so the creator."""
     w = World()
     answer = make_artefact(tender_id=None, kind=ArtefactKind.ANSWER)
     sec = make_section(answer.id, tender_section_ref=None)
@@ -259,7 +260,12 @@ async def test_a9_free_standing_answer_resolves_with_a_tenant_wide_scope() -> No
         identity(), answer.id, str(sec.id), 1
     )
     assert dto.content == "a"
-    assert w.scope.calls[-1][1].tender_id is None
+    assert w.scope.calls[-1][1].tender_id is None  # the creator's own scope check, nothing else
+    with pytest.raises(DomainError) as err:  # a colleague is not the creator (#102)
+        await GetSectionVersionContent(w.tx, w.repo, w.scope, w.store).execute(
+            RequestIdentity(tenant_id=TENANT, principal_id=uuid4()), answer.id, str(sec.id), 1
+        )
+    assert err.value.code is ErrorCode.ARTEFACT_NOT_FOUND
 
 
 # --- R-5 -----------------------------------------------------------------------------------

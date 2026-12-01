@@ -21,6 +21,7 @@ from rag.application.generation.flow import (
     AsyncReplayed,
     profile_parts,
     request_hash,
+    tender_value_parts,
 )
 from rag.application.retrieval.scope import ScopeSpec
 from rag.application.workflows.entitlements import DedicatedQueueChoice
@@ -103,6 +104,8 @@ class StartGenerationCommand:
     correlation_id: str = ""
     domain: str | None = None
     profile_version: str | None = None
+    regime: str | None = None
+    structure: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +121,8 @@ class StartExtractionCommand:
     recipients: tuple[Recipient, ...] = ()
     correlation_id: str = ""
     domain: str | None = None
+    regime: str | None = None
+    structure: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,6 +274,7 @@ class StartGeneration(_AsyncStart):
             cmd.requested_mode.value,
             cmd.outline_gate,
             *profile_parts(cmd.domain, cmd.profile_version),
+            *tender_value_parts(cmd.regime, cmd.structure),
         )
         return await self.run(
             identity,
@@ -289,6 +295,8 @@ class StartGeneration(_AsyncStart):
                 recipients=cmd.recipients,
                 domain=cmd.domain,
                 pinned_pack_version=cmd.profile_version,
+                regime=cmd.regime,
+                structure=cmd.structure,
             ),
             WORKFLOW_GENERATION,
         )
@@ -317,6 +325,7 @@ class StartAsyncExtraction(_AsyncStart):
             sorted(map(str, scope.collection_ids)),
             sorted(scope.collection_types),
             *profile_parts(cmd.domain),
+            *tender_value_parts(cmd.regime, cmd.structure),
         )
         extras = {"schema_ref": cmd.schema_ref}
         if cmd.trigger_document_version_id is not None:
@@ -341,6 +350,8 @@ class StartAsyncExtraction(_AsyncStart):
                 extras=extras,
                 recipients=cmd.recipients,
                 domain=cmd.domain,
+                regime=cmd.regime,
+                structure=cmd.structure,
             ),
             WORKFLOW_EXTRACTION,
         )

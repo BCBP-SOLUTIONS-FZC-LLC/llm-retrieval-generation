@@ -42,3 +42,35 @@ def test_lifespan_closes_cleanly_and_can_restart(make_stack: object) -> None:
     first = make_stack()  # type: ignore[operator]
     assert first.client.get("/health").status_code == 200
     first.client.__exit__(None, None, None)
+
+
+EXEMPT = {
+    "processed_events",
+    "outbox_events",
+    "outbox_dead_letters",
+    "outbox_migrations",
+    "inbox_migrations",
+    "pgcommon_migrations",
+}
+"""RLS-1: the tables without a tenant policy. PE-3 names ``processed_events`` as the only one that
+is ours to exempt; the outbox pair is eventcommon's (OBX-4) and its ``tenant_id`` is text. The
+last three are the libraries' own migration ledgers: they hold a version number and no tenant data,
+and RLS-1 did not name them (LLD rev 2.175 does)."""
+
+
+def test_pe3_every_table_in_both_databases_has_forced_rls_except_the_named_exemptions(
+    stack: Stack,
+) -> None:
+    """PE-3, RLS-1: a new table without a tenant policy fails here, not in review."""
+    for instance in ("corpus", "generation"):
+        rows = stack.sql(
+            instance,
+            "SELECT c.relname, c.relrowsecurity AS rls, c.relforcerowsecurity AS forced, "
+            "EXISTS (SELECT 1 FROM pg_policies p WHERE p.tablename = c.relname) AS policy "
+            "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+            "WHERE n.nspname = 'public' AND c.relkind = 'r'",
+        )
+        exempt = {r["relname"] for r in rows if not (r["rls"] and r["forced"] and r["policy"])}
+        assert exempt <= EXEMPT, (instance, sorted(exempt - EXEMPT))
+        guarded = {r["relname"] for r in rows} - EXEMPT
+        assert guarded, instance  # the query saw this instance's tables

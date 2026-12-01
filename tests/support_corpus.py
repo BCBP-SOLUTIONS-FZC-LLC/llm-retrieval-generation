@@ -20,7 +20,7 @@ from rag.application.shared.events import DomainEvent
 from rag.domain.corpus.collection import Collection
 from rag.domain.corpus.grant import CollectionGrant
 from rag.domain.corpus.index_generation import IndexGeneration
-from rag.domain.corpus.retention import RetentionPolicy
+from rag.domain.corpus.retention import RetentionChange, RetentionPolicy
 from rag.domain.corpus.tenant_lifecycle import TenantLifecycle, TenantState
 from rag.domain.shared.enums import CollectionStatus, CollectionType, IndexGenerationStatus
 from rag.domain.shared.identity import RequestIdentity
@@ -45,10 +45,15 @@ class State:
         self.generations: dict[tuple[UUID, int], IndexGeneration] = {}
         self.grants: list[CollectionGrant] = []
         self.retention: dict[UUID, RetentionPolicy] = {}
+        self.retention_history: list[Any] = []  # retention_policy_history, append-only
         self.lifecycle: dict[UUID, TenantLifecycle] = {}
+        self.watermarks: dict[UUID, datetime] = {}
         self.departments: dict[tuple[UUID, UUID], tuple[int, tuple[UUID, ...]]] = {}
         self.shared_departments: dict[tuple[UUID, UUID], tuple[UUID, ...]] = {}
         self.outbox: list[DomainEvent] = []
+        self.locked: list[UUID] = []  # ids read FOR UPDATE, in order (the row-lock calls)
+        self.slot_locks: list[tuple[UUID, UUID, CollectionType]] = []  # lock_tender_slot calls
+        self.now = NOW  # what the ``updated_at`` trigger stamps on an update
 
     def events(self, type_: str | None = None) -> list[DomainEvent]:
         """Committed events, optionally of one type."""
@@ -130,8 +135,16 @@ class FakeCollections:
     """``CollectionRepository``."""
 
     async def get(self, tx: State, collection_id: UUID, *, lock: bool = False) -> Collection | None:
-        """By id."""
+        """By id; ``lock`` is recorded."""
+        if lock:
+            tx.locked.append(collection_id)
         return tx.collections.get(collection_id)
+
+    async def lock_tender_slot(
+        self, tx: State, tenant_id: UUID, tender_id: UUID, type_: CollectionType
+    ) -> None:
+        """``pg_advisory_xact_lock``: recorded."""
+        tx.slot_locks.append((tenant_id, tender_id, type_))
 
     async def find_by_tender(
         self,
@@ -151,14 +164,14 @@ class FakeCollections:
         ]
 
     async def list_stalled_promotions(self, tx: State, before: datetime) -> list[Collection]:
-        """Promotion targets still provisioning, created before ``before``."""
+        """Promotion targets still provisioning whose last change is before ``before``."""
         return [
             c
             for c in tx.collections.values()
             if c.status is CollectionStatus.PROVISIONING
             and c.promoted_from is not None
-            and c.created_at is not None
-            and c.created_at < before
+            and c.updated_at is not None
+            and c.updated_at < before
         ]
 
     async def list_by_tenant(self, tx: State, tenant_id: UUID) -> list[Collection]:
@@ -209,6 +222,8 @@ class FakeCollections:
             return None
         assert old.restricted == collection.restricted  # trg_collection_restricted_immutable
         new = _bump(old, replace(collection, purge_epoch=old.purge_epoch))
+        if new != old:  # trg_touch_updated_at
+            new = replace(new, updated_at=tx.now)
         _check_one_active(tx, new)
         tx.collections[collection.id] = new
         return int(new.record_version)
@@ -271,14 +286,17 @@ class FakeGenerations:
             None,
         )
 
-    async def latest_retired_before(
-        self, tx: State, collection_id: UUID, generation: int
+    async def retired_by_activation(
+        self, tx: State, collection_id: UUID, activated_at: datetime, generation: int
     ) -> int | None:
-        """Highest retired number below ``generation``."""
+        """The generation retired at ``activated_at`` (the same transaction), not ``generation``."""
         nums = [
             n
             for (cid, n), g in tx.generations.items()
-            if cid == collection_id and g.status is IndexGenerationStatus.RETIRED and n < generation
+            if cid == collection_id
+            and g.status is IndexGenerationStatus.RETIRED
+            and g.retired_at == activated_at
+            and n != generation
         ]
         return max(nums, default=None)
 
@@ -344,6 +362,10 @@ class FakeRetention:
         tx.retention[policy.collection_id] = stored
         return stored  # type: ignore[no-any-return]
 
+    async def record_change(self, tx: State, change: RetentionChange) -> None:
+        """Append a history row."""
+        tx.retention_history.append(change)
+
 
 class FakeTenderDepartments:
     """``TenderDepartmentsRepository``: a strictly higher version replaces the list."""
@@ -393,6 +415,22 @@ class FakeLifecycle:
         tx.lifecycle.pop(tenant_id, None)
 
 
+class FakeStateWatermarks:
+    """``TenantStateWatermarkRepository``: ``claim`` is the conditional upsert of the real one."""
+
+    async def get(self, tx: State, tenant_id: UUID) -> datetime | None:
+        """The watermark."""
+        return tx.watermarks.get(tenant_id)
+
+    async def claim(self, tx: State, tenant_id: UUID, at: datetime) -> bool:
+        """Move to ``at`` unless strictly older."""
+        old = tx.watermarks.get(tenant_id)
+        if old is not None and at < old:
+            return False
+        tx.watermarks[tenant_id] = at
+        return True
+
+
 class FakeScope:
     """``ScopeResolver``: a fixed visible set."""
 
@@ -439,6 +477,7 @@ class World:
             FakeRetention(),
             FakeLifecycle(),
             FakeTenderDepartments(),
+            FakeStateWatermarks(),
         )
 
     def add_collection(

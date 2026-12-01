@@ -21,6 +21,7 @@ from rag.application.shared.gateway import (
 )
 from rag.corpusscope import DenseHit
 from rag.domain.packs.profile import PackUnavailable
+from rag.domain.retrieval.text import digest
 from rag.infrastructure.config import Settings
 from rag.infrastructure.gateway.client import HttpModelGateway
 from rag.infrastructure.observability.metrics import (
@@ -290,18 +291,16 @@ def test_pack_codec_carries_the_outline_and_fact_keys_and_old_packs_still_load()
 
 
 async def test_pack_cache_is_tenant_prefixed_and_keyed_by_version() -> None:
-    """§11.1: ``{tenant}:pack:{identity}:{version}``; a pinned read hits after any read of it."""
+    """§11.1: ``{tenant}:pack:{identity-hash}:{version}`` (#57); a pinned read hits."""
     kv = DictKV()
     cache = ValkeyPackCache(kv)
     b = bundle()
     await cache.put(TENANT, "dp-civil:en", None, b)
-    assert set(kv.data) == {
-        f"{TENANT}:pack:dp-civil:en:current",
-        f"{TENANT}:pack:dp-civil:en:dp-1",
-    }
+    h = digest("dp-civil:en")
+    assert set(kv.data) == {f"{TENANT}:pack:{h}:current", f"{TENANT}:pack:{h}:dp-1"}
     assert await cache.get(TENANT, "dp-civil:en", "dp-1") == b
     assert await cache.get(uuid4(), "dp-civil:en", "dp-1") is None  # never across tenants
-    kv.data[f"{TENANT}:pack:dp-civil:en:current"] = "{bad"
+    kv.data[f"{TENANT}:pack:{h}:current"] = "{bad"
     assert await cache.get(TENANT, "dp-civil:en", None) is None  # corrupt = miss
 
 

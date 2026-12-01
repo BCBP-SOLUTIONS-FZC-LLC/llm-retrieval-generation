@@ -12,6 +12,7 @@ from rag.domain.generation.instruction import InstructionRefinement
 from rag.domain.generation.section import ArtefactSection, SectionVersion
 from rag.domain.shared.enums import ConflictResolution
 from rag.infrastructure.persistence.generation import rows
+from rag.infrastructure.persistence.generation.locks import unwritable_on_lock_timeout
 from rag.infrastructure.persistence.generation.workflows import fact_from_row
 
 type Conn = Any
@@ -36,6 +37,7 @@ def _conflict(r: Any) -> FactConflict:
     )
 
 
+@unwritable_on_lock_timeout
 class PgRegenerationRepository:
     """``RegenerationRepository`` over the ``pgcommon`` transaction."""
 
@@ -84,6 +86,7 @@ class PgRegenerationRepository:
         return None if r is None else rows.artefact_version(r)
 
 
+@unwritable_on_lock_timeout
 class PgFactRepository:
     """``FactRepository`` over ``document_facts`` and ``fact_conflicts``."""
 
@@ -209,6 +212,7 @@ class PgFactRepository:
         return [r["id"] for r in found]
 
 
+@unwritable_on_lock_timeout
 class PgInstructionRefinementRepository:
     """``InstructionRefinementRepository`` over ``instruction_refinements``."""
 

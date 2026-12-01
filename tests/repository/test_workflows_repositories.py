@@ -438,7 +438,7 @@ async def test_cancel_is_one_transaction_run_artefact_sections_audit_and_event(d
     ] is not None  # ck_as_failed
     assert await count(db, "artefact_audit_chain", "entry_type = 'llm.generation.cancelled'") == 1
     assert await count(db, "outbox_events", "event_type = 'GenerationCancelled'") == 1
-    assert wf.signals == [(str(art_id), "cancel", {"reason": "superseded"})]  # after the commit
+    assert wf.signals == [(str(art_id), "cancel", {"reason": "caller_requested"})]  # C-2: a code
 
 
 async def test_cancel_failing_in_its_last_statement_leaves_everything_as_it_was(db: Db) -> None:

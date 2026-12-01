@@ -41,6 +41,8 @@ _GENERATION = {
 _CORPUS = {
     s.TENANT_PURGE: "SELECT tenant_id FROM tenant_lifecycle "
     "WHERE state = 'purged' AND changed_at < $1",
+    # rag_sweeper may read created_at but not updated_at (migration 0003): created_at < cutoff is a
+    # superset of updated_at < cutoff, and the sweep re-reads under the tenant on updated_at
     s.STALLED_PROMOTIONS: "SELECT DISTINCT tenant_id FROM collections "
     "WHERE status = 'provisioning' AND promoted_from IS NOT NULL AND created_at < $1",
 }
@@ -51,6 +53,18 @@ class PgTenantDirectory:
 
     def __init__(self, corpus: Pool, generation: Pool) -> None:
         self._corpus, self._generation = corpus, generation
+
+    async def tenants_with_failed_promotions(self) -> list[UUID]:
+        """Tenants holding a ``migration_failed`` promotion target (granted columns only)."""
+
+        async def rows(conn: object) -> list[UUID]:
+            found = await conn.fetch(  # type: ignore[attr-defined]
+                "SELECT DISTINCT tenant_id FROM collections "
+                "WHERE status = 'migration_failed' AND promoted_from IS NOT NULL"
+            )
+            return [r["tenant_id"] for r in found]
+
+        return await self._corpus.with_conn(rows)
 
     async def tenants_with_work(self, sweep: str, before: datetime) -> list[UUID]:
         """Tenant ids with a candidate for ``sweep`` older than ``before``."""

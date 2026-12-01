@@ -70,6 +70,10 @@ LABELS = {
 }
 """Label names per collector (the rest carry none)."""
 
+SLO_BUCKETS = (0.1, 0.25, 0.5, 1.0, 2.0, 2.5, 5.0, 6.0, 10.0, 20.0, 30.0, 60.0, 90.0, 120.0, 180.0)
+"""The platform's default buckets stop at 10 s and have no 2.5, 6, 20 or 90: the four latency SLOs
+(LLD 16.1) sit on those edges, so the SLI recording rules (deploy/prometheus) need them."""
+
 _SCORE_BANDS = ((0.50, "<0.50"), (0.70, "0.50-0.70"), (0.95, "0.70-0.95"))
 _RATIO_BANDS = ((0.0, "0"), (0.10, "0-0.10"), (0.20, "0.10-0.20"), (0.50, "0.20-0.50"))
 _KINDS = {"answer": "answer_verified_seconds", "draft": "draft_verified_seconds"}
@@ -110,7 +114,9 @@ class PrometheusGenerationObserver:
         self._delivery = counter("delivery_state_total", "Delivery states")
         self._replays = counter("idempotent_replay_total", "Idempotent replays")
         self._first_token = new_histogram(
-            _p() + "answer_first_token_seconds", "Time to the first draft frame"
+            _p() + "answer_first_token_seconds",
+            "Time to the first draft frame",
+            buckets=SLO_BUCKETS,
         )
         self._first_frame = new_histogram(
             _p() + "first_frame_latency_seconds",
@@ -118,10 +124,16 @@ class PrometheusGenerationObserver:
             ["suppressed"],
         )
         self._hist = {
-            "answer": new_histogram(_p() + "answer_verified_seconds", "Answer to verdict frame"),
-            "draft": new_histogram(_p() + "draft_verified_seconds", "Draft to verdict frame"),
+            "answer": new_histogram(
+                _p() + "answer_verified_seconds", "Answer to verdict frame", buckets=SLO_BUCKETS
+            ),
+            "draft": new_histogram(
+                _p() + "draft_verified_seconds", "Draft to verdict frame", buckets=SLO_BUCKETS
+            ),
             "extraction": new_histogram(
-                _p() + "extraction_duration_seconds", "Extraction duration"
+                _p() + "extraction_duration_seconds",
+                "Extraction duration",
+                buckets=SLO_BUCKETS,
             ),
         }
         self._delivered = new_gauge(

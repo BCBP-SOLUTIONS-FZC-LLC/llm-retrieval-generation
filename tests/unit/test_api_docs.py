@@ -78,7 +78,7 @@ def test_docs_routes_are_served() -> None:
 def test_every_operation_declares_its_standard_errors_and_no_phantom_422(gen) -> None:  # type: ignore[no-untyped-def]
     """The default spec said 200 and 422 only: the app answers 400, 401, 500 and 503 as problems."""
     doc = gen.openapi_doc()
-    explicit_422 = {k for k, v in api_responses.EXTRA.items() if "422" in v}
+    explicit_422 = {k for k, v in api_responses.route_codes().items() if "422" in v}
     for path, item in doc["paths"].items():
         for method, op in item.items():
             declared = set(op["responses"])
@@ -88,8 +88,10 @@ def test_every_operation_declares_its_standard_errors_and_no_phantom_422(gen) ->
             assert ("422" in declared) == ((method, path) in explicit_422), (method, path)
     assert "HTTPValidationError" not in doc["components"]["schemas"]
     assert doc["components"]["schemas"]["Problem"]["required"] == ["type", "title", "status"]
-    missing = [k for k in api_responses.EXTRA if k[0] not in doc["paths"].get(k[1], {})]
-    assert not missing, f"EXTRA names routes that do not exist: {missing}"
+    mapped = list(api_responses.route_codes())
+    missing = [k for k in mapped if k[0] not in doc["paths"].get(k[1], {})]
+    assert not missing, f"the route map names routes that do not exist: {missing}"
+    assert len(mapped) == sum(len(item) for item in doc["paths"].values())  # every operation
 
 
 def test_a_401_the_app_really_answers_is_declared_as_a_problem(gen) -> None:  # type: ignore[no-untyped-def]

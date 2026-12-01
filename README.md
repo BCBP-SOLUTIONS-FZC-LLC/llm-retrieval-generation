@@ -14,7 +14,7 @@ The Retrieval & Generation Service of the LLM subsystem — the **only component
 
 | This service owns | It does NOT own |
 |---|---|
-| `collections`, `collection_grants`, `index_generations`, `retention_policies`, `tenant_lifecycle`, `tender_departments` (`llm_corpus`) — placement, grant overlay answers, activation, retention, tenant freeze/purge | Documents, chunks, vectors, embeddings, the lexical index, parsing and chunking (Ingestion) |
+| `collections`, `collection_grants`, `index_generations`, `retention_policies`, `tenant_lifecycle`, `tenant_state_watermarks`, `tender_departments` (`llm_corpus`) — placement, grant overlay answers, activation, retention, tenant freeze/purge | Documents, chunks, vectors, embeddings, the lexical index, parsing and chunking (Ingestion) |
 | `artefacts`, `artefact_versions`, `artefact_sections`, `artefact_section_versions`, `generation_runs` (`llm_generation`) — the generated record | The Tender section/review state machine — a section failing is artefact state, not Tender work state |
 | `retrieval_sets`, `retrieval_set_chunks`, `query_refinements`, `instruction_refinements` — what was retrieved and refined | Model weights, provider credentials, routing, residency enforcement, quota (the Model Gateway) |
 | `groundedness_reports`, `claim_verifications`, `completeness_checks`, `document_facts`, `fact_conflicts`, `artefact_audit_chain` | Workflow and activity **logic**, including the LangGraph graphs (the Worker Pool; this service starts and signals the run and owns the tables its activities write) |
@@ -88,7 +88,7 @@ Reserved, not mounted: `C-I3`, `C-I9`. Retired: `C-T1`, `C-T2`.
 | ID | Method and path | Purpose |
 |---|---|---|
 | W-8 | `POST /api/v1/operator/generations/{id}/rematerialise` | Restart a lost run (`suspended`, awaiting approval or `generating`) from its row; audited; `platform_operator` only |
-| C-M1 | `GET /api/internal/models` | Model ids a tenant may select; `503 INFERENCE_UNAVAILABLE` where unreadable |
+| C-M1 | `GET /api/internal/models` | Model ids a tenant may select (`models`: id strings; `model_details`: the facts per model); `503 INFERENCE_UNAVAILABLE` where unreadable |
 
 ### Health and documentation
 
@@ -96,7 +96,7 @@ Reserved, not mounted: `C-I3`, `C-I9`. Retired: `C-T1`, `C-T2`.
 
 ### Errors
 
-RFC 9457 `application/problem+json` through `fastapicommon`: `errorCode` (upper snake case), `traceId`, `tenantId`, `timestamp`, `validationErrors`. 35 domain codes (`src/rag/domain/shared/errors.py`, LLD §24), mapped to statuses in `presentation/errors.py`.
+RFC 9457 `application/problem+json` through `fastapicommon`: `errorCode` (upper snake case), `traceId`, `tenantId`, `timestamp`, `validationErrors`. 36 domain codes (`src/rag/domain/shared/errors.py`, LLD §24), mapped to statuses in `presentation/errors.py`.
 
 ---
 
@@ -153,7 +153,7 @@ schemas/events/                   JSON Schemas derived from the event contracts
 
 1. **Tender** calls the public routes (R-, A-, W-, P-), serves Domain Profile / Language Pack resolution (pulled, cache-fronted), publishes `TenderRestricted` / `TenderPurged` and the six terminal outcomes, and consumes `llm-generation-events`.
 2. **Ingestion** calls the C-I routes. It creates the Qdrant collections, builds and verifies index generations, and reports each state to this service, which writes it. Promotion point-copy (C-I7) and source purge (C-I10) are *required of Ingestion*, not routes here.
-3. **IAM** is called for principal memberships (`GET /users/:id/memberships`), the user LLM context, and the Tender ACL overlay (TAC-4); it publishes `TenantStateChanged`, `TenantMembershipsPurged` and `MembershipRevoked` (consumed as cache eviction only; IAM's filter does not deliver it yet, LLD OQ-119).
+3. **IAM** is called for principal memberships (`GET /users/:id/memberships`), the user LLM context, and the Tender ACL overlay (TAC-4); it publishes `TenantStateChanged`, `TenantMembershipsPurged` and `MembershipRevoked` (consumed as cache eviction only; the subscription filter is ours to set at provisioning and must list all three types, LLD OQ-119).
 4. **Model Gateway** (Agent Router, formerly Envoy AI Gateway; run by this team) is the only path to inference: seven task classes (`embed`, `rerank`, `draft`, `judge`, `extract`, `refine-query`, `refine-instruction`). `preferred_model` is a hint; `x-residency-mode` and `x-payer` (`tenant`, or `platform` when the call has no tenant) are sent on every call.
 5. **Worker Pool** runs long-form workflows and their LangGraph steps; the contract is [`docs/worker-pool-contract.md`](docs/worker-pool-contract.md).
 6. **Usage & Metering** emits `TenantQuotaRestored`, which resumes suspended runs.
@@ -195,12 +195,17 @@ make run          # API on :8080 (kills anything already listening there)
 | `make test-ci` | Unit + integration with coverage, the CI run (needs Docker) |
 | `make test-integration` | Migration and Postgres tests (needs Docker) |
 | `make test-e2e` | Real app over a real RLS Postgres (needs Docker) |
-| `make ci` | `lock-check` + `fmt-check` + `lint` + `typecheck` + `rls-check` + `swag-check` + `test-ci` + `build` |
+| `make ci` | `lock-check` + `fmt-check` + `lint` + `typecheck` + `rls-check` + `error-contract-check` + `route-check` + `migration-guard` + `rules-check` + `swag-check` + `dbml-check` + `test-ci` + `build` |
 | `make cover-check` | `test-ci`, then the coverage gate (`COVERAGE_THRESHOLD`, default 95) |
 | `make rls-check` | Fail on a non-`LOCAL` `SET app.tenant_id` in `src/` or `migrations/` (RLS-6; CI calls it) |
 | `make build` | Build the sdist and wheel into `dist/` (`uv build`) |
 | `make fmt` / `lint` / `typecheck` | `ruff` fix and format / `ruff check` / `mypy --strict src` |
 | `make extract-schemas` | Derive `schemas/events/*.json` from the event contracts |
+| `make error-contract-check` | CI-5: LLD §24, the route map, the error enum and the OpenAPI must agree |
+| `make route-check` / `migration-guard` | LLD 5.1 route coverage; LLD 4.11 destructive-migration guard |
+| `make rules-check` | promtool check and test of the alert and SLO rules (`deploy/prometheus`) |
+| `make dbml` / `dbml-check` | generate / verify `docs/schema/retrieval_generation_schema.dbml` (needs Docker) |
+| `make test-refiners-off` | CI-2: the whole suite with both refiner flags off (needs Docker) |
 | `make swag` / `swag-check` | `extract-schemas` + regenerate / verify the OpenAPI, AsyncAPI and event schemas |
 | `make lock` / `lock-check` | Refresh / verify `uv.lock` |
 | `make vuln-check` | `pip-audit` on the locked dependencies |
@@ -264,7 +269,7 @@ Troubleshooting: count stays 0 → `EVENTS_ENABLED` is still false or the app wa
 
 ## Testing
 
-~1,630 tests (1,581 unit + integration, 32 e2e, 14 against a live gateway); coverage about 98.1% for unit + integration.
+2,212 tests in `make ci` (unit and integration), 33 e2e, 14 against a live gateway; coverage 98% for unit + integration.
 
 | Group | Where | Needs |
 |---|---|---|
@@ -276,7 +281,7 @@ Troubleshooting: count stays 0 → `EVENTS_ENABLED` is still false or the app wa
 
 - `tests/architecture/test_dependency_rules.py` — layering and DEP-1..5.
 - `tests/unit/test_api_docs.py` — committed specs equal generated output; docs routes served.
-- `tests/unit/test_error_taxonomy.py` — the 35 error codes and their statuses.
+- `tests/unit/test_error_taxonomy.py` — the 36 error codes and their statuses.
 - `tests/repository/*` and `tests/e2e/test_security.py` — cross-tenant isolation under `FORCE` RLS.
 - `tests/unit/test_config.py` — every LLD §17 variable and default; the PgBouncer-mode startup refusal.
 

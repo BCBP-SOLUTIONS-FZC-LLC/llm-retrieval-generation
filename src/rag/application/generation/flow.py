@@ -24,6 +24,8 @@ from fastapicommon.logging import get_logger
 from rag.application.events.contracts import (
     ExtractionCompleted,
     GenerationCompleted,
+    GenerationFailed,
+    GenerationGapReported,
     GenerationStarted,
     Recipient,
     SectionCompleted,
@@ -133,6 +135,9 @@ class AdmissionRequest:
     extras: Mapping[str, str] | None = None
     """W-6: ``schema_ref`` and other identifiers carried on the run input (never content)."""
     recipients: tuple[Recipient, ...] = ()
+    gateway_capability: str = ""
+    """Sent as ``x-capability`` on this request's Gateway calls. Set only where the value is
+    defined (R-2 ``answer``, R-4 ``extract``); R-3 and long-form runs leave it empty."""
     """Echoed on the events, never inferred (LD-83)."""
     pinned_pack_version: str | None = None
     """A run in flight re-reads the pack version it pinned at start (ASYNC-3), never the latest."""
@@ -140,6 +145,9 @@ class AdmissionRequest:
     """The queue choice made for this start (``choose_dedicated``), stored with the run."""
     domain: str | None = None
     """The Domain key the request named (Tender HLD TND-D126); the profile is read for it."""
+    regime: str | None = None
+    structure: str | None = None
+    """Tender's own values (LD-83): stored on the run as sent, carried in ``run_input``."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -233,6 +241,20 @@ def profile_parts(domain: str | None, version: str | None = None) -> tuple[str |
     if domain is None and version is None:
         return ()
     return ("domain", domain, "profile_version", version)
+
+
+def tender_value_parts(regime: str | None, structure: str | None) -> tuple[str | None, ...]:
+    """``regime`` and ``structure`` as ``request_hash`` parts; none at all when neither is sent."""
+    if regime is None and structure is None:
+        return ()
+    return ("regime", regime, "structure", structure)
+
+
+def _tender_values(req: AdmissionRequest) -> dict[str, str]:
+    """The two values that were sent, as ``run_input`` keys (the engine reads them as extras)."""
+    return {
+        k: v for k, v in (("regime", req.regime), ("structure", req.structure)) if v is not None
+    }
 
 
 def _idempotency_verdict(
@@ -348,7 +370,10 @@ class AdmitGeneration:
             dp.eligibility_for(req.capability), req.requested_mode, dp.version
         )
         ctx = GatewayContext(
-            identity.plan, identity.residency_mode.value, tenant_id=identity.tenant_id
+            identity.plan,
+            identity.residency_mode.value,
+            tenant_id=identity.tenant_id,
+            capability=req.gateway_capability,
         )
         used = (await self._tokens.count([req.user_text], ctx=ctx))[0]
         plan_budget(
@@ -454,12 +479,14 @@ class AdmitGeneration:
             language_pack_version=bundle.language_pack.version,
             tender_id=req.tender_id,
             origin=ArtefactOrigin.ORIGINAL,
-            run_input={"synchronous": True, "kind": req.kind.value},
+            run_input={"synchronous": True, "kind": req.kind.value, **_tender_values(req)},
             current_stage=req.stage,
             idempotency_key=key,
             request_hash=req.request_hash if key is not None else None,
             clamped=eligibility.clamped,
             clamp_reason=eligibility.clamp_reason,
+            regime=req.regime,
+            structure=req.structure,
         )
         await self._repo.insert_shell(tx, artefact, run, section)
         await self._events.publish(
@@ -575,7 +602,7 @@ class AdmitGeneration:
             correlation_id=req.correlation_id,
             kind="extraction" if req.kind is ArtefactKind.EXTRACTION else "document",
             outline_gate=req.outline_gate or bundle.domain_profile.outline_gate_required,
-            extras=dict(req.extras or {}),
+            extras={**(req.extras or {}), **_tender_values(req)},
             recipients=tuple((r.kind, r.id) for r in req.recipients),
             dedicated_queue=req.dedicated_queue,
         )
@@ -598,6 +625,8 @@ class AdmitGeneration:
             request_hash=req.request_hash if key is not None else None,
             clamped=eligibility.clamped,
             clamp_reason=eligibility.clamp_reason,
+            regime=req.regime,
+            structure=req.structure,
         )
         await self._repo.insert_shell(tx, artefact, run, section)
         await self._events.publish(
@@ -629,6 +658,27 @@ class AdmitGeneration:
         return AsyncAdmitted(identity, req, bundle, eligibility, artefact, run, section, winput)
 
 
+@dataclass(frozen=True, slots=True)
+class RequiredInputGap:
+    """The detail of a ``REQUIRED_INPUT_MISSING`` failure: entity keys only, never values."""
+
+    missing_roles: tuple[str, ...] = ()
+    unresolved_entities: tuple[str, ...] = ()
+    empty_collections: tuple[str, ...] = ()
+
+    @staticmethod
+    def from_error(exc: DomainError) -> RequiredInputGap:
+        """Read the problem's extensions (set where the pipeline raises it)."""
+
+        def names(key: str) -> tuple[str, ...]:
+            raw = exc.extensions.get(key)
+            return tuple(str(i) for i in raw) if isinstance(raw, list) else ()
+
+        return RequiredInputGap(
+            names("missingRoles"), names("unresolvedEntities"), names("emptyCollections")
+        )
+
+
 class RunLifecycle:
     """Moves the artefact, run and section through their machines and persists the result.
 
@@ -644,8 +694,10 @@ class RunLifecycle:
         repo: GenerationWriteRepository,
         audit_log: AppendAuditEntry,
         clock: Clock,
+        events: EventPublisher | None = None,
     ) -> None:
         self._tx, self._repo, self._audit, self._clock = tx, repo, audit_log, clock
+        self._events = events  # ponytail: None only for tests that do not look at the outbox
 
     async def start(self, a: Admitted) -> None:
         """``pending -> generating`` on the artefact, the run and its section."""
@@ -678,8 +730,19 @@ class RunLifecycle:
         _adopt(a.run, run)
         _adopt(a.section, sec)
 
-    async def cancel(self, a: Admitted, reason: str, *, gap_reason: str | None = None) -> None:
-        """Close before dispatch as ``cancelled``; ``gap_reason`` also marks the section a gap."""
+    async def cancel(
+        self,
+        a: Admitted,
+        reason: str,
+        *,
+        gap_reason: str | None = None,
+        gap: RequiredInputGap | None = None,
+    ) -> None:
+        """Close before dispatch as ``cancelled``; ``gap_reason`` also marks the section a gap.
+
+        ``gap`` (the required-input failure's detail) also publishes ``GenerationGapReported`` in
+        the same transaction (#98), where the section has a Tender reference to attach it to.
+        """
 
         async def work(tx: TxHandle) -> None:
             art, run, sec = copy.copy(a.artefact), copy.copy(a.run), copy.copy(a.section)
@@ -688,6 +751,8 @@ class RunLifecycle:
                 art.move_to(ArtefactStatus.CANCELLED)
                 if gap_reason is not None:
                     sec.block(gap_reason)
+                    if gap is not None and sec.tender_section_ref is not None:
+                        await self._publish_gap(tx, a, sec.tender_section_ref, gap)
             # A regeneration cancelled before dispatch touched neither: the artefact and the
             # section still describe their latest good output (AS-7); only the run records it.
             await self._save(tx, art, run, sec)
@@ -697,14 +762,19 @@ class RunLifecycle:
         await self._tx.run_in_tx(work)
 
     async def cancel_quietly(
-        self, a: Admitted, reason: str, *, gap_reason: str | None = None
+        self,
+        a: Admitted,
+        reason: str,
+        *,
+        gap_reason: str | None = None,
+        gap: RequiredInputGap | None = None,
     ) -> None:
         """``cancel`` on an error path: a close that fails must not mask the error being raised.
 
         The stalled-generation sweep reaps a run this could not close (§21.2).
         """
         try:
-            await self.cancel(a, reason, gap_reason=gap_reason)
+            await self.cancel(a, reason, gap_reason=gap_reason, gap=gap)
         except Exception as exc:  # noqa: BLE001
             log.warning("run_close_failed", error=type(exc).__name__)
 
@@ -721,9 +791,66 @@ class RunLifecycle:
             sec.end_without_version(gap_reason=None, failure=reason)
             await self._save(tx, art, run, sec)
             await self._audit(tx, self._entry(a, audit.GENERATION_FAILED, reason.value))
+            await self._publish_failed(tx, a, reason, run.failed_at_stage)
             self._adopt_all(a, art, run, sec)
 
         await self._tx.run_in_tx(work)
+
+    async def _publish_failed(
+        self, tx: TxHandle, a: Admitted, reason: RunFailureReason, stage: RunStage | None
+    ) -> None:
+        """``GenerationFailed`` for a synchronous run that ended after dispatch (#94).
+
+        Cancellation (before dispatch, client gone) stays silent: it is not a failure.
+        """
+        if self._events is None:
+            return
+        tender = a.artefact.tender_id
+        await self._events.publish(
+            tx,
+            build_event(
+                a.identity.tenant_id,
+                tender_subject(tender),
+                GenerationFailed(
+                    artefact_id=str(a.artefact.id),
+                    principal_id=str(a.identity.principal_id),
+                    reason=reason,
+                    sections_complete=0,
+                    sections_total=1,
+                    sections_durable=False,
+                    generation_id=str(a.run.id),
+                    tender_id=None if tender is None else str(tender),
+                    failed_at_stage=stage,
+                ),
+                correlation_id=a.request.correlation_id,
+            ),
+        )
+
+    async def _publish_gap(
+        self, tx: TxHandle, a: Admitted, section_ref: str, gap: RequiredInputGap
+    ) -> None:
+        """``GenerationGapReported`` for a blocking required-input failure (#98, §6.9)."""
+        if self._events is None:
+            return
+        tender = a.artefact.tender_id
+        await self._events.publish(
+            tx,
+            build_event(
+                a.identity.tenant_id,
+                tender_subject(tender),
+                GenerationGapReported(
+                    artefact_id=str(a.artefact.id),
+                    principal_id=str(a.identity.principal_id),
+                    section_ref=section_ref,
+                    missing_roles=list(gap.missing_roles),
+                    unresolved_entities=list(gap.unresolved_entities),
+                    empty_collections=list(gap.empty_collections),
+                    blocking=True,
+                    tender_id=None if tender is None else str(tender),
+                ),
+                correlation_id=a.request.correlation_id,
+            ),
+        )
 
     def _entry(self, a: Admitted, kind: tuple[str, str], reason: str) -> audit.AuditEntryDraft:
         event = "GenerationFailed" if kind is audit.GENERATION_FAILED else "GenerationCancelled"

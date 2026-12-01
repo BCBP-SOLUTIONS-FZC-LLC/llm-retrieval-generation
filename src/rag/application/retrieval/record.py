@@ -9,8 +9,8 @@ from uuid import UUID, uuid4
 from fastapicommon.logging import get_logger
 
 from rag.application.retrieval.dtos import PriorRefinement, RetrievalOutcome
-from rag.application.retrieval.refiner import principal_hash
 from rag.application.shared.ports import TransactionRunner, TxHandle
+from rag.domain.generation.refinement import principal_hash
 from rag.domain.generation.repositories import QueryRefinementRepository, RetrievalSetRepository
 from rag.domain.generation.retrieval import RetrievalChunk, RetrievalSet, RetrievalSetView
 from rag.domain.shared.errors import DomainError, ErrorCode
@@ -107,8 +107,11 @@ class RecordRetrievalSet:
         tx: TransactionRunner,
         sets: RetrievalSetRepository,
         refinements: QueryRefinementRepository,
+        *,
+        principal_hash_salt: str = "",
     ) -> None:
         self._tx, self._sets, self._refinements = tx, sets, refinements
+        self._salt = principal_hash_salt
 
     async def report(self, identity: RequestIdentity, prior: PriorRefinement | None) -> None:
         """Record what the user did with an earlier refinement (§5.5, REF-5), if they said.
@@ -119,7 +122,7 @@ class RecordRetrievalSet:
         """
         if prior is None:
             return
-        who = principal_hash(identity.tenant_id, identity.principal_id)
+        who = principal_hash(identity.tenant_id, identity.principal_id, self._salt)
         try:
             await self._tx.run_in_tx(
                 lambda tx: self._refinements.report_action(

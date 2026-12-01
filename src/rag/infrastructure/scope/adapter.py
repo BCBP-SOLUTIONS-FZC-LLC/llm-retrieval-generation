@@ -25,6 +25,7 @@ from rag.corpusscope import (
     TenderAccessUnavailable,
 )
 from rag.corpusscope import ScopeError as CorpusScopeError
+from rag.corpusscope.model import TYPE_REFERENCE
 from rag.domain.corpus.collection import Collection
 from rag.domain.retrieval.scope import ResolvedScope, ScopedCollectionInfo
 from rag.domain.shared.enums import GrantLevel
@@ -123,7 +124,18 @@ class CorpusScopeAdapter:
     ) -> None:
         """``ScopeAuthorizer``: re-resolve on every read (API-10) and check the level."""
         request = ScopeRequest(target.tender_id, target.collection_ids)
-        await self._resolve(identity, request, Level.parse(level.value))
+        required = Level.parse(level.value)
+        token = await self._resolve(identity, request, None)
+        # Reference collections confer no standing (§6.2): the level is judged on the others. A
+        # target of reference collections alone is readable (up to `answer`) by being in scope,
+        # since judging it as `search` refused the creator of an answer built only from reference
+        # text; a write level (`generate`) still needs standing, so a colleague cannot act on it.
+        standing = [c.level for c in token.collections if c.type != TYPE_REFERENCE]
+        held = min(standing) if standing else Level.parse(GrantLevel.ANSWER.value)
+        if held < required:
+            raise to_domain_error(
+                ScopeLevelInsufficient(f"requires {required.label}, holds {held.label}")
+            )
 
     async def resolve(
         self, identity: RequestIdentity, spec: ScopeSpec, required: GrantLevel

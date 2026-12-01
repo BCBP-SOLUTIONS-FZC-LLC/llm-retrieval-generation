@@ -34,7 +34,7 @@ NOT_RETRIEVABLE = ["provisioning", "frozen", "purging", "migration_failed", "sup
 
 
 async def test_ordinary_tender_resolves_from_departments_and_role() -> None:
-    """CG-1: departments intersect, then the flat role table (any IAM role -> generate)."""
+    """CG-1, AUTH-1: departments intersect, then the flat role table (any IAM role -> generate)."""
     c = row("tender")
     r, _ = resolver([c])
     assert (await r.resolve(principal("member"), ScopeRequest())).collections[
@@ -74,7 +74,7 @@ async def test_reference_only_cannot_satisfy_answer() -> None:
 
 
 async def test_restricted_tender_not_named_never_enters_and_tac4_is_not_called() -> None:
-    """ISO-15: whatever grants the caller holds, an unnamed request resolves no restricted row."""
+    """ISO-15, AUTH-1: whatever grants are held, an unnamed request resolves no restricted row."""
     restricted = row("tender", restricted=True)
     tac4 = FakeTac4({restricted.tender_id: "approve"})
     r, _ = resolver([restricted, row("tenant")], tac4)
@@ -159,7 +159,7 @@ async def test_clamp_is_the_lowest_level_and_is_recorded() -> None:
 
 
 async def test_level_below_operation_is_403() -> None:
-    """403 is reserved for a held grant at an insufficient level."""
+    """CG-7: a grant is reach, not rank; 403 is a held grant at an insufficient level."""
     r, _ = resolver([row("tender")])
     with pytest.raises(ScopeLevelInsufficient):
         await r.resolve(principal(), ScopeRequest(), required=Level.ANSWER)
@@ -218,7 +218,7 @@ async def test_store_failure_retries_once_then_refuses() -> None:
 
 
 async def test_cache_serves_whole_resolutions_for_60_seconds_only() -> None:
-    """SCOPE-4: a hit within the TTL; after it a fresh resolution sees a revoked grant."""
+    """SCOPE-4, CACHE-1: a hit within the TTL; after it a fresh resolution sees a revoked grant."""
     clock, cache = Clock(), DictCache()
     c = row("tender", restricted=True)
     tac4 = FakeTac4({c.tender_id: "edit"})

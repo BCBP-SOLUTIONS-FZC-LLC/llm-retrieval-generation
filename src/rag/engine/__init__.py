@@ -42,6 +42,7 @@ from rag.engine.documents import (
     record_facts,
 )
 from rag.engine.errors import (
+    ContentIntegrityFailure,
     ContentUnavailable,
     EngineError,
     IamRefused,
@@ -73,13 +74,14 @@ from rag.engine.sections import (
 )
 from rag.infrastructure.persistence.generation.engine import OutlineEntry
 
-ENGINE_API_VERSION = "1.3.2"
+ENGINE_API_VERSION = "1.4.0"
 
 __all__ = [
     "ENGINE_API_VERSION",
     "Blocks",
     "ComposedPrompt",
     "ConflictDraft",
+    "ContentIntegrityFailure",
     "ContentUnavailable",
     "Engine",
     "EngineError",

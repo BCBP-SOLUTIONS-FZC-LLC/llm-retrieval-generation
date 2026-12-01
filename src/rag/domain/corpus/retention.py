@@ -41,3 +41,34 @@ class RetentionPolicy:
                 self.record_version,
             )
         return replace(self, retain_days=retain_days, legal_hold=legal_hold, updated_by=updated_by)
+
+
+@dataclass(frozen=True, slots=True)
+class RetentionChange:
+    """One ``retention_policy_history`` row (RP-5): what a P-6 write replaced and what it set.
+
+    The ``previous_*`` fields are ``None`` for the first write of a collection.
+    """
+
+    collection_id: UUID
+    tenant_id: UUID
+    changed_by: UUID
+    retain_days: int
+    legal_hold: bool
+    record_version: int
+    previous_retain_days: int | None = None
+    previous_legal_hold: bool | None = None
+
+    @classmethod
+    def of(cls, new: RetentionPolicy, previous: RetentionPolicy | None) -> RetentionChange:
+        """The change from ``previous`` (``None`` on creation) to the stored ``new`` policy."""
+        return cls(
+            new.collection_id,
+            new.tenant_id,
+            new.updated_by,
+            new.retain_days,
+            new.legal_hold,
+            new.record_version,
+            None if previous is None else previous.retain_days,
+            None if previous is None else previous.legal_hold,
+        )

@@ -11,6 +11,7 @@ import asyncio
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import replace
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -41,6 +42,7 @@ from rag.infrastructure.persistence.corpus.repositories import (
     PgIndexGenerationRepository,
     PgRetentionRepository,
     PgTenantLifecycleRepository,
+    PgTenantStateWatermarkRepository,
     PgTenderDepartmentsRepository,
 )
 
@@ -56,6 +58,7 @@ REPOS = CorpusRepositories(
     PgRetentionRepository(),
     PgTenantLifecycleRepository(),
     PgTenderDepartmentsRepository(),
+    PgTenantStateWatermarkRepository(),
 )
 
 
@@ -274,6 +277,65 @@ async def test_every_table_isolates_by_tenant(dsn: str) -> None:
 
     assert await app(dsn, OTHER).run_in_tx(counts) == [0, 0, 0]
     assert await app(dsn).run_in_tx(counts) == [1, 1, 1]
+
+
+async def test_the_state_watermark_refuses_an_older_time_and_isolates_by_tenant(dsn: str) -> None:
+    """OQ-121: ``claim`` is one conditional upsert; strictly older loses, equal and newer win."""
+    t0, t1 = NOW, NOW + timedelta(minutes=5)
+
+    async def claim(at: datetime, tenant: UUID = TENANT) -> bool:
+        async def go(tx: Any) -> bool:
+            return await REPOS.state_watermarks.claim(tx, tenant, at)
+
+        return await app(dsn, tenant).run_in_tx(go)
+
+    async def mark(tenant: UUID) -> datetime | None:
+        async def go(tx: Any) -> datetime | None:
+            return await REPOS.state_watermarks.get(tx, tenant)
+
+        return await app(dsn, tenant).run_in_tx(go)
+
+    assert await mark(TENANT) is None
+    assert await claim(t1) is True and await mark(TENANT) == t1  # the first ever inserts
+    assert await claim(t0) is False and await mark(TENANT) == t1  # older: refused, unchanged
+    assert await claim(t1) is True  # equal: applied
+    assert await claim(t1 + timedelta(minutes=1)) is True
+    assert await mark(TENANT) == t1 + timedelta(minutes=1)
+    assert await mark(OTHER) is None  # RLS: the other tenant sees nothing of it
+    assert await claim(t0, OTHER) is True  # and its own mark is its own
+    assert await mark(TENANT) == t1 + timedelta(minutes=1)
+
+    async def foreign(tx: Any) -> bool:
+        return await REPOS.state_watermarks.claim(tx, OTHER, t1)
+
+    with pytest.raises(asyncpg.PostgresError):  # WITH CHECK refuses a row of another tenant
+        await app(dsn).run_in_tx(foreign)
+
+
+async def test_two_concurrent_first_claims_for_one_tenant_are_applied_one_after_the_other(
+    dsn: str,
+) -> None:
+    """The unique index serialises them: the older one cannot win by arriving second."""
+    older, newer = NOW, NOW + timedelta(minutes=5)
+    entered, release = asyncio.Event(), asyncio.Event()
+
+    async def newer_holds_the_row(tx: Any) -> bool:
+        won = await REPOS.state_watermarks.claim(tx, TENANT, newer)
+        entered.set()
+        await release.wait()  # still uncommitted: the older delivery must wait for it
+        return won
+
+    async def older_arrives(tx: Any) -> bool:
+        await entered.wait()
+        return await REPOS.state_watermarks.claim(tx, TENANT, older)
+
+    first = asyncio.create_task(app(dsn).run_in_tx(newer_holds_the_row))
+    second = asyncio.create_task(app(dsn).run_in_tx(older_arrives))
+    await entered.wait()
+    await asyncio.sleep(0.2)  # long enough for the older claim to be waiting on the index
+    assert not second.done()
+    release.set()
+    assert await first is True and await second is False
 
 
 async def test_reference_collection_is_readable_by_every_tenant_and_writable_by_none(

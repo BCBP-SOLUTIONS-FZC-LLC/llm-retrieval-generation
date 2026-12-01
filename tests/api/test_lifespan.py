@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -18,6 +19,7 @@ class FakePool:
 
     def __init__(self, name: str, log: list[str]) -> None:
         self.name, self.log = name, log
+        self._config = SimpleNamespace(guc_provider=lambda: None)  # LLD 18.1 assertion reads it
 
     async def drain_and_close(self) -> None:
         self.log.append(f"close {self.name}")

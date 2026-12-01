@@ -32,8 +32,6 @@ PROMPT_TEMPLATE = (
     "Output JSON only."
 )
 MODEL_PROFILE_ID = "refine-instruction"
-MAX_INSTRUCTION_CHARS = 2000
-"""Longest raw instruction accepted at the route; longer is refused as a validation failure."""
 
 _RETRIEVAL_BY_TYPE = {
     InstructionType.STYLE: False,

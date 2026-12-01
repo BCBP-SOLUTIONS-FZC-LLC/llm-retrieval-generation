@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID
 
 from rag.domain.packs.profile import ProfileSource
 from rag.domain.retrieval.budget import ContextBudget
@@ -32,6 +33,8 @@ class StructuralFilters:
 
     document_roles: tuple[str, ...] = ()
     language: str | None = None
+    document_ids: tuple[UUID, ...] = ()
+    """R-4's ``document_ids``: only narrows, empty means no narrowing (row 15, §5.7.4)."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -33,6 +33,11 @@ class PipelineRequest:
     language: str | None = None
     pinned_pack_version: str | None = None
     enforce_required_inputs: bool = False
+    gateway_capability: str = ""
+    """Sent as ``x-capability`` on this retrieval's Gateway calls; only a caller that DEFINES the
+    value sets it (R-2 ``answer``, R-4 ``extract``). Empty: no header."""
+    document_ids: tuple[UUID, ...] = ()
+    """R-4 narrowing, pushed into both search halves; empty is no narrowing (§5.7.4)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,6 +103,9 @@ class RequiredInputCommand:
     scope: ScopeSpec
     capability: str | None
     section_types: tuple[str, ...]
+    domain: str | None = None
+    """The Domain whose pack's rules apply. Named: an unreadable pack is ``503 PACK_UNAVAILABLE``;
+    absent: the platform default pack, as before (#63)."""
 
 
 @dataclass(frozen=True, slots=True)

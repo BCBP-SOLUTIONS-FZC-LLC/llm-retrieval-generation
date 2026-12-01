@@ -122,7 +122,7 @@ def test_model_catalogue_is_served_without_a_tenant(stack: Stack) -> None:
     """FLOW-007 (C-M1): mTLS-only route, no identity headers."""
     r = stack.client.get("/api/internal/models")
     assert r.status_code == 200
-    assert r.json()["models"]
+    assert r.json()["models"] and all(isinstance(m, str) for m in r.json()["models"])
 
 
 def _uuid(value: str) -> Any:

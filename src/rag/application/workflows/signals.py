@@ -9,6 +9,7 @@ reads the post-state re-raises the signal, so a signal lost after the commit is 
 from __future__ import annotations
 
 import copy
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from uuid import UUID
@@ -43,8 +44,22 @@ from rag.domain.workflows import gate
 
 log = get_logger(__name__)
 MAX_OUTLINE_SECTIONS = 200
-MAX_REF_CHARS = 256
 MAX_REASON_CHARS = 256
+OUTLINE_TOKEN_PATTERN = (
+    r"^[^\s\x00-\x1f\x7f-\x9f](?:[^\x00-\x1f\x7f-\x9f]{0,254}[^\s\x00-\x1f\x7f-\x9f])?$"
+)
+"""A ``revise_outline`` ``ref`` or ``type`` (rule C-3): 1 to 256 characters, no control character
+(NUL and newlines included), no leading or trailing whitespace.
+
+Refs and types come from the Tender pack's ``outline_skeletons`` and R-3's ``tender_section_ref``,
+which are free text (a heading may hold spaces, ``/``, ``#``, Arabic or accented letters), so the
+shape is deliberately loose. Membership of the pack skeleton is NOT checked (pack body unbuilt).
+"""
+CANCEL_CODE_CALLER = "caller_requested"
+"""The only ``reason`` W-5 puts in the ``cancel`` signal (rule C-2): a code, never prose.
+
+The caller's text stays on ``GenerationCancelled`` (our outbox); Temporal history holds no prose.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,12 +167,15 @@ def _revision(version: int | None, edit: OutlineEdit) -> dict[str, object]:
     }
 
 
+_TOKEN = re.compile(OUTLINE_TOKEN_PATTERN)
+
+
 def _validate_outline(edit: OutlineEdit) -> None:
     refs = [s.ref for s in edit.sections]
     if (
         len(edit.sections) > MAX_OUTLINE_SECTIONS
         or len(set(refs)) != len(refs)
-        or any(not s.ref or len(s.ref) > MAX_REF_CHARS or not s.type for s in edit.sections)
+        or any(not _TOKEN.fullmatch(s.ref) or not _TOKEN.fullmatch(s.type) for s in edit.sections)
     ):
         raise DomainError(ErrorCode.WORKFLOW_STATE_CONFLICT, "The edited outline is not valid.")
 
@@ -190,7 +208,9 @@ class CancelGeneration:
         run, _ = await a.load(run_id)
         await a.authorize(identity, run, eligibility=False)  # a read-only tenant may still cancel
         if run.status is RunStatus.CANCELLED:
-            await a.signal(run, SIGNAL_CANCEL, {"reason": reason})  # repeat: re-raise a lost signal
+            await a.signal(
+                run, SIGNAL_CANCEL, {"reason": CANCEL_CODE_CALLER}
+            )  # repeat: re-raise a lost signal
             return SignalAck.of(run)
 
         async def work(tx: TxHandle) -> GenerationRun:
@@ -259,5 +279,5 @@ class CancelGeneration:
         async with a.obs.span("workflow.cancel"):
             after = await a.tx.run_in_tx(work)
         a.obs.gate_action("cancel")
-        await a.signal(after, SIGNAL_CANCEL, {"reason": reason})
+        await a.signal(after, SIGNAL_CANCEL, {"reason": CANCEL_CODE_CALLER})
         return SignalAck.of(after)

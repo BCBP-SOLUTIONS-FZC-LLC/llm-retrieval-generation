@@ -62,7 +62,8 @@ def test_with_an_address_the_sweep_and_the_quota_consumer_are_wired_to_the_engin
 
 
 def test_the_instruction_refiner_flag_is_configuration() -> None:
-    assert container().workflows.regenerate_section._refiner._enabled is True  # on by default
+    on = container(refiner_instruction_enabled=True).workflows  # explicit: CI-2 runs with it off
+    assert on.regenerate_section._refiner._enabled is True
     off = container(refiner_instruction_enabled=False).workflows
     assert off.regenerate_section._refiner._enabled is False  # the kill switch (§10.5)
 

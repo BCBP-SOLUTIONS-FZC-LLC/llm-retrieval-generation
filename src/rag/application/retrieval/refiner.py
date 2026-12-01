@@ -16,10 +16,10 @@ from rag.application.shared.gateway import (
     GatewayError,
     ModelGateway,
 )
-from rag.domain.generation.refinement import QueryRefinement
+from rag.domain.generation.refinement import QueryRefinement, principal_hash
 from rag.domain.packs.profile import PackBundle
 from rag.domain.retrieval.plan import DegradationMarker
-from rag.domain.retrieval.text import normalise_query
+from rag.domain.retrieval.text import digest, normalise_query
 from rag.domain.shared.enums import RefinerOutcome
 
 INTENTS = frozenset({"topic", "reference", "question", "vague", "other_language"})
@@ -39,11 +39,6 @@ def refiner_version(pack_version: str) -> str:
     """``hash(prompt_template, model_profile_id, pack_version)`` (QR-1, REF-7)."""
     digest = hashlib.sha256(f"{PROMPT_TEMPLATE}|{MODEL_PROFILE_ID}|{pack_version}".encode())
     return f"qr-{digest.hexdigest()[:6]}"
-
-
-def principal_hash(tenant_id: UUID, principal_id: UUID | None) -> str:
-    """A per-tenant salted one-way hash of the user (§4.6.1): cohorts yes, re-identification no."""
-    return hashlib.sha256(f"{tenant_id}:{principal_id}".encode()).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +79,9 @@ class QueryRefiner:
         enabled: bool,
         deadline_seconds: float,
         observer: PipelineObserver | None = None,
+        principal_hash_salt: str = "",
     ) -> None:
+        self._salt = principal_hash_salt
         self._gw, self._cache, self._enabled = gateway, cache, enabled
         self._deadline = deadline_seconds
         self._obs = observer or NullObserver()
@@ -108,14 +105,15 @@ class QueryRefiner:
             return None
         pack_version = bundle.domain_profile.version
         version = refiner_version(pack_version)
-        key = f"{tenant_id}:qref:{normalise_query(query)}:{section_type or '-'}:{pack_version}"
+        shape = f"{section_type or '-'}:{pack_version}"
+        key = f"{tenant_id}:qref:{digest(normalise_query(query))}:{shape}"
         started = time.monotonic()
 
         def record(outcome: RefinerOutcome, **fields: object) -> QueryRefinement:
             return QueryRefinement(
                 id=uuid4(),
                 tenant_id=tenant_id,
-                principal_hash=principal_hash(tenant_id, principal_id),
+                principal_hash=principal_hash(tenant_id, principal_id, self._salt),
                 original_query=query,
                 pack_version=pack_version,
                 refiner_version=version,

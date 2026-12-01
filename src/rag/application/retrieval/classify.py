@@ -15,6 +15,7 @@ from rag.application.retrieval.dtos import (
     ClassificationResult,
     RoleAlternative,
 )
+from rag.application.retrieval.ports import KeyValueCache
 from rag.application.shared.gateway import (
     TASK_EXTRACT,
     GatewayContext,
@@ -25,6 +26,7 @@ from rag.application.shared.gateway import (
     GatewayResidencyRefused,
     ModelGateway,
 )
+from rag.domain.retrieval.text import digest
 from rag.domain.shared.errors import DomainError, ErrorCode
 from rag.domain.shared.identity import RequestIdentity
 
@@ -32,6 +34,28 @@ PROMPT_CHARS = 20_000
 """Assumption: the head of the document carries its role; R-6 accepts up to 1 MB but the Gateway
 is not sent more than this."""
 MAX_ALTERNATIVES = 5
+PROPOSAL_TTL_SECONDS = 60
+
+
+def _to_json(r: ClassificationResult) -> str:
+    return json.dumps(
+        {
+            "role": r.proposed_role,
+            "confidence": r.confidence,
+            "alternatives": [[a.role, a.confidence] for a in r.alternatives],
+            "taxonomy": r.taxonomy_version,
+        }
+    )
+
+
+def _from_json(raw: str) -> ClassificationResult:
+    d = json.loads(raw)
+    return ClassificationResult(
+        str(d["role"]),
+        float(d["confidence"]),
+        tuple(RoleAlternative(str(r), float(c)) for r, c in d["alternatives"]),
+        str(d["taxonomy"]),
+    )
 
 
 def _error(exc: GatewayError) -> DomainError:
@@ -90,13 +114,41 @@ def _alternatives(
 class ProposeClassification:
     """One Gateway call on the ``extract`` task class against the pack's role taxonomy."""
 
-    def __init__(self, gateway: ModelGateway, packs: PackResolver, deadline_seconds: float) -> None:
+    def __init__(
+        self,
+        gateway: ModelGateway,
+        packs: PackResolver,
+        deadline_seconds: float,
+        cache: KeyValueCache | None = None,
+    ) -> None:
         self._gw, self._packs, self._deadline = gateway, packs, deadline_seconds
+        self._cache = cache
 
     async def execute(
         self, identity: RequestIdentity, cmd: ClassificationCommand
     ) -> ClassificationResult:
-        """The proposal; a role outside the taxonomy is ``unknown`` at zero confidence."""
+        """The proposal; a role outside the taxonomy is ``unknown`` at zero confidence.
+
+        A good proposal is kept for 60 s under a hash of the tenant and the request, so a repeat
+        costs no model call (#69). The text is never in a key, a value or a log line.
+        """
+        shape = digest(
+            str(identity.tenant_id), cmd.content, cmd.filename or "", cmd.domain_profile_ref or ""
+        )
+        key = f"{identity.tenant_id}:clsprop:{shape}"
+        if self._cache is not None and (hit := await self._cache.get(key)) is not None:
+            try:
+                return _from_json(hit)
+            except ValueError, KeyError, TypeError:
+                pass  # a damaged entry is a miss
+        result = await self._propose(identity, cmd)
+        if self._cache is not None:
+            await self._cache.set(key, _to_json(result), PROPOSAL_TTL_SECONDS)
+        return result
+
+    async def _propose(
+        self, identity: RequestIdentity, cmd: ClassificationCommand
+    ) -> ClassificationResult:
         bundle, _ = await resolve_or_default(
             self._packs, identity.tenant_id, domain=cmd.domain_profile_ref
         )

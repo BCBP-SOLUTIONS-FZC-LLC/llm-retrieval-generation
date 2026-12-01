@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StrictBool, model_validator
+from pydantic import BaseModel, Field, StrictBool, StrictInt, model_validator
 
 from rag.application.corpus.dtos import (
     ActivationDto,
@@ -33,7 +33,7 @@ class ResolveRequest(BaseModel):
     """C-I1. ``tender_id`` is required; ``tender_restricted`` is optional and advisory."""
 
     tender_id: UUID
-    tender_restricted: bool | None = None
+    tender_restricted: StrictBool | None = None  # LD-43 never clears it: no "yes", 1 or 0
 
 
 class PlacementResponse(BaseModel):
@@ -59,7 +59,7 @@ class PlacementResponse(BaseModel):
 class ActivateRequest(BaseModel):
     """C-I4: the collection's ``record_version``."""
 
-    record_version: int = Field(ge=1, le=OFFSET_MAX)  # a bigint column
+    record_version: StrictInt = Field(ge=1, le=OFFSET_MAX)  # a bigint column; no "2" or 2.0
 
 
 class ActivateResponse(BaseModel):
@@ -120,7 +120,7 @@ class MigrationResultRequest(BaseModel):
 
     migration_id: UUID
     result: Literal["complete", "failed"]
-    points_copied: int | None = Field(default=None, ge=0)
+    points_copied: StrictInt | None = Field(default=None, ge=0, le=OFFSET_MAX)  # no true, "5"
     reason: NoNul | None = Field(default=None, min_length=1, max_length=256)
 
     @model_validator(mode="after")
@@ -235,15 +235,27 @@ class ModelResponse(BaseModel):
 
 
 class ModelCatalogueResponse(BaseModel):
-    """C-M1 body."""
+    """C-M1 body.
 
-    models: list[ModelResponse]
+    ``models`` is a list of model id strings, because that is what User Profile decodes
+    (``Models []string``, IAM ``cmd/server/main.go`` ``fetchModels``) and what HLD §13.2 states:
+    "the list of model identifiers a tenant may select". A list of objects there made its decode
+    fail on every fetch (§20 OQ-122). ``model_details`` carries the per-model facts, in the same
+    order, for a caller that wants them.
+    """
+
+    models: list[str]
+    model_details: list[ModelResponse]
     as_of: datetime
 
     @classmethod
     def of(cls, dto: ModelCatalogueDto) -> Self:
         """From the use case's DTO."""
-        return cls(models=[ModelResponse(**vars_of(m)) for m in dto.models], as_of=dto.as_of)
+        return cls(
+            models=[m.id for m in dto.models],
+            model_details=[ModelResponse(**vars_of(m)) for m in dto.models],
+            as_of=dto.as_of,
+        )
 
 
 def vars_of(dto: Any) -> dict[str, Any]:

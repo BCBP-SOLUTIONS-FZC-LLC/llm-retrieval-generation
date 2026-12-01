@@ -59,6 +59,10 @@ def _point(coll, *, tenant=None, generation=None, current=True, role="specificat
             "document_role": role,
             "language": lang,
             "entity_types": ["deadline"],
+            "document_id": str(uuid4()),
+            "document_version": 1,
+            "text": "chunk text",
+            "document_title": "Specification",
         },
     )
 
@@ -100,6 +104,7 @@ async def world(qdrant_url: str) -> AsyncIterator[dict]:  # type: ignore[type-ar
     reader = QdrantScopedReader(client)
     yield {
         "reader": reader,
+        "url": qdrant_url,
         "mine": mine,
         "theirs": theirs,
         "token_a": token_a,
@@ -150,6 +155,39 @@ async def test_structural_filters_narrow_inside_the_scope(world) -> None:  # typ
     assert german == []
 
 
+async def test_document_ids_narrow_through_the_real_reader_and_never_widen(world) -> None:  # type: ignore[no-untyped-def]
+    """R-4 (LLD 5.7.4): ``document_ids`` adds one term inside the mandatory compound.
+
+    Through ``QdrantScopedReader.dense_search`` on a real Qdrant: one document gives only its
+    points; an id the scope does not hold gives nothing (it cannot reach another tenant's
+    points); an empty tuple means no narrowing.
+    """
+    from uuid import UUID
+
+    reader, token, mine = world["reader"], world["token_a"], world["mine"]
+    everything = await reader.dense_search(token, mine.id, VECTOR, 50, now=T0)
+    first = UUID(everything[0].payload["document_id"])
+    only = await reader.dense_search(token, mine.id, VECTOR, 50, now=T0, document_ids=(first,))
+    assert only and {h.payload["document_id"] for h in only} == {str(first)}
+    assert {h.point_id for h in only} <= world["own_ids"]
+    nothing = await reader.dense_search(
+        token, mine.id, VECTOR, 50, now=T0, document_ids=(UUID(int=7),)
+    )
+    assert nothing == []
+    unchanged = await reader.dense_search(token, mine.id, VECTOR, 50, now=T0, document_ids=())
+    assert {h.point_id for h in unchanged} == {h.point_id for h in everything}
+    foreign = [
+        UUID(h.payload["document_id"])
+        for h in await world["reader"].dense_search(
+            world["token_b"], world["theirs"].id, VECTOR, 50, now=T0
+        )
+    ]
+    leak = await reader.dense_search(
+        token, mine.id, VECTOR, 50, now=T0, document_ids=tuple(foreign)
+    )
+    assert not ({h.point_id for h in leak} & world["other_ids"])
+
+
 async def test_count_is_exact_and_scoped(world) -> None:  # type: ignore[no-untyped-def]
     """§6.9: the required-input count sees current points of my collection only."""
     r, c = world["reader"], world["mine"]
@@ -157,3 +195,33 @@ async def test_count_is_exact_and_scoped(world) -> None:  # type: ignore[no-unty
     assert await r.count(world["token_a"], c.id, now=T0, document_role="drawing") == 1
     assert await r.count(world["token_a"], c.id, now=T0, entity_type="deadline") == 2
     assert await r.count(world["token_a"], c.id, now=T0, entity_type="nothing") == 0
+
+
+async def test_the_count_ignores_a_point_search_would_discard(world) -> None:  # type: ignore[no-untyped-def]
+    """#65: a point missing a field a search hit requires is not counted, so the two agree.
+
+    The point sits in my collection, current, with every mandatory term, but has no
+    ``document_title``: ``to_candidate`` drops it, so the required-input count must too.
+    """
+    r, c = world["reader"], world["mine"]
+    before = await r.count(world["token_a"], c.id, now=T0, entity_type="deadline")
+    bad = _point(c)
+    del bad.payload["document_title"]
+    client = AsyncQdrantClient(url=world["url"], check_compatibility=False)
+    try:
+        await client.upsert(PHYSICAL, [bad], shard_key_selector=c.shard_key)
+    finally:
+        await client.close()
+    assert await r.count(world["token_a"], c.id, now=T0, entity_type="deadline") == before
+
+
+async def test_count_generation_counts_current_points_of_that_generation_only(world) -> None:  # type: ignore[no-untyped-def]
+    """Restore check: generation 2 has two current points (the superseded one and tenant B's point
+    in my shard are excluded), the retired generation 1 has one, an unknown generation none."""
+    r, c = world["reader"], world["mine"]
+    count = lambda g: r.count_generation(  # noqa: E731
+        c.physical_collection, c.shard_key, c.tenant_id, c.id, g
+    )
+    assert await count(2) == 2  # tenant B's current point in my shard is not counted
+    assert await count(1) == 1  # the retired generation's one current point
+    assert await count(3) == 0

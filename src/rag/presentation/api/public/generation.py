@@ -121,6 +121,8 @@ async def section_drafts(
             prior=body.prior_refinement.to_prior() if body.prior_refinement else None,
             domain=body.domain,
             profile_version=body.profile_version,
+            regime=body.regime,
+            structure=body.structure,
         ),
         is_disconnected=_probe(request),
         # before dispatch Starlette's listener is not running yet, so this works on any ASGI
@@ -149,6 +151,8 @@ async def extractions(
             idempotency_key=idempotency_key,
             correlation_id=_correlation(),
             domain=body.domain,
+            regime=body.regime,
+            structure=body.structure,
         ),
     )
     if outcome.degraded:

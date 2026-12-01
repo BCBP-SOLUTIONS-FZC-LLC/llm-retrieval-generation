@@ -14,13 +14,18 @@ __all__ = ["INDEX_EVENT_TYPES", "StatusReason"]
 
 
 class StatusReason(StrEnum):
-    """``CollectionStatusChanged.reason`` (LD-78)."""
+    """``CollectionStatusChanged.reason`` (LD-78): the §12.3 five and ``migration_retried``.
+
+    ``migration_retried`` is an operator moving a ``migration_failed`` promotion target back to
+    ``provisioning`` under a fresh ``migration_id`` (CLI ``retry-migration``, never a route).
+    """
 
     TENANT_SUSPENDED = "tenant_suspended"
     TENANT_REACTIVATED = "tenant_reactivated"
     PURGE_STARTED = "purge_started"
     PROMOTION_CUTOVER = "promotion_cutover"
     MIGRATION_FAILED = "migration_failed"
+    MIGRATION_RETRIED = "migration_retried"
 
 
 def _iso(at: datetime | None) -> str | None:

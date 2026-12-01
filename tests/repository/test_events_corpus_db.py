@@ -25,6 +25,7 @@ from rag.infrastructure.persistence.corpus.repositories import (
     PgIndexGenerationRepository,
     PgRetentionRepository,
     PgTenantLifecycleRepository,
+    PgTenantStateWatermarkRepository,
     PgTenderDepartmentsRepository,
 )
 from rag.infrastructure.persistence.pools import bind_tenant_scope, request_guc_provider
@@ -98,6 +99,7 @@ async def test_stalled_promotion_sweep_moves_the_target_and_enqueues_in_one_tran
         PgRetentionRepository(),
         PgTenantLifecycleRepository(),
         PgTenderDepartmentsRepository(),
+        PgTenantStateWatermarkRepository(),
     )
     tx = PgTransactionRunner(app)
     with bind_tenant_scope(TENANT):
@@ -106,7 +108,14 @@ async def test_stalled_promotion_sweep_moves_the_target_and_enqueues_in_one_tran
     with bind_tenant_scope(OTHER):
         await tx.run_in_tx(lambda t: repos.collections.insert(t, other))
     admin = await asyncpg.connect(url)
-    await admin.execute("UPDATE collections SET created_at = now() - interval '2 days'")
+    # the sweep's clock is updated_at (trg_touch_updated_at stamps it on every update): back-date
+    # both, with the trigger off, as only a test would
+    await admin.execute("ALTER TABLE collections DISABLE TRIGGER trg_touch_updated_at")
+    await admin.execute(
+        "UPDATE collections SET created_at = now() - interval '2 days', "
+        "updated_at = now() - interval '2 days'"
+    )
+    await admin.execute("ALTER TABLE collections ENABLE TRIGGER trg_touch_updated_at")
     now = await admin.fetchval("SELECT now()")
     directory = PgTenantDirectory(sweeper, sweeper)
     assert await directory.tenants_with_work(s.STALLED_PROMOTIONS, now) == [TENANT]

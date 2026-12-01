@@ -10,7 +10,7 @@ which it must drop nothing.
 
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from tests.support_corpus import (
@@ -283,3 +283,46 @@ async def test_without_a_cache_every_use_case_still_works() -> None:
     await BumpPurgeEpoch(w.tx, w.repos).execute(c.id)
     await ApplyTenantState(w.tx, w.repos, w.events).execute(TENANT, "suspended")
     await ApplyTenderDepartments(w.tx, w.repos, w.events).execute(TENANT, TENDER, 1, [])
+
+
+class RecordingTenantCache:
+    """A ``TenantCacheEvictor`` that notes whether the offboarding had committed when it ran."""
+
+    def __init__(self, w: World) -> None:
+        self.w, self.tenants, self.purged_first = w, [], []
+
+    async def evict_tenant(self, tenant_id: UUID) -> int:
+        self.tenants.append(tenant_id)
+        self.purged_first.append(
+            all(c.status is C.PURGING for c in self.w.state.collections.values())
+        )
+        return 3
+
+
+async def test_offboarding_empties_the_tenants_cache_after_the_commit() -> None:
+    """§21.1: Valkey entries are one of the five stores a tenant purge covers."""
+    w, s = rig()
+    w.add_collection(status=C.ACTIVE)
+    cache = RecordingTenantCache(w)
+    await OffboardTenant(
+        w.tx, w.repos, w.events, clock=lambda: NOW, scope_cache=s, tenant_cache=cache
+    ).execute(TENANT)
+    assert cache.tenants == [TENANT] and cache.purged_first == [True]  # committed first
+
+
+async def test_offboarding_without_a_cache_still_works() -> None:
+    w, s = rig()
+    w.add_collection(status=C.ACTIVE)
+    await OffboardTenant(w.tx, w.repos, w.events, clock=lambda: NOW, scope_cache=s).execute(TENANT)
+    assert s.tenants == [TENANT]
+
+
+async def test_a_repeat_offboarding_empties_the_cache_again() -> None:
+    """A redelivery is idempotent, and so is the eviction (keys written since are dropped too)."""
+    w, s = rig()
+    w.add_collection(status=C.ACTIVE)
+    cache = RecordingTenantCache(w)
+    use = OffboardTenant(w.tx, w.repos, w.events, clock=lambda: NOW, tenant_cache=cache)
+    await use.execute(TENANT)
+    await use.execute(TENANT)
+    assert cache.tenants == [TENANT, TENANT]

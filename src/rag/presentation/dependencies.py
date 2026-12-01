@@ -56,13 +56,18 @@ class Container:
         await self.scope.aclose()
 
 
-def build_container(settings: Settings, corpus_pool: Pool, generation_pool: Pool) -> Container:
-    """Wire the container from the two open pools."""
+def build_container(
+    settings: Settings, corpus_pool: Pool, generation_pool: Pool, *, project_grants: bool = False
+) -> Container:
+    """Wire the container from the two open pools.
+
+    ``project_grants`` is for the API app alone (CG-11): the engine's pool cannot write grants.
+    """
     generation_tx = PgTransactionRunner(
         generation_pool, unavailable=ErrorCode.ARTEFACT_STORE_UNWRITABLE
     )
     corpus_runner = CorpusTransactionRunner(corpus_pool)
-    scope = build_scope_services(settings, corpus_runner)
+    scope = build_scope_services(settings, corpus_runner, project_grants=project_grants)
     store = S3ArtefactContentStore(
         settings.s3_bucket,
         region=settings.s3_region,
@@ -93,6 +98,7 @@ def build_container(settings: Settings, corpus_pool: Pool, generation_pool: Pool
             scope=scope.adapter,
             points=scope.points,
             scope_cache=scope.cache,
+            tenant_cache=scope.cache,
         ),
         scope=scope,
         retrieval=retrieval,

@@ -16,6 +16,7 @@ from rag.application.events.contracts import Recipient
 from rag.application.generation.regenerate import MAX_REVIEW_CONTEXT_CHARS
 from rag.application.workflows.common import SignalAck
 from rag.application.workflows.operator import Rematerialised
+from rag.application.workflows.signals import OUTLINE_TOKEN_PATTERN
 from rag.application.workflows.start import RunHandle
 from rag.application.workflows.state import GenerationStateDTO
 from rag.domain.packs.profile import DOMAIN_KEY_PATTERN
@@ -52,6 +53,9 @@ class StartGenerationRequest(BaseModel):
     recipients: list[RecipientBody] = Field(default_factory=list, max_length=50)
     domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
     profile_version: NoNul | None = Field(default=None, min_length=1, max_length=256)
+    regime: NoNul | None = Field(default=None, max_length=256)
+    structure: NoNul | None = Field(default=None, max_length=256)
+    """``regime`` and ``structure`` are Tender's values: recorded as sent, never interpreted."""
 
     def mode(self) -> GenerationMode:
         """The requested mode as the domain enum."""
@@ -68,6 +72,8 @@ class StartExtractionRequest(BaseModel):
     trigger_document_version_id: NoNul | None = Field(default=None, max_length=256)
     recipients: list[RecipientBody] = Field(default_factory=list, max_length=50)
     domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
+    regime: NoNul | None = Field(default=None, max_length=256)
+    structure: NoNul | None = Field(default=None, max_length=256)
 
 
 class RunHandleResponse(BaseModel):
@@ -184,10 +190,10 @@ class ApproveRequest(BaseModel):
 
 
 class OutlineEntryBody(BaseModel):
-    """One section of an edited outline: a reference and a type, never content."""
+    """One section of an edited outline: a reference and a type, never content (rule C-3)."""
 
-    ref: NoNul = Field(min_length=1, max_length=256)
-    type: NoNul = Field(min_length=1, max_length=256)
+    ref: str = Field(pattern=OUTLINE_TOKEN_PATTERN)
+    type: str = Field(pattern=OUTLINE_TOKEN_PATTERN)
 
 
 class ReviseRequest(BaseModel):
@@ -198,7 +204,7 @@ class ReviseRequest(BaseModel):
 
 
 class CancelRequest(BaseModel):
-    """W-5 body: free text, at most 256 characters."""
+    """W-5 body: free text, at most 256 characters. Kept on the event, never signalled (C-2)."""
 
     reason: NoNul | None = Field(default=None, max_length=256)
 
@@ -262,7 +268,7 @@ class RegenerateDocumentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     base_version_id: UUID
-    instruction: NoNul | None = Field(default=None, max_length=2000)
+    instruction: NoNul | None = Field(default=None, max_length=8000)
     recipients: list[RecipientBody] = Field(default_factory=list, max_length=50)
     domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
     profile_version: NoNul | None = Field(default=None, min_length=1, max_length=256)
@@ -272,7 +278,7 @@ class RegenerateSectionRequest(BaseModel):
     """A-6 body (§5.7.9). ``review_context`` is prompt input for this request only (REGEN-3)."""
 
     base_version_id: UUID
-    instruction: NoNul | None = Field(default=None, max_length=2000)
+    instruction: NoNul | None = Field(default=None, max_length=8000)
     review_context: dict[str, Any] | None = None
     recipients: list[RecipientBody] = Field(default_factory=list, max_length=50)
     domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)

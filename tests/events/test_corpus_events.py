@@ -130,14 +130,15 @@ def test_collection_events_match_the_lld_examples() -> None:
     }
 
 
-def test_status_reasons_are_the_lld_five() -> None:
-    """LD-78."""
+def test_status_reasons_are_the_lld_six() -> None:
+    """LD-78 (five at rev 2.78, six at rev 2.179)."""
     assert {r.value for r in StatusReason} == {
         "tenant_suspended",
         "tenant_reactivated",
         "purge_started",
         "promotion_cutover",
         "migration_failed",
+        "migration_retried",  # rev 2.179, the operator retry
     }
 
 

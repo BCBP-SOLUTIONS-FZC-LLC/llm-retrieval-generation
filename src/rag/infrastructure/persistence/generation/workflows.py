@@ -11,12 +11,15 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from rag.domain.generation.access import RecordedCollections
 from rag.domain.generation.artefact import Artefact
 from rag.domain.generation.facts import DocumentFact
 from rag.domain.generation.run import GenerationRun
 from rag.domain.shared.enums import EvidenceTier, RunFailureReason, RunStatus
 from rag.domain.workflows.views import RunStateView, SectionProgress
 from rag.infrastructure.persistence.generation import rows
+from rag.infrastructure.persistence.generation.locks import unwritable_on_lock_timeout
+from rag.infrastructure.persistence.generation.repositories import recorded_collections
 from rag.infrastructure.persistence.generation.writes import _run as run_row
 
 type Conn = Any
@@ -36,6 +39,7 @@ def fact_from_row(r: Any) -> DocumentFact:
     )
 
 
+@unwritable_on_lock_timeout
 class PgRunRepository:
     """``RunRepository`` over the ``pgcommon`` transaction."""
 
@@ -110,6 +114,10 @@ class PgRunRepository:
             None if run.failed_at_stage is None else run.failed_at_stage.value,
         )
         return None if version is None else int(version)
+
+    async def recorded_collection_ids(self, tx: Conn, artefact_id: UUID) -> RecordedCollections:
+        """What the artefact's retrieval sets recorded (the tender-less access rule, ART-10)."""
+        return await recorded_collections(tx, artefact_id)
 
     async def get_artefact(
         self, tx: Conn, artefact_id: UUID, *, lock: bool = False

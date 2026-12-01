@@ -197,3 +197,32 @@ def test_mandatory_terms_are_built_in_one_place() -> None:
     src = inspect.getsource(filters_module)
     assert src.count("models.Filter(") == 4  # search, count, delete, scroll
     assert src.count("mandatory_conditions(") >= 5  # the definition + four uses
+
+
+async def test_the_count_excludes_points_search_would_discard_and_keeps_the_compound() -> None:
+    """#65: the required-input count carries a ``must_not`` for each field a search hit requires.
+
+    The mandatory compound is unchanged (SCOPE-1), so the new terms can only narrow the count.
+    """
+    c = row("tender", generation=4)
+    token = await token_for(c)
+    flt = count_filter(token, c.id, now=T0, entity_type="standard")
+    assert MANDATORY <= set(keys(flt))
+    excluded = {
+        cond.is_empty.key
+        for cond in flt.must_not or []
+        if isinstance(cond, models.IsEmptyCondition)
+    }
+    assert excluded == {
+        "document_id",
+        "document_version",
+        "text",
+        "document_title",
+        "document_role",
+    }
+    for other in (
+        search_filter(token, c.id, now=T0),
+        delete_filter(token, c.id, now=T0),
+        scroll_filter(token, c.id, now=T0),
+    ):
+        assert not other.must_not  # only the count changed

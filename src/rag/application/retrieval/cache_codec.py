@@ -50,6 +50,7 @@ def outcome_to_json(o: RetrievalOutcome) -> str:
                 "roles": list(p.filters.document_roles),
                 "refiner_roles": list(p.refiner_roles),
                 "language": p.filters.language,
+                "document_ids": [str(d) for d in p.filters.document_ids],
                 "depth": p.candidate_depth,
                 "rerank_in": p.rerank_in,
                 "rerank_out": p.rerank_out,
@@ -108,7 +109,11 @@ def outcome_from_json(raw: str, scope: ResolvedScope) -> RetrievalOutcome:
         markers=tuple(DegradationMarker(**m) for m in d["markers"]),
         plan=RetrievalPlan(
             queries=tuple(p["queries"]),
-            filters=StructuralFilters(tuple(p["roles"]), p["language"]),
+            filters=StructuralFilters(
+                tuple(p["roles"]),
+                p["language"],
+                tuple(UUID(d) for d in p.get("document_ids", ())),
+            ),
             candidate_depth=p["depth"],
             rerank_in=p["rerank_in"],
             rerank_out=p["rerank_out"],

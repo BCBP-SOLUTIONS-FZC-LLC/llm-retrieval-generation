@@ -33,6 +33,10 @@ class LadderThresholds:
     tier0_disagreement: float = 0.20
     claim_agreement: float = 0.50
     """Token overlap above which two claims from the two samples count as the same claim."""
+    correction_min_overlap: float = 0.75
+    """A tier-1 correction (a miscitation) needs this overlap, stricter than routing (#90)."""
+    correction_min_content_tokens: int = 5
+    """...and a claim of at least this many content (non-stop-word) tokens. UNMEASURED (D-23)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,12 +91,18 @@ def tier1(
     """Citation-span matching: supported at or above the overlap threshold with a cited chunk.
 
     Below it the claim routes to tier 2 (§8.1). Independently, the best chunk the claim did not
-    cite at or above the threshold is remembered as the correction a miscitation would carry.
+    cite is remembered as the correction a miscitation would carry, but only at the stricter
+    ``correction_min_overlap`` and for a claim of at least ``correction_min_content_tokens``
+    content tokens (#90): a "corrected" claim counts as supported, and a short one matches easily.
     """
     best = max((overlap(claim_text, chunks[c]) for c in cited if c in chunks), default=0.0)
     others = [(overlap(claim_text, text), cid) for cid, text in chunks.items() if cid not in cited]
     top = max(others, default=(0.0, ""))
-    correction = top[1] if top[0] >= th.span_overlap else None
+    strong = (
+        top[0] >= max(th.span_overlap, th.correction_min_overlap)
+        and len(tokens(claim_text)) >= th.correction_min_content_tokens
+    )
+    correction = top[1] if strong else None
     decision = Tier1.SUPPORTED if best >= th.span_overlap else Tier1.ROUTE_TO_TIER2
     return Tier1Result(decision, best, correction)
 

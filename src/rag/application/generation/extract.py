@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -30,6 +31,7 @@ from rag.application.generation.flow import (
     merge_markers,
     profile_parts,
     request_hash,
+    tender_value_parts,
 )
 from rag.application.generation.generate import _prompt_chunk, failure_for
 from rag.application.generation.ports import ArtefactContentStore, TenantBinder
@@ -50,6 +52,7 @@ from rag.domain.generation.extraction import (
     GAP_NO_EVIDENCE,
     ExtractionResult,
     all_gaps,
+    apply_verdicts,
     fields_to_json,
     parse_extraction,
 )
@@ -104,7 +107,8 @@ def verify_fields(result: ExtractionResult, texts: dict[str, str]) -> Verificati
     """Tier-1 verification of an extraction: each value must appear in a chunk it cites.
 
     A value found only in another retrieved chunk is miscited (corrected), one found nowhere is
-    unsupported and kept, flagged (VER-2). A gap counts as a gap. Score and tier use the same
+    unsupported; ``apply_verdicts`` then emits an unsupported string or number as a gap and a
+    date or boolean as a value marked unverified. A gap counts as a gap. Score and tier use the same
     arithmetic as prose (§8.4); there is no mandatory-clause list, so completeness is not
     computed.
     """
@@ -162,6 +166,39 @@ def _skeleton(base: str, schema: ExtractionSchema) -> str:
     return f"{base}\n\nSchema {schema.versioned_ref}. Fields:\n{fields}".strip()
 
 
+class StoreAvailability:
+    """Is the artefact store reachable for this tenant? Asked before R-4 spends model money (#72).
+
+    ``probe(tenant_id)`` raises when the store cannot answer. A success is remembered per tenant for
+    ``ttl`` seconds, so it is not an S3 call per request; a failure is never cached (the next
+    request tries again). Every failure, and the timeout, is ``503 ARTEFACT_STORE_UNWRITABLE``.
+    """
+
+    def __init__(
+        self,
+        probe: Callable[[UUID], Awaitable[None]],
+        *,
+        timeout: float,
+        ttl: float,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._probe, self._timeout, self._ttl, self._clock = probe, timeout, ttl, clock
+        self._ok_until: dict[UUID, float] = {}
+
+    async def require(self, tenant_id: UUID) -> None:
+        """Return, or raise ``ARTEFACT_STORE_UNWRITABLE``."""
+        if self._ok_until.get(tenant_id, -1.0) > self._clock():
+            return
+        try:
+            await asyncio.wait_for(self._probe(tenant_id), self._timeout)
+        except Exception as exc:  # noqa: BLE001 - any failure to answer is "not writable"
+            log.warning("artefact_store_probe_failed", error=type(exc).__name__)
+            raise DomainError(
+                ErrorCode.ARTEFACT_STORE_UNWRITABLE, "The artefact store is not writable."
+            ) from exc
+        self._ok_until[tenant_id] = self._clock() + self._ttl
+
+
 class ExtractStructured:
     """R-4 ``POST /api/v1/extractions`` (§5.7.4)."""
 
@@ -180,7 +217,9 @@ class ExtractStructured:
         binder: TenantBinder,
         settings: GenerationSettings,
         observer: GenerationObserver | None = None,
+        availability: StoreAvailability | None = None,
     ) -> None:
+        self._availability = availability
         self._admit, self._lifecycle, self._complete = admit, lifecycle, complete
         self._pipeline, self._recorder, self._gw = pipeline, recorder, gateway
         self._reads, self._tx, self._store, self._binder = reads, tx, store, binder
@@ -197,6 +236,8 @@ class ExtractStructured:
         """Admit, retrieve, extract, validate, verify, record. 200 body, or a §24 problem."""
         began = time.monotonic()
         schemas: dict[str, ExtractionSchema] = {}
+        if self._availability is not None:  # #72: refuse before any retrieval or model spend
+            await self._availability.require(identity.tenant_id)
 
         def check(bundle: PackBundle) -> None:
             found = bundle.domain_profile.extraction_schemas.get(cmd.schema_ref)
@@ -215,6 +256,13 @@ class ExtractStructured:
             sorted(map(str, cmd.scope.collection_ids)),
             sorted(cmd.scope.collection_types),
             *profile_parts(cmd.domain),
+            *tender_value_parts(cmd.regime, cmd.structure),
+            # #75: only when sent, so a key stored before the trigger joined the hash still replays
+            *(
+                ()
+                if cmd.trigger_document_version_id is None
+                else ("trigger", cmd.trigger_document_version_id)
+            ),
         )
         async with self._obs.span("extraction.admit"):
             adm = await self._admit.execute(
@@ -222,6 +270,7 @@ class ExtractStructured:
                 AdmissionRequest(
                     kind=ArtefactKind.EXTRACTION,
                     capability=EXTRACT_CAPABILITY,
+                    gateway_capability=EXTRACT_CAPABILITY,
                     section_type=cmd.schema_ref,
                     user_text="",
                     scope=cmd.scope,
@@ -233,6 +282,8 @@ class ExtractStructured:
                     correlation_id=cmd.correlation_id,
                     check_pack=check,
                     domain=cmd.domain,
+                    regime=cmd.regime,
+                    structure=cmd.structure,
                 ),
             )
         if isinstance(adm, Replayed):
@@ -292,6 +343,8 @@ class ExtractStructured:
                 required_level=GrantLevel.GENERATE,
                 domain=a.request.domain,
                 pinned_pack_version=None if a.bundle.is_platform_default else dp.version,
+                document_ids=tuple(cmd.document_ids),  # narrows in both halves (row 15)
+                gateway_capability=EXTRACT_CAPABILITY,
             ),
         )
         recorded = await self._recorder.record(
@@ -349,7 +402,10 @@ class ExtractStructured:
         start: bool = True,
     ) -> ExtractionOutcome:
         ctx = GatewayContext(
-            a.identity.plan, a.identity.residency_mode.value, tenant_id=a.identity.tenant_id
+            a.identity.plan,
+            a.identity.residency_mode.value,
+            tenant_id=a.identity.tenant_id,
+            capability=EXTRACT_CAPABILITY,
         )
         if start:
             await self._lifecycle.start(a)
@@ -369,7 +425,10 @@ class ExtractStructured:
             texts = {c.chunk_id: c.text for c in d.chunks}
             result = verify_fields(parsed, texts)
             observe_verification(self._obs, result)  # the §16 claim, gap and tier counters
-            fields = fields_to_json(parsed)
+            shown = apply_verdicts(
+                parsed, [(c.outcome, c.corrected_chunk_ids) for c in result.claims], d.chunks
+            )
+            fields = fields_to_json(shown)  # corrected, unsupported values as gaps (§7.7)
             body = json.dumps(
                 {"schema_version": schema.versioned_ref, "fields": fields}, sort_keys=True
             ).encode()
@@ -466,4 +525,4 @@ class _Dispatch:
     markers: tuple[dict[str, str], ...]
 
 
-__all__ = ["ExtractStructured", "ExtractionOutcome", "verify_fields"]
+__all__ = ["ExtractStructured", "ExtractionOutcome", "StoreAvailability", "verify_fields"]

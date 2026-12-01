@@ -13,6 +13,7 @@ from uuid import UUID
 
 from fastapicommon.logging import get_logger
 
+from rag.application.generation.artefact_access import require_artefact_access
 from rag.application.generation.dtos import (
     ArtefactDTO,
     PageDTO,
@@ -29,12 +30,12 @@ from rag.application.generation.mappers import (
     version_detail_dto,
     version_summary_dto,
 )
-from rag.application.generation.ports import ArtefactContentStore
+from rag.application.generation.ports import ArtefactAccessRepository, ArtefactContentStore
 from rag.application.shared.pagination import clamp_window
 from rag.application.shared.ports import TransactionRunner
 from rag.application.shared.scope import ScopeAuthorizer, ScopeTarget
 from rag.domain.generation.artefact import Artefact
-from rag.domain.generation.repositories import ArtefactReadRepository, RetrievalSetRepository
+from rag.domain.generation.repositories import RetrievalSetRepository
 from rag.domain.shared.enums import GrantLevel
 from rag.domain.shared.errors import DomainError, ErrorCode
 from rag.domain.shared.identity import RequestIdentity
@@ -53,7 +54,7 @@ class _ArtefactReader:
     """Shared prologue: load the artefact (404), then authorize at ``answer`` (API-10)."""
 
     tx: TransactionRunner
-    repo: ArtefactReadRepository
+    repo: ArtefactAccessRepository
     scope: ScopeAuthorizer
 
     async def authorized(self, identity: RequestIdentity, artefact_id: UUID) -> Artefact:
@@ -62,14 +63,16 @@ class _ArtefactReader:
         )
         if artefact is None:
             raise _not_found()
-        try:
-            await self.scope.require_level(
-                identity, ScopeTarget(tender_id=artefact.tender_id), GrantLevel.ANSWER
-            )
-        except DomainError as exc:
-            if exc.code is ErrorCode.COLLECTION_NOT_FOUND:
-                raise _not_found() from exc  # CG-8: revoked looks exactly like absent
-            raise
+        await require_artefact_access(
+            self.tx,
+            self.repo,
+            self.scope,
+            identity,
+            artefact_id=artefact.id,
+            tender_id=artefact.tender_id,
+            created_by=artefact.created_by,
+            level=GrantLevel.ANSWER,
+        )
         return artefact
 
 
@@ -152,7 +155,7 @@ class GetSectionVersionContent:
     """A-9: the generated text of one section version, read from S3 through ``content_ref``."""
 
     tx: TransactionRunner
-    repo: ArtefactReadRepository
+    repo: ArtefactAccessRepository
     scope: ScopeAuthorizer
     store: ArtefactContentStore
 
@@ -230,7 +233,11 @@ class GetRetrievalSet:
         )
         if view is None:
             raise not_found
-        collections = {*view.collection_ids, *_filter_collection_ids(view.retrieval_set.filter_set)}
+        filters = view.retrieval_set.filter_set
+        resolved = _resolved_collection_ids(filters)
+        if resolved is None:
+            raise not_found  # an unreadable record is never a pass (#59)
+        collections = {*view.collection_ids, *_filter_collection_ids(filters), *resolved}
         try:
             await self.scope.require_level(
                 identity,
@@ -253,4 +260,20 @@ def _filter_collection_ids(filter_set: dict[str, object]) -> set[UUID]:
             found.add(UUID(str(item)))
         except ValueError:
             continue
+    return found
+
+
+def _resolved_collection_ids(filter_set: dict[str, object]) -> set[UUID] | None:
+    """Collections the search resolved (the DTO exposes them); ``None`` where unreadable (#59)."""
+    raw = filter_set.get("resolved_collection_ids")
+    if raw is None:  # recorded before the key existed
+        return set()
+    if not isinstance(raw, list):
+        return None
+    found: set[UUID] = set()
+    for item in raw:
+        try:
+            found.add(UUID(item))  # a non-string raises TypeError/AttributeError below
+        except ValueError, TypeError, AttributeError:
+            return None
     return found

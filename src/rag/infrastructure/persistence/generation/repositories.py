@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
+from rag.domain.generation.access import RecordedCollections
 from rag.domain.generation.artefact import Artefact, ArtefactVersion
 from rag.domain.generation.audit import AuditEntry, AuditEntryDraft
 from rag.domain.generation.refinement import QueryRefinement
@@ -24,13 +25,39 @@ from rag.domain.generation.views import (
 )
 from rag.domain.shared.enums import EvidenceTier, UserAction
 from rag.infrastructure.persistence.generation import rows
+from rag.infrastructure.persistence.generation.locks import unwritable_on_lock_timeout
 from rag.infrastructure.persistence.generation.rows import dump_json
 
 type Conn = Any
 
 
+async def recorded_collections(tx: Conn, artefact_id: UUID) -> RecordedCollections:
+    """The collections every retrieval set of the artefact recorded (ART-10).
+
+    Chunk collections plus each set's recorded filter (parsed by ``RecordedCollections``); under
+    RLS, so another tenant's artefact is an empty record, which then admits its creator only.
+    Uses ``idx_rs_artefact``.
+    """
+    chunk_ids = await tx.fetch(
+        "SELECT DISTINCT c.collection_id FROM retrieval_set_chunks c "
+        "JOIN retrieval_sets s ON s.id = c.retrieval_set_id WHERE s.artefact_id = $1",
+        artefact_id,
+    )
+    filters = await tx.fetch(
+        "SELECT filter_set FROM retrieval_sets WHERE artefact_id = $1", artefact_id
+    )
+    return RecordedCollections(
+        tuple(r["collection_id"] for r in chunk_ids),
+        tuple(rows.load_json(r["filter_set"]) for r in filters),
+    )
+
+
 class PgArtefactReadRepository:
     """``ArtefactReadRepository`` over ``artefacts`` and friends."""
+
+    async def recorded_collection_ids(self, tx: Conn, artefact_id: UUID) -> RecordedCollections:
+        """What the artefact's retrieval sets recorded (the tender-less access rule, ART-10)."""
+        return await recorded_collections(tx, artefact_id)
 
     async def get_artefact(self, tx: Conn, artefact_id: UUID) -> Artefact | None:
         """The artefact row."""
@@ -179,6 +206,7 @@ class PgArtefactReadRepository:
         return SectionVersionRecord(rows.section(s), rows.section_version(sv))
 
 
+@unwritable_on_lock_timeout
 class PgRetrievalSetRepository:
     """``RetrievalSetRepository`` over ``retrieval_sets`` / ``_chunks`` / ``_purges``."""
 
@@ -300,6 +328,7 @@ class PgRetrievalSetRepository:
         return int(status.rsplit(" ", 1)[-1])
 
 
+@unwritable_on_lock_timeout
 class PgQueryRefinementRepository:
     """``QueryRefinementRepository`` over ``query_refinements``."""
 
@@ -341,6 +370,7 @@ class PgQueryRefinementRepository:
         return str(status).endswith(" 1")
 
 
+@unwritable_on_lock_timeout
 class PgAuditChainRepository:
     """``AuditChainRepository``: the database allocates seq and the hashes (AC-2, AC-3)."""
 
@@ -382,6 +412,7 @@ class PgAuditChainRepository:
         return [rows.audit_entry(r) for r in found]
 
 
+@unwritable_on_lock_timeout
 class PgVersionRepository:
     """``VersionRepository``."""
 
@@ -417,6 +448,7 @@ _SETS_OF_TENANT = (
 )
 
 
+@unwritable_on_lock_timeout
 class PgArtefactPurgeRepository:
     """``ArtefactPurgeRepository``: the ART-9 delete, children before parents."""
 

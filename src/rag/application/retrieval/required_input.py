@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
 from uuid import UUID
 
 from rag.application.packs.ports import PackResolver
@@ -34,7 +35,14 @@ class RequiredInputChecker:
 
     async def check(self, scope: ResolvedScope, rule: RequiredInputRule) -> GapReport:
         """The gap report for ``rule`` against ``scope`` (``is_current`` applies, RET-8)."""
-        roles, entities = list(rule.document_roles), list(rule.resolvable_entities)
+        return (await self.check_many(scope, [rule]))[0]
+
+    async def check_many(
+        self, scope: ResolvedScope, rules: Sequence[RequiredInputRule]
+    ) -> list[GapReport]:
+        """One report per rule; an identical role or entity is counted once for them all (#64)."""
+        roles = list(dict.fromkeys(r for rule in rules for r in rule.document_roles))
+        entities = list(dict.fromkeys(e for rule in rules for e in rule.resolvable_entities))
         try:
             counts = await asyncio.gather(
                 *(self._inspector.count(scope, document_role=r) for r in roles),
@@ -44,15 +52,21 @@ class RequiredInputChecker:
             raise DomainError(
                 ErrorCode.RETRIEVAL_FAILED, "The required-input check could not run."
             ) from exc
-        report = evaluate_required_inputs(
-            rule,
-            role_counts=dict(zip(roles, counts[: len(roles)], strict=True)),
-            entity_counts=dict(zip(entities, counts[len(roles) :], strict=True)),
-            empty_collections=scope.empty_collection_ids,
-        )
-        for role in report.missing_roles:
-            self._obs.required_input_gap(role)
-        return report
+        by_role = dict(zip(roles, counts[: len(roles)], strict=True))
+        by_entity = dict(zip(entities, counts[len(roles) :], strict=True))
+        reports = [
+            evaluate_required_inputs(
+                rule,
+                role_counts={r: by_role[r] for r in rule.document_roles},
+                entity_counts={e: by_entity[e] for e in rule.resolvable_entities},
+                empty_collections=scope.empty_collection_ids,
+            )
+            for rule in rules
+        ]
+        for report in reports:
+            for role in report.missing_roles:
+                self._obs.required_input_gap(role)
+        return reports
 
 
 class CheckRequiredInputs:
@@ -73,14 +87,18 @@ class CheckRequiredInputs:
     ) -> RequiredInputResult:
         """A gap report per requested section type. A blocking gap is a ``200`` (§5.7.7)."""
         scope = await self._resolve(identity, cmd)
-        bundle, _ = await resolve_or_default(self._packs, identity.tenant_id, self._obs)
+        bundle, _ = await resolve_or_default(
+            self._packs,
+            identity.tenant_id,
+            self._obs,
+            domain=cmd.domain,
+            # A named Domain whose pack cannot be read is never "nothing missing" (#63).
+            allow_default=cmd.domain is None,
+        )
         profile = bundle.domain_profile
-        reports = await asyncio.gather(
-            *(self._checker.check(scope, profile.rule_for(s)) for s in cmd.section_types)
-        )
-        return RequiredInputResult(
-            dict(zip(cmd.section_types, reports, strict=True)), profile.version
-        )
+        sections = list(dict.fromkeys(cmd.section_types))
+        reports = await self._checker.check_many(scope, [profile.rule_for(s) for s in sections])
+        return RequiredInputResult(dict(zip(sections, reports, strict=True)), profile.version)
 
     async def _resolve(self, identity: RequestIdentity, cmd: RequiredInputCommand) -> ResolvedScope:
         spec = cmd.scope

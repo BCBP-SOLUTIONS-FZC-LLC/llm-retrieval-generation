@@ -67,7 +67,7 @@ async def build_engine(
     assert_isolation_config(settings)
     corpus_pool = await create_corpus_pool(settings)
     generation_pool = await create_generation_pool(settings)
-    container = build_container(settings, corpus_pool, generation_pool)
+    container = build_container(settings, corpus_pool, generation_pool, project_grants=False)
     retrieval, generate = container.retrieval, container.generate
     iam = directory or (
         HttpPrincipalDirectory(settings.iam_base_url)
@@ -87,6 +87,7 @@ async def build_engine(
             enabled=settings.refiner_instruction_enabled,
             deadline_seconds=settings.refiner_instruction_deadline_ms / 1000,
             observer=retrieval.observer,
+            principal_hash_salt=settings.principal_hash_salt,
         ),
         extractor=generate.extract,
         admit=generate.admit,
