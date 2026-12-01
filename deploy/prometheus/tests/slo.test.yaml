@@ -1,0 +1,72 @@
+# promtool test rules for the SLI recording rules: the values are the computed ratios.
+rule_files:
+  - ../llm-slo.rules.yaml
+evaluation_interval: 1h
+tests:
+  - name: availability ignores 4xx, counts 5xx
+    interval: 1h
+    input_series:
+      - series: 'platform_http_requests_total{service="retrieval-generation",error_class="success"}'
+        values: "0+900x48"
+      - series: 'platform_http_requests_total{service="retrieval-generation",error_class="client_error"}'
+        values: "0+99x48"
+      - series: 'platform_http_requests_total{service="retrieval-generation",error_class="server_error"}'
+        values: "0+1x48"
+    promql_expr_test:
+      - expr: llm:sli_availability:ratio_rate28d
+        eval_time: 47h
+        exp_samples:
+          - labels: 'llm:sli_availability:ratio_rate28d{slo="availability",target="0.999",validation="not-yet-validated"}'
+            value: 0.999
+  - name: first token under 2.5s
+    interval: 1h
+    input_series:
+      - series: 'llm_retrieval_generation_answer_first_token_seconds_bucket{le="2.5"}'
+        values: "0+90x48"
+      - series: 'llm_retrieval_generation_answer_first_token_seconds_count'
+        values: "0+100x48"
+    promql_expr_test:
+      - expr: llm:sli_answer_first_token_under_2_5s:ratio_rate28d
+        eval_time: 47h
+        exp_samples:
+          - labels: 'llm:sli_answer_first_token_under_2_5s:ratio_rate28d{slo="answer_first_token",target="0.95",validation="not-yet-validated"}'
+            value: 0.9
+  - name: verified answer under 6s
+    interval: 1h
+    input_series:
+      - series: 'llm_retrieval_generation_answer_verified_seconds_bucket{le="6.0"}'
+        values: "0+95x48"
+      - series: 'llm_retrieval_generation_answer_verified_seconds_count'
+        values: "0+100x48"
+    promql_expr_test:
+      - expr: llm:sli_answer_verified_under_6s:ratio_rate28d
+        eval_time: 47h
+        exp_samples:
+          - labels: 'llm:sli_answer_verified_under_6s:ratio_rate28d{slo="answer_verified",target="0.95",validation="not-yet-validated"}'
+            value: 0.95
+  - name: draft under 20s
+    interval: 1h
+    input_series:
+      - series: 'llm_retrieval_generation_draft_verified_seconds_bucket{le="20.0"}'
+        values: "0+25x48"
+      - series: 'llm_retrieval_generation_draft_verified_seconds_count'
+        values: "0+100x48"
+    promql_expr_test:
+      - expr: llm:sli_draft_verified_under_20s:ratio_rate28d
+        eval_time: 47h
+        exp_samples:
+          - labels: 'llm:sli_draft_verified_under_20s:ratio_rate28d{slo="draft_verified",target="0.95",validation="not-yet-validated"}'
+            value: 0.25
+  - name: extraction under 90s
+    interval: 1h
+    input_series:
+      - series: 'llm_retrieval_generation_extraction_duration_seconds_bucket{le="90.0"}'
+        values: "0+50x48"
+      - series: 'llm_retrieval_generation_extraction_duration_seconds_count'
+        values: "0+100x48"
+    promql_expr_test:
+      - expr: llm:sli_extraction_under_90s:ratio_rate28d
+        eval_time: 47h
+        exp_samples:
+          - labels: 'llm:sli_extraction_under_90s:ratio_rate28d{slo="extraction",target="0.95",validation="not-yet-validated"}'
+            value: 0.5

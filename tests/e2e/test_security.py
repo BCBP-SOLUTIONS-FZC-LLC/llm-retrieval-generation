@@ -40,14 +40,14 @@ def test_internal_routes_require_a_tenant(stack: Stack) -> None:
 
 
 def test_tenant_b_cannot_read_tenant_a_placement(stack: Stack) -> None:
-    """SEC-003: RLS hides the row; the caller sees 404, indistinguishable from absent."""
+    """SEC-003, AUTH-4: an internal caller is still bound by RLS; the row reads as absent (404)."""
     cid = resolve(stack)["collection_id"]
     r = stack.client.get(f"/api/v1/internal/collections/{cid}", headers=internal(TENANT_B))
     assert r.status_code == 404
 
 
 def test_tenant_b_cannot_mutate_tenant_a_collection(stack: Stack) -> None:
-    """SEC-004: a cross-tenant purge-epoch bump is a 404 and leaves the epoch untouched."""
+    """SEC-004, AUTH-4: a cross-tenant purge-epoch bump is a 404 and leaves the epoch untouched."""
     cid = resolve(stack)["collection_id"]
     r = stack.client.post(
         f"/api/v1/internal/collections/{cid}/purge-epoch", headers=internal(TENANT_B)

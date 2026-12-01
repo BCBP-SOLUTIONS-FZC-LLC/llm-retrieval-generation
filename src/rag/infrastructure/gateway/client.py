@@ -38,6 +38,7 @@ from rag.application.shared.gateway import (
     StreamChunk,
 )
 from rag.infrastructure.config import Settings
+from rag.infrastructure.observability.metrics import residency_denial_hook
 from rag.infrastructure.resilience import BreakerOpen, CircuitBreaker
 
 log = get_logger("rag.gateway")
@@ -80,6 +81,9 @@ def _refusal(response: httpx.Response) -> GatewayError:
     if response.status_code == 413 or code == "context_length_exceeded":
         return GatewayInputTooLarge(f"gateway answered {response.status_code}")
     return GatewayUnavailable(f"gateway answered {response.status_code}")
+
+
+_REFUSALS = (GatewayQuotaRefused, GatewayResidencyRefused, GatewayInputTooLarge)
 
 
 def _chunk(payload: str, tier: str) -> StreamChunk | None:
@@ -128,6 +132,17 @@ class HttpModelGateway:
         self._s = settings
         self._client: httpx.AsyncClient | None = None
         self._embed_breaker = CircuitBreaker(name="gateway_embed")
+        self._on_residency_denial = residency_denial_hook(settings)
+
+    def _refused(self, response: httpx.Response, ctx: GatewayContext) -> GatewayError:
+        err = _refusal(response)
+        if (
+            isinstance(err, GatewayResidencyRefused)
+            and ctx.residency_mode == "strict"
+            and self._on_residency_denial
+        ):
+            self._on_residency_denial()
+        return err
 
     def _headers(self, ctx: GatewayContext) -> dict[str, str]:
         s = self._s
@@ -139,6 +154,8 @@ class HttpModelGateway:
             headers[s.gateway_tenant_header] = str(ctx.tenant_id)  # the per-tenant budget key
         if ctx.correlation_id:
             headers["x-correlation-id"] = ctx.correlation_id
+        if ctx.capability:
+            headers["x-capability"] = ctx.capability  # Gateway span mapping x-capability:capability
         if ctx.plan:
             headers[s.gateway_plan_header] = ctx.plan
         if ctx.preferred_model:
@@ -172,7 +189,7 @@ class HttpModelGateway:
             raise GatewayUnavailable(f"{path} unreachable") from exc
         if response.status_code >= 400:
             log.warning("gateway_refused", path=path, status=response.status_code)
-            raise _refusal(response)
+            raise self._refused(response, ctx)
         try:
             data = response.json()
         except ValueError as exc:
@@ -199,15 +216,26 @@ class HttpModelGateway:
         async def with_retry() -> list[list[float]]:
             try:
                 return await once()
-            except GatewayQuotaRefused, GatewayResidencyRefused:
+            except _REFUSALS:
                 raise  # a refusal is an answer; retrying it only spends budget
             except GatewayError:
                 return await once()
 
+        async def guarded() -> list[list[float]] | GatewayError:
+            # A refusal is an answer from a healthy dependency, not a failure of it (§14.3 counts
+            # failures): hand it back so the shared breaker sees a success, then raise it below.
+            try:
+                return await with_retry()
+            except _REFUSALS as refusal:
+                return refusal
+
         try:
-            return await self._embed_breaker.call(with_retry)
+            result = await self._embed_breaker.call(guarded)
         except BreakerOpen as exc:
             raise GatewayUnavailable("embed breaker is open") from exc
+        if isinstance(result, GatewayError):
+            raise result
+        return result
 
     async def rerank(
         self, query: str, passages: list[str], *, ctx: GatewayContext, deadline_seconds: float
@@ -303,7 +331,7 @@ class HttpModelGateway:
                 if response.status_code >= 400:
                     await response.aread()
                     log.warning("gateway_refused", path="stream", status=response.status_code)
-                    raise _refusal(response)
+                    raise self._refused(response, ctx)
                 tier = response.headers.get("x-serving-tier", "")
                 async for line in response.aiter_lines():
                     if time.monotonic() - started > deadline_seconds:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from pathlib import Path
 from typing import Any
@@ -44,7 +45,7 @@ def test_a_scope_cannot_be_bound_from_a_string() -> None:
         pass
 
 
-def test_five_queues_with_glue_decoding_on_the_iam_queue_only() -> None:
+def test_six_queues_with_glue_decoding_on_the_iam_queue_only() -> None:
     names = {q.queue: q for q in runtime.QUEUES}
     assert set(names) == {
         "llm-document-rag-q",
@@ -52,18 +53,24 @@ def test_five_queues_with_glue_decoding_on_the_iam_queue_only() -> None:
         "membership-rag-q",
         "tender-rag-q",
         "usage-rag-q",
+        "llm-generation-stream-q",  # LD-110, the forwarder; off until both its settings are set
     }
     assert {n for n, q in names.items() if q.glue} == {"membership-rag-q"}
-    assert len({q.consumer for q in runtime.QUEUES}) == 5  # one ledger name each (EVT-6)
+    assert len({q.consumer for q in runtime.QUEUES}) == 6  # one name each (EVT-6)
+
+
+async def _noop(env: Any) -> None:
+    return None
 
 
 def consumer_for(queue: str) -> Any:
     spec = next(q for q in runtime.QUEUES if q.queue == queue)
     settings = Settings(**{spec.url_setting: f"https://sqs.example/{queue}"})
+    services = dataclasses.replace(Bench().services, stream_forward=_noop)  # LD-110's forwarder
     return runtime.build_consumer(
         settings,
         spec,
-        Bench().services,
+        services,
         object(),
         MockDLQPublisher("dlq"),  # type: ignore[arg-type]
     )

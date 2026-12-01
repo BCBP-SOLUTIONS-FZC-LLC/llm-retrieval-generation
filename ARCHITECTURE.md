@@ -182,7 +182,7 @@ sequenceDiagram
 - **Absent and ungranted resources are both `404`** (CG-8), so a caller cannot probe for existence.
 - A tender's authorization switches at the **restriction event**, placement only at cutover (COL-8); an announced restriction takes effect immediately even while points are still being copied.
 - An `active` collection with no activated index generation is an **empty corpus**, not an error (LD-61).
-- The purge epoch rides the cached token, so a purge can be visible up to **60 s late** on a cache hit (deviation recorded in the implementation plan).
+- The purge epoch rides the cached token, but a collection write moves the tenant corpus version (LD-111), so a cached scope is dropped after the commit; a failed eviction is bounded by the 60 s TTL.
 
 **Degradation.** Retrieval degrades stage by stage and says so: a failed embed, rerank or refine leaves a **degradation marker** on the response (`206`), lexical-only retrieval continues without the Gateway, and the sufficiency judge counts chunks only when there is no reranker.
 
@@ -379,8 +379,8 @@ flowchart TD
 
     inval["invalidation"] --> e1["TenderPurged / purge-epoch bump -> placement DEL, epoch rides the next scope token"]
     inval --> e2["DomainProfilePublished -> DEL tenant:pack:domain:current"]
-    inval --> e3["tenant offboarding -> tenant prefix wipe is NOT built yet (section 21.1 gap)"]
-    e1 -.->|"a cached scope may make a purge visible up to 60 s late"| k1
+    inval --> e3["tenant offboarding -> every key under the tenant prefix is unlinked after the commit (LD-115)"]
+    e1 -.->|"a collection write moves the tenant corpus version, so a cached scope is dropped after the commit; a failed eviction is bounded by the 60 s TTL"| k1
 ```
 
 Valkey holds no durable state and every key is tenant-prefixed. **A Valkey outage is a miss, never an error**: `ValkeyCache.get` returns `None` on any failure and `set` and `aclose` swallow errors. Invalidation is deliberately thin — the purge epoch is the only invalidation the service has — and the unbuilt parts (scope-cache `DEL` on collection writes, tenant-prefix wipe on offboarding) are recorded in the known gaps.
@@ -395,7 +395,7 @@ Two databases, two ledgers, **no foreign key across them** (LLD §4.11). The dia
 
 ```mermaid
 erDiagram
-    %% llm_corpus (6 tables) and llm_generation (18 tables + the library's outbox and inbox). No foreign key crosses the two databases.
+    %% llm_corpus (8 tables) and llm_generation (18 tables + the library's outbox and inbox). No foreign key crosses the two databases.
 
     collections ||--o{ collection_grants : "overlay answers"
     collections ||--o{ index_generations : "generations"
@@ -451,7 +451,7 @@ erDiagram
     }
 ```
 
-- `llm_corpus` (6 tables): `collections`, `collection_grants`, `index_generations`, `retention_policies`, `tenant_lifecycle`, `tender_departments`.
+- `llm_corpus` (8 tables): `collections`, `collection_grants`, `index_generations`, `retention_policies`, `retention_policy_history`, `tenant_lifecycle`, `tenant_state_watermarks`, `tender_departments`.
 - `llm_generation` (18 tables plus the library's outbox and inbox): artefacts and versions, sections and section versions, `generation_runs`, retrieval record, verification (`groundedness_reports`, `claim_verifications`, `completeness_checks`), facts and conflicts, refinements, `graph_checkpoints`, `artefact_audit_chain`; the library's `processed_events` ledger is granted to `rag_app`, not owned here.
 - **Write authority** is per table and is enforced by roles: request handlers write as `rag_app`; the Worker Pool's activities write the activity tables as `rag_activity`; Ingestion holds no grant on our tables. **This service is the schema authority for all of them**, whichever deployable writes the rows.
 - **Conventions (LD-103):** mutable tables carry `record_version`, `created_at`, `updated_at`, maintained by trigger, and an `UPDATE` that changes nothing is skipped; append-only tables carry none and reject updates (`reject_always`). Primary keys default to `uuidv7()` (PostgreSQL 18).

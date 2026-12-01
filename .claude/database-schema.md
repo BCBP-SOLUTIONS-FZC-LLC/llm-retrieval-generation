@@ -2,7 +2,7 @@
 
 Two PostgreSQL 18 databases, two migration ledgers (`pgcommon_migrations`), **no foreign key across them** (LLD §4.11). The migrations in `migrations/` are the source of truth; this file is the map. Numbering, conventions and the per-file table are in [`migrations/README.md`](../migrations/README.md).
 
-## `llm_corpus` (6 tables)
+## `llm_corpus` (8 tables)
 
 | Table | Purpose |
 |---|---|
@@ -10,6 +10,8 @@ Two PostgreSQL 18 databases, two migration ledgers (`pgcommon_migrations`), **no
 | `collection_grants` | The last recorded overlay answer per user (`grant_level`: `search`, `answer`, `generate`) — diagnostic, never authoritative (CG-2) |
 | `index_generations` | Per-collection generations; status `registered → building → verified → active → retired/failed`; activation only from `verified`, enforced by trigger |
 | `retention_policies` | One per collection; `retain_days`, `legal_hold`, optimistic lock |
+| `retention_policy_history` | Append-only trace of every P-6 write (migration `0008`, rev 2.179; RP-5..8): ids and day counts, no content, no foreign key, `rag_app` SELECT and INSERT only, `reject_always` trigger; survives a purge (RP-7) |
+| `tenant_state_watermarks` | One row per tenant (migration `0006`, rev 2.173): IAM's `changed_at` of the newest applied freeze or restore; the tenant-state consumer drops a delivery strictly older, applies an equal one, and only a freeze or restore moves it; `rag_app` `SELECT, INSERT, UPDATE`, left by a purge |
 | `tender_departments` | One row per Tender (migration `0004`, rev 2.160): the departments Tender says work on it, and those it shares it with read-only (stored apart; shared ones only search), with Tender's version; the highest version wins; the scope store joins it (`COALESCE` with `collections.owning_departments`); deleted with its Tender or tenant; `rag_activity` reads it |
 | `tenant_lifecycle` | One row per frozen or purged tenant; consulted by C-I1 when no collection row exists (`410 COLLECTION_PURGING`, `409 COLLECTION_FROZEN`) |
 
@@ -52,7 +54,7 @@ Every table except `processed_events` and the outbox has `ENABLE` **and** `FORCE
 
 ## Migration conventions
 
-- `NNNN_name.up.sql` + `NNNN_name.down.sql`, per instance, monotonic, never renumbered; `0000` roles, `0001` types and functions, `0002` tables, `0003` events and sweeps, `0004` (corpus) `tender_departments` and (generation) workflows, `0005` (corpus) the reference collection seed and (generation) `schema_violation` reason, `0006` (generation) Worker Pool support, `0007` (generation) `artefact_audit_chain.source_service` default.
+- `NNNN_name.up.sql` + `NNNN_name.down.sql`, per instance, monotonic, never renumbered; `0000` roles, `0001` types and functions, `0002` tables, `0003` events and sweeps, `0004` (corpus) `tender_departments` and (generation) workflows, `0005` (corpus) the reference collection seed and (generation) `schema_violation` reason, `0006` (corpus) `tenant_state_watermarks` and (generation) Worker Pool support, `0007` (corpus) `collection_grants.granted_by` nullable for `iam_overlay` rows and (generation) `artefact_audit_chain.source_service` default, `0008` (corpus) `retention_policy_history` and (generation) `regime` and `structure` on `generation_runs`.
 - The outbox schema is applied before the numbered sets (`migrate_all`).
 - Primary keys default to `uuidv7()` (PostgreSQL 18).
 - Additive first, destructive in a later release; every new tenant table gets the uniform policy, `FORCE`, and per-role grants.

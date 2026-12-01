@@ -189,14 +189,20 @@ def _spec(ctx: RunContext) -> ScopeSpec:
     )
 
 
-def gateway_context(ctx: RunContext, section_ref: str = "run", attempt: int = 1) -> GatewayContext:
-    """Routing inputs for a Gateway call, with ``run:section:attempt`` as its correlation id."""
+def gateway_context(
+    ctx: RunContext, section_ref: str = "run", attempt: int = 1, capability: str = ""
+) -> GatewayContext:
+    """Routing inputs for a Gateway call, with ``run:section:attempt`` as its correlation id.
+
+    ``capability`` is sent as ``x-capability`` only when non-empty; the engine never invents one.
+    """
     inp = ctx.input
     return GatewayContext(
         inp.plan,
         inp.residency_mode,
         tenant_id=ctx.tenant_id,
         correlation_id=f"{inp.generation_run_id}:{section_ref}:{attempt}",
+        capability=capability,
     )
 
 

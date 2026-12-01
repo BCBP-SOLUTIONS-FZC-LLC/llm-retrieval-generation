@@ -1,6 +1,6 @@
 {
   "additionalProperties": true,
-  "description": "Every status change but creation (LD-78); ``reason`` is the \u00a712.3 five.",
+  "description": "Every status change but creation (LD-78).\n\n``reason`` is the \u00a712.3 five and ``migration_retried`` (rev 2.179: an operator moved a\n``migration_failed`` promotion target back to ``provisioning`` under a fresh ``migration_id``).",
   "properties": {
     "collection_id": {
       "title": "Collection Id",

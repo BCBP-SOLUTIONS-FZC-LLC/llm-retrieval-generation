@@ -1,0 +1,419 @@
+# promtool test rules: each alert fires on a synthetic bad series and stays silent on a healthy one.
+rule_files:
+  - ../llm-alerts.rules.yaml
+evaluation_interval: 1m
+tests:
+  # ---- LLMRetrievalFailedVerdict
+  - name: failed verdict fires
+    interval: 1m
+    input_series:
+      - series: 'llm_retrieval_generation_retrieval_verdict_total{verdict="failed"}'
+        values: "0 0 0 1 1 1 1"
+      - series: 'llm_retrieval_generation_retrieval_verdict_total{verdict="sufficient"}'
+        values: "0+10x6"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: LLMRetrievalFailedVerdict
+        exp_alerts:
+          - exp_labels: {severity: sev2}
+            exp_annotations:
+              summary: "A retrieval ended with a failed verdict in the last 5 minutes (both search halves down)"
+              runbook: "docs/observability/runbooks.md#llmretrievalfailedverdict"
+  - name: no failed verdict is silent
+    interval: 1m
+    input_series:
+      - series: 'llm_retrieval_generation_retrieval_verdict_total{verdict="failed"}'
+        values: "0 0 0 0 0 0 0"
+      - series: 'llm_retrieval_generation_retrieval_verdict_total{verdict="sufficient"}'
+        values: "0+10x6"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: LLMRetrievalFailedVerdict
+        exp_alerts: []
+
+  # ---- LLMEvidenceTierNotComputedRate (one series from the API, one from the Worker Pool)
+  - name: not computed above 5 percent fires
+    interval: 1m
+    input_series:
+      - series: 'llm_retrieval_generation_evidence_tier_total{tier="NOT_COMPUTED"}'
+        values: "0+1x20"
+      - series: 'llm_workers_evidence_tier_total{tier="SUPPORTED"}'
+        values: "0+9x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LLMEvidenceTierNotComputedRate
+        exp_alerts:
+          - exp_labels: {severity: sev3}
+            exp_annotations:
+              summary: "More than 5% of sections had evidence tier NOT_COMPUTED over 15 minutes"
+              runbook: "docs/observability/runbooks.md#llmevidencetiernotcomputedrate"
+  - name: not computed under 5 percent is silent
+    interval: 1m
+    input_series:
+      - series: 'llm_retrieval_generation_evidence_tier_total{tier="NOT_COMPUTED"}'
+        values: "0+1x20"
+      - series: 'llm_workers_evidence_tier_total{tier="SUPPORTED"}'
+        values: "0+99x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LLMEvidenceTierNotComputedRate
+        exp_alerts: []
+
+  # ---- LLMRerankSkipRate
+  - name: rerank skip above 10 percent fires
+    interval: 1m
+    input_series:
+      - series: 'llm_retrieval_generation_rerank_skipped_total{reason="gateway_unavailable"}'
+        values: "0+2x20"
+      - series: 'llm_retrieval_generation_retrieval_stage_duration_seconds_count{stage="rerank"}'
+        values: "0+10x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LLMRerankSkipRate
+        exp_alerts:
+          - exp_labels: {severity: sev3}
+            exp_annotations:
+              summary: "More than 10% of rerank attempts were skipped over 15 minutes (refusals excluded)"
+              runbook: "docs/observability/runbooks.md#llmrerankskiprate"
+  - name: refusals are excluded from the rerank numerator
+    interval: 1m
+    input_series:
+      - series: 'llm_retrieval_generation_rerank_skipped_total{reason="quota_refused"}'
+        values: "0+5x20"
+      - series: 'llm_retrieval_generation_rerank_skipped_total{reason="residency_refused"}'
+        values: "0+5x20"
+      - series: 'llm_retrieval_generation_retrieval_stage_duration_seconds_count{stage="rerank"}'
+        values: "0+10x20"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LLMRerankSkipRate
+        exp_alerts: []
+
+  # ---- LLMClaimOutcomeDoubling (share of miscited+unsupported, now vs 7 days earlier)
+  - name: bad claim share doubling fires
+    interval: 1d
+    input_series:
+      # days 0-7: 5 bad of 100 per day (5%); days 8-14: 20 bad of 100 per day (20%)
+      - series: 'llm_retrieval_generation_claim_outcome_total{outcome="unsupported"}'
+        values: "0+5x7 35+20x8"
+      - series: 'llm_retrieval_generation_claim_outcome_total{outcome="supported"}'
+        values: "0+95x7 665+80x8"
+    alert_rule_test:
+      - eval_time: 14d
+        alertname: LLMClaimOutcomeDoubling
+        exp_alerts:
+          - exp_labels: {severity: sev3}
+            exp_annotations:
+              summary: "The miscited or unsupported share of claims is more than double last week's"
+              runbook: "docs/observability/runbooks.md#llmclaimoutcomedoubling"
+  - name: steady bad claim share is silent
+    interval: 1d
+    input_series:
+      - series: 'llm_retrieval_generation_claim_outcome_total{outcome="unsupported"}'
+        values: "0+5x16"
+      - series: 'llm_retrieval_generation_claim_outcome_total{outcome="supported"}'
+        values: "0+95x16"
+    alert_rule_test:
+      - eval_time: 14d
+        alertname: LLMClaimOutcomeDoubling
+        exp_alerts: []
+
+  # ---- LLMOutboxLag (for: 2m)
+  - name: outbox lag fires
+    interval: 1m
+    input_series:
+      - series: 'platform_outbox_oldest_pending_age{service="retrieval-generation"}'
+        values: "400x6"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LLMOutboxLag
+        exp_alerts:
+          - exp_labels: {severity: sev3, service: retrieval-generation}
+            exp_annotations:
+              summary: "The oldest unpublished outbox event is older than 300 seconds"
+              runbook: "docs/observability/runbooks.md#llmoutboxlag"
+  - name: healthy outbox is silent
+    interval: 1m
+    input_series:
+      - series: 'platform_outbox_oldest_pending_age{service="retrieval-generation"}'
+        values: "10x6"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LLMOutboxLag
+        exp_alerts: []
+
+  # ---- LLMOutboxDeadLetters
+  - name: outbox dead letter fires
+    interval: 1m
+    input_series:
+      - series: 'platform_dlq_messages_total{service="retrieval-generation",operation="outbox_publish",event_type="X",reason="max_attempts"}'
+        values: "0 0 1 1 1"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: LLMOutboxDeadLetters
+        exp_alerts:
+          - exp_labels: {severity: sev2}
+            exp_annotations:
+              summary: "An outbox event was moved to outbox_dead_letters in the last hour"
+              runbook: "docs/observability/runbooks.md#llmoutboxdeadletters"
+  - name: consume dlq inflow is not an outbox dead letter
+    interval: 1m
+    input_series:
+      - series: 'platform_dlq_messages_total{service="retrieval-generation",operation="consume",event_type="X",reason="max_receive_count"}'
+        values: "0 0 1 1 1"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: LLMOutboxDeadLetters
+        exp_alerts: []
+
+  # ---- LLMServiceUnavailable
+  - name: error ratio above 5 percent fires
+    interval: 1m
+    input_series:
+      - series: 'platform_http_requests_total{service="retrieval-generation",error_class="server_error"}'
+        values: "0+10x10"
+      - series: 'platform_http_requests_total{service="retrieval-generation",error_class="success"}'
+        values: "0+90x10"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LLMServiceUnavailable
+        exp_alerts:
+          - exp_labels: {severity: sev1}
+            exp_annotations:
+              summary: "More than 5% of requests failed over 5 minutes, or no request succeeded over 2 minutes"
+              runbook: "docs/observability/runbooks.md#llmserviceunavailable"
+  - name: zero successful requests over 2 minutes fires
+    interval: 1m
+    input_series:
+      - series: 'platform_http_requests_total{service="retrieval-generation",error_class="success"}'
+        values: "0+10x5 50x5"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: LLMServiceUnavailable
+        exp_alerts:
+          - exp_labels: {severity: sev1}
+            exp_annotations:
+              summary: "More than 5% of requests failed over 5 minutes, or no request succeeded over 2 minutes"
+              runbook: "docs/observability/runbooks.md#llmserviceunavailable"
+  - name: series absent fires
+    interval: 1m
+    input_series:
+      - series: 'up{job="x"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LLMServiceUnavailable
+        exp_alerts:
+          - exp_labels: {severity: sev1, service: retrieval-generation, error_class: success}
+            exp_annotations:
+              summary: "More than 5% of requests failed over 5 minutes, or no request succeeded over 2 minutes"
+              runbook: "docs/observability/runbooks.md#llmserviceunavailable"
+  - name: healthy traffic and 4xx are silent
+    interval: 1m
+    input_series:
+      - series: 'platform_http_requests_total{service="retrieval-generation",error_class="success"}'
+        values: "0+95x10"
+      - series: 'platform_http_requests_total{service="retrieval-generation",error_class="client_error"}'
+        values: "0+500x10"
+      - series: 'platform_http_requests_total{service="retrieval-generation",error_class="server_error"}'
+        values: "0+1x10"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: LLMServiceUnavailable
+        exp_alerts: []
+
+  # ---- LLMConsumerDLQDepth
+  - name: dlq depth fires per queue
+    interval: 1m
+    input_series:
+      - series: 'platform_dlq_depth{service="retrieval-generation",queue="llm-document-rag-q-dlq"}'
+        values: "0 0 3 3"
+      - series: 'platform_dlq_depth{service="retrieval-generation",queue="tender-rag-q-dlq"}'
+        values: "0 0 0 0"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: LLMConsumerDLQDepth
+        exp_alerts:
+          - exp_labels: {severity: sev3, queue: llm-document-rag-q-dlq}
+            exp_annotations:
+              summary: "Queue llm-document-rag-q-dlq has messages in its dead-letter queue"
+              runbook: "docs/observability/runbooks.md#llmconsumerdlqdepth"
+  - name: empty dlq is silent
+    interval: 1m
+    input_series:
+      - series: 'platform_dlq_depth{service="retrieval-generation",queue="tender-rag-q-dlq"}'
+        values: "0 0 0 0"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: LLMConsumerDLQDepth
+        exp_alerts: []
+
+  # ---- LLMSweepJobFailed
+  - name: failed sweep job fires
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{namespace="tender-app",job_name="llm-retrieval-generation-audit-chain-29000"}'
+        values: "0 1 1"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LLMSweepJobFailed
+        exp_alerts:
+          - exp_labels: {severity: sev2, job_name: llm-retrieval-generation-audit-chain-29000}
+            exp_annotations:
+              summary: "Job llm-retrieval-generation-audit-chain-29000 failed (a sweep exited non-zero; exit 2 is an alert)"
+              runbook: "docs/observability/runbooks.md#llmsweepjobfailed"
+  - name: succeeded sweep job is silent
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{namespace="tender-app",job_name="llm-retrieval-generation-audit-chain-29000"}'
+        values: "0 0 0"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LLMSweepJobFailed
+        exp_alerts: []
+
+  # ---- LLMMalformedEventRate (eventcommon's platform_messages_failed_total{reason="malformed"})
+  - name: a malformed event fires
+    interval: 1m
+    input_series:
+      - series: 'platform_messages_failed_total{service="retrieval-generation",queue="q",event_type="unknown",reason="malformed"}'
+        values: "0 0 0 1 1 1"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LLMMalformedEventRate
+        exp_alerts:
+          - exp_labels: {severity: sev3}
+            exp_annotations:
+              summary: "An event arrived that was not a valid envelope and was deleted (malformed) in the last hour"
+              runbook: "docs/observability/runbooks.md#llmmalformedeventrate"
+  - name: handler errors and a healthy stream are silent
+    interval: 1m
+    input_series:
+      - series: 'platform_messages_failed_total{service="retrieval-generation",queue="q",event_type="x",reason="handler_error"}'
+        values: "0 1 2 3 4 5"
+      - series: 'platform_messages_failed_total{service="retrieval-generation",queue="q",event_type="unknown",reason="malformed"}'
+        values: "0 0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LLMMalformedEventRate
+        exp_alerts: []
+
+  # ---- LLMResidencyDenial
+  - name: a strict residency denial fires
+    interval: 1m
+    input_series:
+      - series: 'llm_retrieval_generation_residency_denial_total'
+        values: "0 0 1 1 1"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: LLMResidencyDenial
+        exp_alerts:
+          - exp_labels: {severity: sev2}
+            exp_annotations:
+              summary: "The Gateway refused a strict-residency tenant for lack of in-region capacity in the last hour"
+              runbook: "docs/observability/runbooks.md#llmresidencydenial"
+  - name: no denial is silent
+    interval: 1m
+    input_series:
+      - series: 'llm_retrieval_generation_residency_denial_total'
+        values: "0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: LLMResidencyDenial
+        exp_alerts: []
+
+  # ---- LLMScopeResolutionRaise
+  - name: a scope violation fires sev1
+    interval: 1m
+    input_series:
+      - series: 'llm_retrieval_generation_scope_violation_total{reason="not_a_token"}'
+        values: "0 0 1 1 1"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: LLMScopeResolutionRaise
+        exp_alerts:
+          - exp_labels: {severity: sev1}
+            exp_annotations:
+              summary: "A SCOPE-1 guard fired in the last 5 minutes: scope filtering has a hole; freeze deploys"
+              runbook: "docs/observability/runbooks.md#llmscoperesolutionraise"
+  - name: no scope violation is silent
+    interval: 1m
+    input_series:
+      - series: 'llm_retrieval_generation_scope_violation_total{reason="not_a_token"}'
+        values: "0 0 0 0 0"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: LLMScopeResolutionRaise
+        exp_alerts: []
+
+  # ---- LLMSweepStale (twice the chart's proposed schedule; kube-state-metrics)
+  - name: a stale five-minute sweep fires and a fresh daily one is silent
+    interval: 1m
+    input_series:
+      # last success at t=0 and never again: at 20 m it is 1200 s old (> 600 s); the daily one is not
+      - series: 'kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob="llm-retrieval-generation-stalled-generations"}'
+        values: "0x30"
+      - series: 'kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob="llm-retrieval-generation-audit-chain"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LLMSweepStale
+        exp_alerts:
+          - exp_labels: {severity: sev3, namespace: tender-app, cronjob: llm-retrieval-generation-stalled-generations}
+            exp_annotations:
+              summary: "CronJob llm-retrieval-generation-stalled-generations has not succeeded within twice its schedule (an assumption: the chart's proposed cadence)"
+              runbook: "docs/observability/runbooks.md#llmsweepstale"
+  - name: a daily sweep stale for over 48 hours fires
+    interval: 1h
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob="llm-retrieval-generation-audit-chain"}'
+        values: "0x60"
+    alert_rule_test:
+      - eval_time: 49h
+        alertname: LLMSweepStale
+        exp_alerts:
+          - exp_labels: {severity: sev3, namespace: tender-app, cronjob: llm-retrieval-generation-audit-chain}
+            exp_annotations:
+              summary: "CronJob llm-retrieval-generation-audit-chain has not succeeded within twice its schedule (an assumption: the chart's proposed cadence)"
+              runbook: "docs/observability/runbooks.md#llmsweepstale"
+      - eval_time: 47h
+        alertname: LLMSweepStale
+        exp_alerts: []
+  - name: a sweep that keeps succeeding is silent
+    interval: 1m
+    input_series:
+      - series: 'kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob="llm-retrieval-generation-stalled-generations"}'
+        values: "0 0 0 0 0 300 300 300 300 300 600 600 600 600 600 900 900 900 900 900 1200"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LLMSweepStale
+        exp_alerts: []
+
+  # ---- LLMCacheFailureRate
+  - name: sustained cache failures fire after ten minutes
+    interval: 1m
+    input_series:
+      - series: 'llm_retrieval_generation_cache_failure_total{op="get"}'
+        values: "0+1x30"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LLMCacheFailureRate
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: LLMCacheFailureRate
+        exp_alerts:
+          - exp_labels: {severity: sev3, op: get}
+            exp_annotations:
+              summary: "Valkey get has been failing for 10 minutes (the cache is bypassed; assumed sev3 and threshold)"
+              runbook: "docs/observability/runbooks.md#llmcachefailurerate"
+  - name: a short cache blip or no failures is silent
+    interval: 1m
+    input_series:
+      - series: 'llm_retrieval_generation_cache_failure_total{op="get"}'
+        values: "0 0 1 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2 2"
+      - series: 'llm_retrieval_generation_cache_failure_total{op="set"}'
+        values: "0x22"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: LLMCacheFailureRate
+        exp_alerts: []

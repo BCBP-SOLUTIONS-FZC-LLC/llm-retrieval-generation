@@ -43,6 +43,7 @@ from rag.infrastructure.persistence.corpus.repositories import (
     PgIndexGenerationRepository,
     PgRetentionRepository,
     PgTenantLifecycleRepository,
+    PgTenantStateWatermarkRepository,
     PgTenderDepartmentsRepository,
 )
 from rag.infrastructure.persistence.generation.ops import PgSweepRepository
@@ -137,6 +138,7 @@ def build_sweep(settings: Settings, pools: Pools, name: str) -> Any:
         retention=PgRetentionRepository(),
         lifecycle=PgTenantLifecycleRepository(),
         tender_departments=PgTenderDepartmentsRepository(),
+        state_watermarks=PgTenantStateWatermarkRepository(),
     )
     account = UUID(settings.service_account_id)
     audit = AppendAuditEntry(PgAuditChainRepository())

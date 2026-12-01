@@ -316,10 +316,18 @@ def test_models_needs_no_headers_and_has_the_lld_shape(h: Harness) -> None:
     """C-M1: mTLS only, no tenant, no 401."""
     r = h.client.get("/api/internal/models")
     assert r.status_code == 200
-    assert r.json()["models"] == [
+    assert r.json()["models"] == ["gen-large-eu"]  # id strings: User Profile decodes []string
+    assert r.json()["model_details"] == [
         {"id": "gen-large-eu", "residency": "eu", "task_classes": ["draft"], "plans": ["pro"]}
     ]
     assert r.json()["as_of"].endswith("Z")
+
+
+def test_models_is_what_a_go_string_slice_decodes_and_details_keep_its_order(h: Harness) -> None:
+    """OQ-122: every element of ``models`` is a string, and ``model_details`` lines up with it."""
+    body = h.client.get("/api/internal/models").json()
+    assert all(isinstance(m, str) for m in body["models"])
+    assert [d["id"] for d in body["model_details"]] == body["models"]
 
 
 def test_models_unreadable_catalogue_is_503_inference_unavailable(h: Harness) -> None:

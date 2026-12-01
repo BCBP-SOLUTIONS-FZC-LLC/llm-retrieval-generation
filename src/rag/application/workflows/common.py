@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 from uuid import UUID
 
 from fastapicommon.logging import get_logger
@@ -21,6 +21,7 @@ from rag.application.events.contracts import (
     build_event,
     tender_subject,
 )
+from rag.application.generation.artefact_access import require_artefact_access
 from rag.application.generation.commands import AppendAuditEntry
 from rag.application.packs.ports import PackResolver
 from rag.application.packs.resolve import resolve_or_default
@@ -30,6 +31,7 @@ from rag.application.shared.scope import ScopeAuthorizer, ScopeTarget
 from rag.application.workflows.observability import NullWorkflowObserver, WorkflowObserver
 from rag.application.workflows.ports import SIGNAL_CANCEL, WorkflowClient
 from rag.domain.generation import audit
+from rag.domain.generation.access import RecordedCollections
 from rag.domain.generation.artefact import Artefact
 from rag.domain.generation.eligibility import resolve_eligibility
 from rag.domain.generation.repositories import Clock
@@ -47,6 +49,14 @@ from rag.domain.shared.identity import RequestIdentity
 from rag.domain.workflows.repositories import RunRepository
 
 log = get_logger(__name__)
+
+
+class AccessRunRepository(RunRepository, Protocol):
+    """The run reads plus what the tender-less access rule needs (ART-10)."""
+
+    async def recorded_collection_ids(self, tx: Any, artefact_id: UUID) -> RecordedCollections:
+        """Chunk collections and recorded filters of every retrieval set of the artefact."""
+        ...
 
 
 def not_found() -> DomainError:
@@ -120,7 +130,7 @@ class RunActions:
         self,
         *,
         tx: TransactionRunner,
-        runs: RunRepository,
+        runs: AccessRunRepository,
         scope: ScopeAuthorizer,
         packs: PackResolver,
         workflows: WorkflowClient,
@@ -156,15 +166,18 @@ class RunActions:
 
         An empty scope ends the run ``scope_revoked`` and answers ``404`` (ASYNC-15, LD-62).
         """
-        try:
-            await self.scope.require_level(
-                identity, ScopeTarget(tender_id=run.tender_id), GrantLevel.GENERATE
-            )
-        except DomainError as exc:
-            if exc.code is ErrorCode.COLLECTION_NOT_FOUND:
-                await self.revoke_scope(identity.principal_id, run.id)
-                raise not_found() from exc
-            raise
+        if run.tender_id is None:
+            await self._authorize_tenderless(identity, run)
+        else:
+            try:
+                await self.scope.require_level(
+                    identity, ScopeTarget(tender_id=run.tender_id), GrantLevel.GENERATE
+                )
+            except DomainError as exc:
+                if exc.code is ErrorCode.COLLECTION_NOT_FOUND:
+                    await self.revoke_scope(identity.principal_id, run.id)
+                    raise not_found() from exc
+                raise
         if eligibility:
             artefact = (await self.load(run.id))[1]
             bundle, _ = await resolve_or_default(
@@ -175,6 +188,35 @@ class RunActions:
                 run.requested_mode,
                 bundle.domain_profile.version,
             )  # raises 403 GENERATION_NOT_PERMITTED
+
+    async def _authorize_tenderless(self, identity: RequestIdentity, run: GenerationRun) -> None:
+        """ART-10: a tender-less run is acted on by those who may read what its answer came from.
+
+        Only the run's own principal losing access ends it ``scope_revoked`` (ASYNC-15): a
+        stranger who is merely refused must not be able to end somebody else's run.
+        """
+        artefact = (await self.load(run.id))[1]
+        try:
+            await require_artefact_access(
+                self.tx,
+                self.runs,
+                self.scope,
+                identity,
+                artefact_id=run.artefact_id,
+                tender_id=None,
+                created_by=artefact.created_by,
+                level=GrantLevel.GENERATE,
+                hide_level_refusal=False,
+            )
+        except DomainError as exc:
+            if exc.code is ErrorCode.GRANT_LEVEL_INSUFFICIENT:
+                # held but below `generate`: hidden as a 404, but not a revocation (ASYNC-15)
+                raise not_found() from exc
+            if exc.code is ErrorCode.ARTEFACT_NOT_FOUND:
+                if identity.principal_id == run.principal_id:
+                    await self.revoke_scope(identity.principal_id, run.id)
+                raise not_found() from exc
+            raise
 
     # --- progress events ----------------------------------------------------------------------
     async def publish_progress(

@@ -21,7 +21,7 @@ from rag.infrastructure.persistence.migrate import apply_library_schemas
 pytestmark = pytest.mark.integration
 
 MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
-APP_TABLES = {"corpus": 6, "generation": 18}  # excluding eventcommon's tables
+APP_TABLES = {"corpus": 8, "generation": 18}  # excluding eventcommon's tables
 LIBRARY_TABLES = {
     "outbox_events",
     "outbox_dead_letters",

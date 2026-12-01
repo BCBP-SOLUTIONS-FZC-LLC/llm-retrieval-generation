@@ -33,7 +33,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/rag", "src/llm_models"]
+packages = ["src/rag", "src/llm_models", "src/usage_feed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

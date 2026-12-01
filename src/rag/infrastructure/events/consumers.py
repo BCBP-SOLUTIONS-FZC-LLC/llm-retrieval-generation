@@ -79,6 +79,8 @@ class ConsumerServices:
     document_purge: ProjectDocumentPurge
     profile_invalidation: InvalidateProfileCache
     quota_resume: ResumeSuspendedRuns
+    stream_forward: Handler | None = None
+    """LD-110's forwarder, set only where ``STREAM_BASE_URL`` is."""
 
 
 def tenant_of(env: Envelope[Any], payload_tenant: UUID | None) -> UUID:
@@ -186,21 +188,50 @@ def tenant_offboarding(svc: ConsumerServices, store: Store) -> Handler:
     return ledger_handler(store, handle)
 
 
+def _stale(env: Envelope[Any], tenant: UUID, p: c.TenantStateChanged) -> None:
+    """A dropped delivery: ids, status and time only, never a payload (OBS-2)."""
+    log.warning(
+        "tenant_state_stale_dropped",
+        tenant_id=str(tenant),
+        event_id=str(env.id),
+        status=p.status,
+        changed_at=p.changed_at.isoformat(),
+    )
+
+
 def tenant_state(svc: ConsumerServices, store: Store) -> Handler:
-    """``TenantStateChanged`` (freeze/restore; ``offboarded`` ignored)."""
+    """``TenantStateChanged`` (freeze/restore; ``offboarded`` ignored).
+
+    IAM's queues are not ordered, so a delivery strictly older than the newest freeze or restore
+    already applied is dropped, before it pauses a run (OQ-121). ``changed_at`` is IAM's.
+    """
 
     async def handle(env: Envelope[Any]) -> None:
         if env.type != c.TENANT_STATE_CHANGED:
             return _ignore(env)
         p: c.TenantStateChanged = _parse(env)
         tenant = tenant_of(env, p.tenant_id)
+        if p.changed_at.tzinfo is None:  # an offset-less time cannot be ordered against IAM's
+            raise Poison("TenantStateChanged changed_at carries no timezone")
         action = action_for_status(p.status)
+        state = svc.apply_tenant_state
         with bind_tenant_scope(tenant):
+            if action is not TenantAction.IGNORE and await state.is_stale(tenant, p.changed_at):
+                return _stale(env, tenant, p)
             if action is TenantAction.FREEZE:
                 await svc.pause_runs.execute()  # first: a section must find its run paused
-            applied = await svc.apply_tenant_state.execute(tenant, p.status, p.cause)
+            applied = await state.execute(tenant, p.status, p.cause, p.changed_at)
             if action is TenantAction.RESTORE and applied is TenantAction.RESTORE:
                 await svc.resume_runs.execute()  # last: served again; not for a purged tenant
+            elif (
+                action is TenantAction.FREEZE
+                and applied is TenantAction.IGNORE
+                and await state.is_stale(tenant, p.changed_at)
+                and await state.is_served(tenant)
+            ):
+                # A newer restore overtook this freeze between the check and the lock, after the
+                # runs were paused: nothing froze the tenant, so nothing may keep them paused.
+                await svc.resume_runs.execute()
 
     return ledger_handler(store, handle)
 
@@ -208,9 +239,10 @@ def tenant_state(svc: ConsumerServices, store: Store) -> Handler:
 def member_revoked(svc: ConsumerServices, store: Store) -> Handler:
     """``MembershipRevoked``: drop this service's caches for the tenant and the removed user.
 
-    Eviction only, never a run or a row (``EvictRevokedMember``). Registered here from IAM's own
-    LLD; whether IAM's filter policy for ``membership-rag-q`` delivers it is IAM's to confirm, and
-    until it does this handler is never called.
+    Eviction only, never a run or a row (``EvictRevokedMember``). The contract is IAM's own LLD
+    §7.3.1. The queue's subscription filter is this team's to set when the queue is created
+    (IAM rev 2.42, §20 OQ-119), and it must list ``MembershipRevoked``: IAM's tables name only the
+    other two types, so a filter copied from them would never call this handler.
     """
 
     async def handle(env: Envelope[Any]) -> None:
@@ -290,6 +322,18 @@ def quota_resume(svc: ConsumerServices, store: Store) -> Handler:
             await svc.quota_resume.execute(resource=p.resource)
 
     return ledger_handler(store, handle)
+
+
+def stream_forward(svc: ConsumerServices, store: Store) -> Handler:
+    """LD-110: post each ``llm-generation-events`` message, unchanged, to the stream gateway.
+
+    No ledger: a progress event is a frame for a screen, not state, and a ledger row per frame
+    would swamp ``processed_events``. A redelivery posts twice, which the gateway is taken to
+    absorb by envelope id (``forwarder.py``).
+    """
+    if svc.stream_forward is None:
+        raise ValueError("STREAM_BASE_URL is required where STREAM_QUEUE_URL is set")
+    return svc.stream_forward
 
 
 def _ignore(env: Envelope[Any]) -> None:

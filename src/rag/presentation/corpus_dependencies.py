@@ -28,6 +28,7 @@ from rag.application.corpus.ports import (
     PointCounter,
     ScopeInvalidator,
     ScopeResolver,
+    TenantCacheEvictor,
 )
 from rag.application.corpus.queries import GetCollection, ListCollections, ListGrants
 from rag.application.corpus.resolve import GetCollectionPlacement, ResolveOrCreateCollection
@@ -44,6 +45,7 @@ from rag.infrastructure.persistence.corpus.repositories import (
     PgIndexGenerationRepository,
     PgRetentionRepository,
     PgTenantLifecycleRepository,
+    PgTenantStateWatermarkRepository,
     PgTenderDepartmentsRepository,
 )
 
@@ -82,6 +84,7 @@ def build_corpus_services(
     points: PointCounter | None = None,
     catalogue: ModelCatalogue | None = None,
     scope_cache: ScopeInvalidator | None = None,
+    tenant_cache: TenantCacheEvictor | None = None,
 ) -> CorpusServices:
     """Wire the use cases over ``tx`` (the ``llm_corpus`` runner).
 
@@ -89,6 +92,7 @@ def build_corpus_services(
     when it lands (the defaults fail closed); tests supply fakes, ``repos`` and ``events`` too.
     ``scope_cache`` is the Valkey the resolver reads (``None`` with no ``VALKEY_URL``): the use
     cases that write collections drop the tenant's cached scopes through it, after their commit.
+    ``tenant_cache`` is the same Valkey: tenant offboarding empties the tenant's whole key space.
     """
     repos = repos or CorpusRepositories(
         collections=PgCollectionRepository(),
@@ -97,6 +101,7 @@ def build_corpus_services(
         retention=PgRetentionRepository(),
         lifecycle=PgTenantLifecycleRepository(),
         tender_departments=PgTenderDepartmentsRepository(),
+        state_watermarks=PgTenantStateWatermarkRepository(),
     )
     events = events or OutboxEventPublisher()
     scope = scope or FailClosedScopeResolver()
@@ -117,7 +122,9 @@ def build_corpus_services(
         list_grants=ListGrants(tx, repos, scope, bound_seconds=settings.scope_cache_ttl_seconds),
         models=GetModelCatalogue(catalogue or HttpModelCatalogue(settings)),
         apply_tenant_state=ApplyTenantState(tx, repos, events, scope_cache=scope_cache),
-        offboard_tenant=OffboardTenant(tx, repos, events, scope_cache=scope_cache),
+        offboard_tenant=OffboardTenant(
+            tx, repos, events, scope_cache=scope_cache, tenant_cache=tenant_cache
+        ),
         purge_tenant_corpus=PurgeTenantCorpus(
             tx, repos, soak_days=settings.tenant_purge_soak_days, dr_mode=settings.dr_mode
         ),

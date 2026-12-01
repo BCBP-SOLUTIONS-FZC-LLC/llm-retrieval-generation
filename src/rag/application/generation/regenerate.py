@@ -30,6 +30,7 @@ from rag.application.events.contracts import (
     build_event,
     tender_subject,
 )
+from rag.application.generation.artefact_access import require_artefact_access
 from rag.application.generation.commands import AppendAuditEntry
 from rag.application.generation.flow import (
     AdmissionRequest,
@@ -41,13 +42,18 @@ from rag.application.generation.flow import (
 )
 from rag.application.generation.frames import FactConflictOut, VerdictFrame
 from rag.application.generation.generate import GenerationStream, ShortFormEngine, ShortFormSpec
-from rag.application.generation.ports import ArtefactContentStore, StoreProbe, TenderGate
-from rag.application.generation.refiner import InstructionRefiner, RefineRun, principal_hash
+from rag.application.generation.ports import (
+    ArtefactAccessRepository,
+    ArtefactContentStore,
+    StoreProbe,
+    TenderGate,
+)
+from rag.application.generation.refiner import InstructionRefiner, RefineRun
 from rag.application.retrieval.scope import ScopeSpec
 from rag.application.shared.events import EventPublisher
 from rag.application.shared.gateway import GatewayContext
 from rag.application.shared.ports import TransactionRunner, TxHandle
-from rag.application.shared.scope import ScopeAuthorizer, ScopeTarget
+from rag.application.shared.scope import ScopeAuthorizer
 from rag.application.workflows.observability import NullWorkflowObserver, WorkflowObserver
 from rag.application.workflows.ports import WORKFLOW_GENERATION
 from rag.application.workflows.start import RunHandle, RunStarter, handle_of
@@ -63,7 +69,6 @@ from rag.domain.generation.facts import (
 )
 from rag.domain.generation.instruction import InstructionRefinement
 from rag.domain.generation.repositories import (
-    ArtefactReadRepository,
     Clock,
     FactRepository,
     GenerationWriteRepository,
@@ -128,7 +133,7 @@ class RegenerationDeps:
     """What A-5, A-6 and A-7 share."""
 
     tx: TransactionRunner
-    reads: ArtefactReadRepository
+    reads: ArtefactAccessRepository
     regen: RegenerationRepository
     scope: ScopeAuthorizer
     clock: Clock
@@ -152,14 +157,16 @@ async def authorized_artefact(
     )
     if artefact is None:
         raise _not_found()
-    try:
-        await d.scope.require_level(
-            identity, ScopeTarget(tender_id=artefact.tender_id), GrantLevel.GENERATE
-        )
-    except DomainError as exc:
-        if exc.code is ErrorCode.COLLECTION_NOT_FOUND:
-            raise _not_found() from exc
-        raise
+    await require_artefact_access(
+        d.tx,
+        d.reads,
+        d.scope,
+        identity,
+        artefact_id=artefact.id,
+        tender_id=artefact.tender_id,
+        created_by=artefact.created_by,
+        level=GrantLevel.GENERATE,
+    )
     return artefact
 
 
@@ -667,7 +674,7 @@ class RegenerateSection:
                 InstructionRefinement(
                     id=uuid4(),
                     tenant_id=adm.identity.tenant_id,
-                    principal_hash=principal_hash(
+                    principal_hash=self._refiner.principal_hash(
                         adm.identity.tenant_id, adm.identity.principal_id
                     ),
                     original_instruction=instruction,

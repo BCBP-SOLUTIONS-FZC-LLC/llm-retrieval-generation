@@ -3,14 +3,17 @@
 FastAPI declares only the success status and a 422 the app never returns: its validation handler
 answers 400 (VALIDATION_FAILED). Every error is an RFC 9457 problem. The statuses below are those
 seen on the running service (workbook rows P1-77, P2-96, P3-77, P6-105, CM-78, R5-S1, R7-S1,
-R6-S1, R4-S1 name the gaps this closes). Routes not listed in ``EXTRA`` carry the standard set
-only: their specific statuses (403, 404, 409, 429 ...) are not declared until they are tested.
+R6-S1, R4-S1 name the gaps this closes). Each route's specific statuses (403, 404, 409, 413,
+422, 429, 503 ...) and the codes behind them come from ``error_contract.json``, the
+machine-readable form of LLD §24's ``Returned by`` column (ERR-1, LD-95).
 The app applies this to its own ``/openapi.json``, so the committed spec and the served one agree.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import json
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
@@ -26,48 +29,43 @@ STANDARD = {
     "503": "A dependency this route needs cannot answer (the problem's errorCode names it).",
 }
 
-EXTRA: dict[tuple[str, str], dict[str, str]] = {
-    ("get", "/api/v1/collections/{collection_id}"): {
-        "404": "COLLECTION_NOT_FOUND (absent or not granted)."
-    },
-    ("get", "/api/v1/collections/{collection_id}/grants"): {
-        "403": "The caller is not a tenant admin.",
-        "404": "COLLECTION_NOT_FOUND (absent or not granted).",
+SUCCESS_VARIANTS: dict[tuple[str, str], dict[str, str]] = {
+    ("post", "/api/v1/internal/collections/resolve"): {
+        "201": (
+            "C-I1 created the collection row: the same body as the 200 (the row already existed)."
+        )
     },
     ("put", "/api/v1/collections/{collection_id}/retention"): {
-        "201": "The first policy was created.",
-        "403": "Not a tenant admin, or a platform collection.",
-        "404": "COLLECTION_NOT_FOUND (absent or not granted).",
-        "409": "OPTIMISTIC_LOCK_CONFLICT (the current version is in recordVersion).",
+        "201": "The first policy was created."
     },
     ("post", "/api/v1/search"): {
-        "206": "A degraded retrieval: degradation_markers names each stage.",
-        "403": "GRANT_LEVEL_INSUFFICIENT.",
-        "404": "COLLECTION_NOT_FOUND (absent or not granted).",
-    },
-    ("get", "/api/v1/retrieval-sets/{retrieval_set_id}"): {
-        "404": "RETRIEVAL_SET_NOT_FOUND (absent, expired or out of scope)."
-    },
-    ("post", "/api/v1/required-input-checks"): {
-        "404": "COLLECTION_NOT_FOUND (absent or not granted)."
-    },
-    ("post", "/api/v1/classification/propose"): {
-        "413": "USER_INPUT_OVER_BUDGET: the Gateway says the document is too large for the model.",
-        "429": "QUOTA_EXHAUSTED, with Retry-After where the Gateway sent one.",
+        "206": "A degraded retrieval: degradation_markers names each stage."
     },
     ("post", "/api/v1/extractions"): {
-        "206": "A degraded retrieval: degradation_markers names each stage.",
-        "403": "GRANT_LEVEL_INSUFFICIENT, TENANT_NOT_ACTIVE or GENERATION_NOT_PERMITTED.",
-        "404": "COLLECTION_NOT_FOUND (absent or not granted).",
-        "409": "IDEMPOTENCY_KEY_CONFLICT or TENDER_CLOSED.",
-        "422": "PACK_INVALID, VERIFICATION_PAIR_INVALID or EXTRACTION_SCHEMA_VIOLATION.",
-        "429": "QUOTA_EXHAUSTED, with Retry-After where the Gateway sent one.",
-    },
-    ("post", "/api/v1/internal/collections/{collection_id}/migration-result"): {
-        "404": "COLLECTION_NOT_FOUND.",
-        "409": "OPTIMISTIC_LOCK_CONFLICT or the migration state does not allow the result.",
+        "206": "A degraded retrieval: degradation_markers names each stage."
     },
 }
+"""Success statuses other than the 200: the same body, a different meaning."""
+
+CONTRACT = json.loads((Path(__file__).parent / "error_contract.json").read_text())
+"""The route map of LLD §24 (ERR-1, LD-95): codes per route and HTTP status.
+
+``scripts/error_contract_check.py`` (CI-5) fails the build where this file, §24 and the generated
+OpenAPI disagree, so a code added to one place and not the others cannot pass.
+"""
+
+
+def route_codes() -> dict[tuple[str, str], dict[str, list[str]]]:
+    """The map keyed by ``(method, path)``: HTTP status to the codes the route returns there."""
+    return {(r["method"], r["path"]): r["codes"] for r in CONTRACT["routes"].values()}
+
+
+def _text(status: str, codes: list[str]) -> str:
+    """One response description naming every code of the route at that status (ERR-1)."""
+    named = ", ".join(codes)
+    if status == "503":
+        return f"{named}, or a dependency this route needs cannot answer (the problem's errorCode)."
+    return f"{named}."
 
 
 def _problem_schema() -> dict[str, Any]:
@@ -121,11 +119,10 @@ def declare_responses(doc: dict[str, Any]) -> None:
                 if status == "400" and not takes_input:
                     continue
                 responses.setdefault(status, problem(text))
-            for status, text in EXTRA.get(key, {}).items():
-                if status in {"201", "206"}:  # a success: the same body as the 200
-                    responses[status] = {**responses.get("200", {}), "description": text}
-                else:
-                    responses[status] = problem(text)
+            for status, text in SUCCESS_VARIANTS.get(key, {}).items():
+                responses[status] = {**responses.get("200", {}), "description": text}
+            for status, codes in route_codes().get(key, {}).items():
+                responses[status] = problem(_text(status, codes))
     for name in ("HTTPValidationError", "ValidationError"):
         schemas.pop(name, None)
 

@@ -117,6 +117,40 @@ class S3ArtefactContentStore:
             raise _unavailable() from exc
         return data
 
+    async def exists(self, tenant_id: UUID, content_ref: str) -> bool:
+        """Whether the object is there (``head_object``): the restore check and sweeps reuse it.
+
+        ``False`` only for a missing object; any other failure is ``ARTEFACT_CONTENT_UNAVAILABLE``
+        (an outage is not an absence). A key outside the tenant's prefix is refused as ``get`` does.
+        """
+        if not content_ref.startswith(tenant_prefix(tenant_id)):
+            log.error("content_ref_outside_tenant_prefix")
+            raise _unavailable()
+        try:
+            await asyncio.to_thread(self._s3.head_object, Bucket=self._bucket, Key=content_ref)
+        except ClientError as exc:
+            if str(exc.response.get("Error", {}).get("Code")) in {"404", "NoSuchKey", "NotFound"}:
+                return False
+            log.error("artefact_content_head_failed", error=type(exc).__name__)
+            raise _unavailable() from exc
+        except BotoCoreError as exc:
+            log.error("artefact_content_head_failed", error=type(exc).__name__)
+            raise _unavailable() from exc
+        return True
+
+    async def probe(self, tenant_id: UUID) -> None:
+        """Raise unless the tenant's prefix answers a one-key list: R-4's pre-dispatch check (#72).
+
+        A list, not a head: it needs no object to exist, and it exercises the same ``ListBucket``
+        grant the sweeps use on this prefix. Raises whatever boto raised; the caller maps it.
+        """
+        await asyncio.to_thread(
+            self._s3.list_objects_v2,
+            Bucket=self._bucket,
+            Prefix=tenant_prefix(tenant_id),
+            MaxKeys=1,
+        )
+
     async def put(self, tenant_id: UUID, key: str, data: bytes) -> None:
         """Write under the tenant prefix, SSE-KMS with ``tenant_id`` in the encryption context."""
         if not key.startswith(tenant_prefix(tenant_id)):

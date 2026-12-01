@@ -263,14 +263,14 @@ def orphan(
 
 
 async def test_orphan_sweep_does_nothing_without_a_workflow_client() -> None:
-    """A verdict on rows it could not retry would be false: skipped, directory never asked."""
+    """A verdict on an async row it could not retry would be false: left alone, nothing failed."""
     k = kit(TENANT)
     repo = Repo(k["scope"])
     repo.pending[TENANT] = [stuck()]
     sweep, events, _ = orphan(Starter(available=False), repo, k)
     out = await sweep.run()
-    assert out.skipped and "workflow client" in out.skipped
-    assert repo.failed == [] and events.events == [] and k["directory"].asked == []
+    assert out.ok and out.affected == 0
+    assert repo.failed == [] and events.events == []
 
 
 async def test_orphan_restart_that_succeeds_changes_nothing_else() -> None:
@@ -924,7 +924,9 @@ async def test_a_promotion_that_never_heard_from_ingestion_moves_to_migration_fa
         tender_id=uuid4(),
     )
     fresh = w.add_collection(restricted=True, promoted_from=source.id, tender_id=uuid4())
-    fresh = replace(fresh, created_at=LATER - timedelta(hours=1))
+    fresh = replace(
+        fresh, created_at=LATER - timedelta(hours=1), updated_at=LATER - timedelta(hours=1)
+    )
     w.state.collections[fresh.id] = fresh
     sweep = s.StalledPromotions(w.tx, w.repos, w.events, timeout_seconds=86400, **common(k))
     out = await sweep.run()

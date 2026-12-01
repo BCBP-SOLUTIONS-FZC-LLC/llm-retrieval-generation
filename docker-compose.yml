@@ -61,6 +61,12 @@ services:
 
   qdrant:
     image: qdrant/qdrant:v1.14.1
+    # Cluster mode: the reader always sends a shard key (LLD 4.10, a custom-sharded collection per
+    # tender), which a single-node Qdrant refuses (`400 Shard key not found`). A one-node cluster
+    # is enough. Applies when the container is recreated (`make docker-down && make docker-up`).
+    environment:
+      QDRANT__CLUSTER__ENABLED: "true"
+    command: ["./entrypoint.sh", "--uri", "http://127.0.0.1:6335"]
     ports:
       - "6335:6333"   # REST
       - "6336:6334"   # gRPC

@@ -22,8 +22,8 @@ STATUS_BY_CODE = {
 
 
 def test_taxonomy_has_the_35_live_domain_codes() -> None:
-    """§24: 35 live domain codes; the five platform codes are not among them."""
-    assert len(ErrorCode) == len(ERROR_TAXONOMY) == 35
+    """§24: 36 live domain codes; the five platform codes are not among them."""
+    assert len(ErrorCode) == len(ERROR_TAXONOMY) == 36
     assert not {
         "VALIDATION_FAILED",
         "UNAUTHORIZED",

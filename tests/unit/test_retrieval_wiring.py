@@ -259,9 +259,9 @@ async def test_a_scope_of_only_the_unloaded_reference_searches_to_nothing() -> N
     assert await search.search(scope, [0.1], limit=5, filters=StructuralFilters()) == []
 
 
-@pytest.mark.parametrize("kind", ["tender", "tenant"])
+@pytest.mark.parametrize("kind", ["tender"])
 async def test_a_missing_collection_of_anything_else_is_still_a_failed_search(kind: str) -> None:
-    """Only the reference collection may be absent from Qdrant: for the rest it is a fault."""
+    """Only a reference or tenant collection may be absent (#67): a tender one is a fault."""
     scope = await scope_of(row(kind), row("reference"))
     (broken,) = [c for c in scope.collections if c.type == kind]
     search = QdrantDenseSearch(MissingStub(scope, broken.id), CircuitBreaker())  # type: ignore[arg-type]

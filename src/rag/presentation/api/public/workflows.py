@@ -68,6 +68,8 @@ async def start_generation(
             correlation_id=_correlation(),
             domain=body.domain,
             profile_version=body.profile_version,
+            regime=body.regime,
+            structure=body.structure,
         ),
     )
     if handle.replayed:
@@ -96,6 +98,8 @@ async def start_async_extraction(
             recipients=recipients_of(body.recipients),
             correlation_id=_correlation(),
             domain=body.domain,
+            regime=body.regime,
+            structure=body.structure,
         ),
     )
     if handle.replayed:

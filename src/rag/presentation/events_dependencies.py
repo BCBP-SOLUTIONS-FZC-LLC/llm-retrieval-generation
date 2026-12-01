@@ -41,6 +41,7 @@ from rag.infrastructure.persistence.corpus.repositories import (
     PgIndexGenerationRepository,
     PgRetentionRepository,
     PgTenantLifecycleRepository,
+    PgTenantStateWatermarkRepository,
     PgTenderDepartmentsRepository,
 )
 from rag.infrastructure.persistence.generation.ops import (
@@ -48,6 +49,7 @@ from rag.infrastructure.persistence.generation.ops import (
     PgRunDirectory,
 )
 from rag.infrastructure.persistence.generation.repositories import PgRetrievalSetRepository
+from rag.infrastructure.stream.forwarder import StreamGatewayForwarder
 from rag.presentation.dependencies import Container
 
 
@@ -64,6 +66,7 @@ def build_consumer_services(
         retention=PgRetentionRepository(),
         lifecycle=PgTenantLifecycleRepository(),
         tender_departments=PgTenderDepartmentsRepository(),
+        state_watermarks=PgTenantStateWatermarkRepository(),
     )
     archive = ArchiveTenderArtefacts(
         container.generation_tx, PgArtefactArchiveRepository(), generation.append_audit, account
@@ -91,6 +94,11 @@ def build_consumer_services(
         ),
         profile_invalidation=InvalidateProfileCache(
             ValkeyProfileCache(valkey), OutboxEventPublisher()
+        ),
+        stream_forward=(
+            StreamGatewayForwarder(settings.stream_base_url).forward
+            if settings.stream_base_url
+            else None
         ),
         quota_resume=ResumeSuspendedRuns(
             container.generation_tx,

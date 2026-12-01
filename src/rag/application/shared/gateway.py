@@ -37,6 +37,9 @@ class GatewayContext:
     correlation_id: str | None = None
     """``run:section:attempt`` for a worker's call, so a retried call's cost is reconciled to its
     section (workers LLD G-14). ``x-request-id`` stays fresh per call (the usage record's id)."""
+    capability: str = ""
+    """The capability the call serves, sent as ``x-capability`` (the Gateway maps it to the usage
+    span's ``capability``; Commercial stores it as free text). Empty: no header, never a default."""
 
 
 class GatewayError(Exception):

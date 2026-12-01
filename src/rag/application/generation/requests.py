@@ -39,6 +39,9 @@ class DraftCommand:
     """The Domain key the profile is read for (Tender HLD TND-D126)."""
     profile_version: str | None = None
     """The Deliverable's pinned profile version: a generation reads that version, not the latest."""
+    regime: str | None = None
+    structure: str | None = None
+    """Tender's own values (LD-83): recorded on the run as sent, never interpreted."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,3 +57,6 @@ class ExtractCommand:
     correlation_id: str = ""
     domain: str | None = None
     """The Domain key the profile is read for; an extraction reads the latest version."""
+    regime: str | None = None
+    structure: str | None = None
+    """Tender's own values (LD-83): recorded on the run as sent, never interpreted."""

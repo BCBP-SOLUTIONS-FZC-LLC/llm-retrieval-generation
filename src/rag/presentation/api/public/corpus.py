@@ -5,7 +5,10 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
-from fastapicommon.rbac import RequireAnyRole, RequireRole
+from fastapicommon.exceptions import ServiceUnavailableException
+from fastapicommon.middleware.timeout import DETAIL_REQUEST_TIMEOUT
+from fastapicommon.problem import CODE_REQUEST_TIMEOUT
+from fastapicommon.rbac import RequireAnyRole
 
 from rag.application.corpus.commands import (
     CollectionQuery,
@@ -13,6 +16,7 @@ from rag.application.corpus.commands import (
     ListGrantsQuery,
     PutRetentionCommand,
 )
+from rag.domain.corpus.errors import ListTimedOut
 from rag.domain.shared.identity import RequestIdentity
 from rag.infrastructure.config import Settings
 from rag.presentation.api.corpus_schemas import (
@@ -46,9 +50,13 @@ async def list_collections(
 ) -> CollectionListResponse:
     """P-1: collections in the caller's resolved scope; an empty scope is an empty list."""
     lim, off = page(limit, offset, settings)
-    return CollectionListResponse.of(
-        await services.list_collections.execute(ListCollectionsQuery(identity, lim, off))
-    )
+    try:
+        page_dto = await services.list_collections.execute(ListCollectionsQuery(identity, lim, off))
+    except ListTimedOut:  # the platform's own timeout answer, raised early (§14.3)
+        raise ServiceUnavailableException(
+            DETAIL_REQUEST_TIMEOUT, code=CODE_REQUEST_TIMEOUT
+        ) from None
+    return CollectionListResponse.of(page_dto)
 
 
 @router.get("/{collection_id}", response_model=CollectionResponse)
@@ -69,7 +77,7 @@ async def list_grants(
     limit: int | None = Query(default=None, ge=1),
     offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     identity: RequestIdentity = Depends(require_identity),
-    _role: None = Depends(RequireAnyRole("tenant_admin", "tender_admin")),
+    _role: None = Depends(RequireAnyRole("tenant_admin", "tenant_owner", "tender_admin")),
     services: CorpusServices = Depends(get_corpus_services),
     settings: Settings = Depends(get_settings),
 ) -> GrantListResponse:
@@ -86,7 +94,7 @@ async def put_retention(
     body: PutRetentionRequest,
     response: Response,
     identity: RequestIdentity = Depends(require_identity),
-    _role: None = Depends(RequireRole("tenant_admin")),
+    _role: None = Depends(RequireAnyRole("tenant_admin", "tenant_owner")),
     services: CorpusServices = Depends(get_corpus_services),
 ) -> PutRetentionResponse:
     """P-6: no ``record_version`` creates (201); one updates (200); anything else is 409."""

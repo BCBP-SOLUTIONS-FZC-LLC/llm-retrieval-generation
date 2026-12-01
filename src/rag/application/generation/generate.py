@@ -29,11 +29,13 @@ from rag.application.generation.flow import (
     CompletionInput,
     GenerationSettings,
     Replayed,
+    RequiredInputGap,
     RunLifecycle,
     SectionRegeneration,
     merge_markers,
     profile_parts,
     request_hash,
+    tender_value_parts,
 )
 from rag.application.generation.frames import (
     Citation,
@@ -369,7 +371,12 @@ class ShortFormEngine:
             raise
         except DomainError as exc:
             gap = "required_input_missing" if exc.code is ErrorCode.REQUIRED_INPUT_MISSING else None
-            await self._lifecycle.cancel_quietly(adm, exc.code.value.lower(), gap_reason=gap)
+            await self._lifecycle.cancel_quietly(
+                adm,
+                exc.code.value.lower(),
+                gap_reason=gap,
+                gap=RequiredInputGap.from_error(exc) if gap else None,
+            )
             raise
         except Exception:
             await self._lifecycle.cancel_quietly(adm, "internal")
@@ -420,6 +427,7 @@ class ShortFormEngine:
                     domain=a.request.domain,
                     pinned_pack_version=None if a.bundle.is_platform_default else dp.version,
                     enforce_required_inputs=spec.enforce_required,
+                    gateway_capability=a.request.gateway_capability,
                 ),
             )
             recorded = await self._recorder.record(
@@ -525,7 +533,10 @@ class ShortFormEngine:
             counts = await self._tokens.count(
                 [spec.user_prompt, user_ctx.text],
                 ctx=GatewayContext(
-                    a.identity.plan, a.identity.residency_mode.value, tenant_id=a.identity.tenant_id
+                    a.identity.plan,
+                    a.identity.residency_mode.value,
+                    tenant_id=a.identity.tenant_id,
+                    capability=a.request.gateway_capability,
                 ),
             )
             plan_budget(
@@ -563,6 +574,7 @@ class ShortFormEngine:
             a.identity.residency_mode.value,
             user_ctx.preferred_model if user_ctx else None,
             a.identity.tenant_id,
+            capability=a.request.gateway_capability,
         )
         evidence = [EvidenceChunk(c.chunk_id, c.text) for c in outcome.chunks]
         return _Plan(composed, ctx, evidence, tuple(merge_markers(markers)))
@@ -822,6 +834,7 @@ class GenerateAnswer:
             kind=ArtefactKind.ANSWER,
             capability=ANSWER_CAPABILITY,
             section_type=ANSWER_CAPABILITY,
+            gateway_capability=ANSWER_CAPABILITY,
             user_text=cmd.question,
             scope=cmd.scope,
             required_level=GrantLevel.ANSWER,
@@ -879,6 +892,7 @@ class GenerateSectionDraft:
             sorted(cmd.scope.collection_types),
             cmd.requested_mode.value,
             *profile_parts(cmd.domain, cmd.profile_version),
+            *tender_value_parts(cmd.regime, cmd.structure),
         )
         admission = AdmissionRequest(
             kind=ArtefactKind.SECTION_DRAFT,
@@ -896,6 +910,8 @@ class GenerateSectionDraft:
             correlation_id=cmd.correlation_id,
             domain=cmd.domain,
             pinned_pack_version=cmd.profile_version,
+            regime=cmd.regime,
+            structure=cmd.structure,
         )
         # The section type is the retrieval query's anchor: a draft with no prompt still needs one.
         query = f"{cmd.section_type} {cmd.user_prompt}".strip()

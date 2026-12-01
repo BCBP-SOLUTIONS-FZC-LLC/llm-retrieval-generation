@@ -16,5 +16,5 @@ flowchart TD
 
     inval["invalidation"] --> e1["TenderPurged / purge-epoch bump -> placement DEL, epoch rides the next scope token"]
     inval --> e2["DomainProfilePublished -> DEL tenant:pack:domain:current"]
-    inval --> e3["tenant offboarding -> tenant prefix wipe is NOT built yet (section 21.1 gap)"]
-    e1 -.->|"a cached scope may make a purge visible up to 60 s late"| k1
+    inval --> e3["tenant offboarding -> every key under the tenant prefix is unlinked after the commit (LD-115)"]
+    e1 -.->|"a collection write moves the tenant corpus version, so a cached scope is dropped after the commit; a failed eviction is bounded by the 60 s TTL"| k1

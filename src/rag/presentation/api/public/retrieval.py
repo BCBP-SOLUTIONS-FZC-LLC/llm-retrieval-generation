@@ -77,6 +77,7 @@ async def required_input_checks(
             body.scope.to_spec(body.tender_id),
             body.capability,
             tuple(dict.fromkeys(body.section_types)),
+            body.domain,
         ),
     )
     return RequiredInputResponse.of(result)

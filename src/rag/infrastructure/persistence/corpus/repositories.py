@@ -14,9 +14,10 @@ from typing import Any
 from uuid import UUID
 
 from rag.domain.corpus.collection import Collection
+from rag.domain.corpus.errors import CollectionSlotConflict
 from rag.domain.corpus.grant import CollectionGrant
 from rag.domain.corpus.index_generation import IndexGeneration
-from rag.domain.corpus.retention import RetentionPolicy
+from rag.domain.corpus.retention import RetentionChange, RetentionPolicy
 from rag.domain.corpus.tenant_lifecycle import TenantLifecycle, TenantState
 from rag.domain.shared.enums import (
     CollectionStatus,
@@ -33,23 +34,6 @@ _COLLECTION = (
     "migration_id, record_version, created_at, updated_at"
 )
 _LOCK = " FOR UPDATE"
-
-
-class CollectionSlotConflict(Exception):  # noqa: N818 - named for the conflict, like the DB error
-    """Another row holds this tender's slot under a different id (``uq_coll_tender``, COL-9).
-
-    ``INSERT ... ON CONFLICT DO NOTHING`` swallows every unique violation, so a conflict that is
-    not the concurrent first-document race on the derived id is raised here. It carries what
-    Postgres' own error would (``sqlstate`` 23505 and the constraint name), which is exactly what
-    ``pgcommon.is_unique_violation`` and ``pgcommon.constraint_name`` read, so callers classify it
-    the same way and this layer never imports a database driver.
-    """
-
-    sqlstate = "23505"
-    constraint_name = "uq_coll_tender"
-
-    def __init__(self) -> None:
-        super().__init__(self.constraint_name)
 
 
 def _count(status: str) -> int:
@@ -115,6 +99,15 @@ class PgCollectionRepository:
         )
         return [_collection(r) for r in rows]
 
+    async def lock_tender_slot(
+        self, tx: Any, tenant_id: UUID, tender_id: UUID, type_: CollectionType
+    ) -> None:
+        """``pg_advisory_xact_lock`` on a hash of ``(tenant, tender, type)``: held to commit."""
+        await tx.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            f"collection-slot:{tenant_id}:{tender_id}:{type_.value}",
+        )
+
     async def list_by_tenant(self, tx: Any, tenant_id: UUID) -> list[Collection]:
         """The tenant's own rows (the explicit filter excludes the PLATFORM reference row)."""
         rows = await tx.fetch(
@@ -125,10 +118,14 @@ class PgCollectionRepository:
         return [_collection(r) for r in rows]
 
     async def list_stalled_promotions(self, tx: Any, before: datetime) -> list[Collection]:
-        """Promotion targets stuck in ``provisioning`` (the caller's tenant, by RLS)."""
+        """Promotion targets in ``provisioning`` whose last change is older than ``before``.
+
+        ``updated_at`` (``trg_touch_updated_at``) is the time of the last transition, so a target an
+        operator just retried is not stalled again at once.
+        """
         rows = await tx.fetch(
             f"SELECT {_COLLECTION} FROM collections WHERE status = 'provisioning' "
-            f"AND promoted_from IS NOT NULL AND created_at < $1 ORDER BY created_at, id{_LOCK}",
+            f"AND promoted_from IS NOT NULL AND updated_at < $1 ORDER BY updated_at, id{_LOCK}",
             before,
         )
         return [_collection(r) for r in rows]
@@ -304,14 +301,16 @@ class PgIndexGenerationRepository:
         )
         return None if row is None else _generation(row)
 
-    async def latest_retired_before(
-        self, tx: Any, collection_id: UUID, generation: int
+    async def retired_by_activation(
+        self, tx: Any, collection_id: UUID, activated_at: datetime, generation: int
     ) -> int | None:
-        """The highest retired generation number below ``generation``."""
+        """The generation retired with the same timestamp as ``generation``'s activation."""
         value = await tx.fetchval(
             "SELECT max(generation) FROM index_generations "
-            "WHERE collection_id = $1 AND status = 'retired' AND generation < $2",
+            "WHERE collection_id = $1 AND status = 'retired' AND retired_at = $2 "
+            "AND generation <> $3",
             collection_id,
+            activated_at,
             generation,
         )
         return None if value is None else int(value)
@@ -455,6 +454,22 @@ class PgRetentionRepository:
         )
         return None if row is None else _policy(row)
 
+    async def record_change(self, tx: Any, change: RetentionChange) -> None:
+        """RP-5: one append-only history row, in the policy write's transaction."""
+        await tx.execute(
+            "INSERT INTO retention_policy_history (tenant_id, collection_id, changed_by, "
+            "previous_retain_days, previous_legal_hold, retain_days, legal_hold, record_version) "
+            "VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+            change.tenant_id,
+            change.collection_id,
+            change.changed_by,
+            change.previous_retain_days,
+            change.previous_legal_hold,
+            change.retain_days,
+            change.legal_hold,
+            change.record_version,
+        )
+
 
 class PgTenderDepartmentsRepository:
     """``tender_departments``: one row per Tender, replaced only by a strictly higher version."""
@@ -531,3 +546,30 @@ class PgTenantLifecycleRepository:
     async def delete(self, tx: Any, tenant_id: UUID) -> None:
         """Remove a ``frozen`` row on reactivation (TL-2)."""
         await tx.execute("DELETE FROM tenant_lifecycle WHERE tenant_id = $1", tenant_id)
+
+
+class PgTenantStateWatermarkRepository:
+    """``tenant_state_watermarks``."""
+
+    async def get(self, tx: Any, tenant_id: UUID) -> datetime | None:
+        """IAM's ``changed_at`` of the newest applied freeze or restore, if any."""
+        mark: datetime | None = await tx.fetchval(
+            "SELECT last_changed_at FROM tenant_state_watermarks WHERE tenant_id = $1", tenant_id
+        )
+        return mark
+
+    async def claim(self, tx: Any, tenant_id: UUID, at: datetime) -> bool:
+        """Insert or move forward to ``at``; no row comes back when ``at`` is strictly older.
+
+        The conflict branch locks the row and re-evaluates ``WHERE`` once a concurrent writer has
+        committed, so the test and the write cannot be separated by another delivery.
+        """
+        moved = await tx.fetchval(
+            "INSERT INTO tenant_state_watermarks (tenant_id, last_changed_at) VALUES ($1, $2) "
+            "ON CONFLICT (tenant_id) DO UPDATE SET last_changed_at = EXCLUDED.last_changed_at, "
+            "updated_at = now() WHERE tenant_state_watermarks.last_changed_at <= "
+            "EXCLUDED.last_changed_at RETURNING 1",
+            tenant_id,
+            at,
+        )
+        return moved is not None

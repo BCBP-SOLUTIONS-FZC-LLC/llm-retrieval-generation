@@ -2,7 +2,7 @@
 
 How this service implements the platform observability standard through [`platform-fastapicommon`](https://github.com/BCBP-SOLUTIONS-FZC-LLC/platform-fastapicommon). Logs, spans and Tier-3 metrics all go through the library; this service builds only its own collectors.
 
-> **Status: metrics are disabled by default in code.** The platform metrics registry has the `llm` domain from `fastapicommon` 0.6.0 (LLD OQ-103, resolved). With `OBSERVABILITY_DOMAIN=llm` and `ENABLE_METRICS=true` (the Helm chart sets both) the Prometheus observers are built and `/metrics` is served; otherwise they are never built and logs and traces are the only signal. No alert rules, dashboards or SLO rules exist yet — the alerts in [`runbooks.md`](runbooks.md) are **proposed** and keyed on logs and database state where no metric can be used.
+> **Status: metrics are disabled by default in code.** The platform metrics registry has the `llm` domain from `fastapicommon` 0.6.0 (LLD OQ-103, resolved). With `OBSERVABILITY_DOMAIN=llm` and `ENABLE_METRICS=true` (the Helm chart sets both) the Prometheus observers are built and `/metrics` is served; otherwise they are never built and logs and traces are the only signal. Alert rules (`deploy/prometheus/llm-alerts.rules.yaml`, `promtool`-tested), SLI recording rules and a Grafana dashboard JSON (written, not loaded into Grafana) exist for the metrics that exist; [`alert-coverage.md`](alert-coverage.md) lists the rest of LLD 16.4's 21 alerts and what each waits for.
 
 | Piece | Location |
 |---|---|
@@ -12,7 +12,7 @@ How this service implements the platform observability standard through [`platfo
 | Name and label checks | `tests/unit/test_retrieval_infra.py`, `tests/unit/test_generation_infra.py`, `tests/unit/test_workflows_wiring.py` (names validated against the platform registry without a scrape) |
 | Wiring tests for the adapters | `tests/unit/test_observability_adapters.py` |
 | Settings | `ENABLE_METRICS`, `ENABLE_TRACING`, `OBSERVABILITY_DOMAIN`, `APP_NAME`, `APP_ENV` (`src/rag/infrastructure/config.py`) |
-| Alert runbooks | [`runbooks.md`](runbooks.md) and the `docs/runbook-*.md` files |
+| Alert runbooks and coverage | [`runbooks.md`](runbooks.md), [`alert-coverage.md`](alert-coverage.md) and the `docs/runbook-*.md` files |
 
 ## Platform libraries
 
@@ -42,7 +42,7 @@ How this service implements the platform observability standard through [`platfo
 - The inventory document must list exactly the declared collectors, in both directions.
 - **Proposed platform metrics not used** (`platform_dependency_request_seconds`, `platform_queue_depth`, `platform_dlq_depth`, `platform_duplicate_messages_total`, `platform_event_propagation_seconds`): awaiting registry ratification, so no service-side stand-ins exist. When ratified, create them with `new_shared_*` and add the use here.
 - **Backward compatibility:** no legacy metric exists (the service has never been deployed or scraped), so there is no old-and-new parallel emission, sunset period or removal to run.
-- **Dashboards, alert rules, recording rules, SLOs and HPA references do not exist yet.** They were blocked on the `llm` domain registration (OQ-103, now resolved) and have not been built; the proposed alerts are in [`runbooks.md`](runbooks.md). Nothing to migrate until they are.
+- **Partly built.** Alert rules, SLI recording rules and a dashboard exist for the metrics that exist (see [`alert-coverage.md`](alert-coverage.md)); the other alerts, the HPA metric (in-flight concurrency) and a request-level retrieval histogram do not. Nothing has been loaded into a Prometheus or Grafana.
 
 ## Rules this service follows
 
@@ -57,4 +57,4 @@ How this service implements the platform observability standard through [`platfo
 1. Set `OBSERVABILITY_DOMAIN=llm` and `ENABLE_METRICS=true`.
 2. Confirm startup does not raise from `create_platform_app`.
 3. Scrape the service and check each name in [`metric-registry.md`](metric-registry.md) appears.
-4. Add alert rules, recording rules and dashboards, and turn the proposed alerts in [`runbooks.md`](runbooks.md) into real ones.
+4. Add the metrics the unwritten alerts wait for ([`alert-coverage.md`](alert-coverage.md)), then their rules.

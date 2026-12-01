@@ -1,6 +1,6 @@
 # Runbook: Audit Chain Break
 
-**Alert:** `RagAuditChainBreak` *(proposed; see [`observability/runbooks.md`](observability/runbooks.md#ragauditchainbreak-proposed-critical))*
+**Alert:** `LLMAuditChainBreak` *(see [`observability/runbooks.md`](observability/runbooks.md#llmauditchainbreak); no rule yet)*
 **Severity:** Critical — a break is a tamper signal. It is **never self-healed**.
 
 ## Symptoms

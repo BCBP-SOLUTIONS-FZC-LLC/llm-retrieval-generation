@@ -4,6 +4,7 @@ redelivery, unknown types, poison -> DLQ."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -20,6 +21,14 @@ from rag.application.events.ports import SuspendedRun
 from rag.domain.shared.enums import ArtefactArchiveState, ArtefactKind, CollectionStatus
 from rag.infrastructure.events import consumers as h
 from rag.infrastructure.persistence.pools import request_guc_provider
+
+
+def at(minute: int = 0) -> dict[str, str]:
+    """IAM's ``changed_at`` (required on ``TenantStateChanged``), ``minute`` after 10:00 UTC."""
+    return {"changed_at": f"2026-12-01T10:{minute:02d}:00Z"}
+
+
+AT = at()
 
 
 def make_artefact(**kw: Any) -> Any:
@@ -56,7 +65,9 @@ async def test_suspension_freezes_and_a_redelivery_is_a_noop() -> None:
     bench = Bench()
     col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
     rig = Rig(bench, h.tenant_state)
-    env = envelope(c.TENANT_STATE_CHANGED, {"status": "suspended", "cause": "TenantSuspended"})
+    env = envelope(
+        c.TENANT_STATE_CHANGED, {**AT, "status": "suspended", "cause": "TenantSuspended"}
+    )
     await rig.send(env)
     assert bench.world.state.collections[col.id].status is CollectionStatus.FROZEN
     assert len(bench.world.state.events("CollectionStatusChanged")) == 1
@@ -74,7 +85,7 @@ async def test_offboarded_and_past_due_change_nothing() -> None:
     col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
     rig = Rig(bench, h.tenant_state)
     for status in ("offboarded", "past_due", "cancelled", "something_new"):
-        await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": status}))
+        await rig.send(envelope(c.TENANT_STATE_CHANGED, {**AT, "status": status}))
     assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
 
 
@@ -84,7 +95,7 @@ async def test_a_freeze_pauses_the_runs_before_the_collections_freeze(status: st
     bench = Bench()
     col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
     rig = Rig(bench, h.tenant_state)
-    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": status}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**AT, "status": status}))
     assert bench.pause.calls == [["active"]]  # the collection was still active when the runs paused
     assert bench.world.state.collections[col.id].status is CollectionStatus.FROZEN
     assert bench.resume.calls == []
@@ -97,8 +108,8 @@ async def test_a_reactivation_resumes_the_runs_after_the_collections_are_served_
     bench = Bench()
     col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
     rig = Rig(bench, h.tenant_state)
-    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": "suspended"}))
-    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": status}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**AT, "status": "suspended"}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**AT, "status": status}))
     assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
     assert bench.resume.calls == [["active"]]  # the collection was served again when they resumed
     assert len(bench.pause.calls) == 1
@@ -109,7 +120,7 @@ async def test_a_status_that_changes_nothing_touches_no_run() -> None:
     bench.world.add_collection(status=CollectionStatus.ACTIVE)
     rig = Rig(bench, h.tenant_state)
     for status in ("offboarded", "past_due", "cancelled", "something_new"):
-        await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": status}))
+        await rig.send(envelope(c.TENANT_STATE_CHANGED, {**AT, "status": status}))
     assert bench.pause.calls == [] and bench.resume.calls == []
 
 
@@ -118,7 +129,7 @@ async def test_if_the_runs_cannot_be_paused_the_collections_do_not_freeze_and_it
     col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
     bench.pause.error = ConnectionError("generation store down")
     rig = Rig(bench, h.tenant_state)
-    env = envelope(c.TENANT_STATE_CHANGED, {"status": "suspended"})
+    env = envelope(c.TENANT_STATE_CHANGED, {**AT, "status": "suspended"})
     with pytest.raises(ConnectionError):
         await rig.send(env)
     assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
@@ -134,9 +145,9 @@ async def test_if_the_runs_cannot_be_resumed_the_message_retries_after_the_colle
     bench = Bench()
     col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
     rig = Rig(bench, h.tenant_state)
-    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": "suspended"}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**AT, "status": "suspended"}))
     bench.resume.error = RuntimeError("no workflow engine")
-    env = envelope(c.TENANT_STATE_CHANGED, {"status": "active"})
+    env = envelope(c.TENANT_STATE_CHANGED, {**AT, "status": "active"})
     with pytest.raises(RuntimeError):
         await rig.send(env)
     assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
@@ -144,6 +155,156 @@ async def test_if_the_runs_cannot_be_resumed_the_message_retries_after_the_colle
     bench.resume.error = None
     await rig.send(env)  # the redelivery finds the collections served and resumes the runs
     assert uuid_of(env) in rig.ledger.done and len(bench.resume.calls) == 1
+
+
+# --- tenant_state: IAM's queues are not ordered, so changed_at orders the deliveries (OQ-121) ----
+async def test_a_late_suspension_after_a_newer_reactivation_changes_nothing() -> None:
+    """ADV-9: suspended 10:00, active 10:05, then a late suspended 10:02: still served."""
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.tenant_state)
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**at(0), "status": "suspended"}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**at(5), "status": "active"}))
+    pauses, resumes = len(bench.pause.calls), len(bench.resume.calls)
+    late = envelope(c.TENANT_STATE_CHANGED, {**at(2), "status": "suspended"})
+    await rig.send(late)
+    assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
+    assert (len(bench.pause.calls), len(bench.resume.calls)) == (pauses, resumes)  # no run touched
+    assert uuid_of(late) in rig.ledger.done and rig.dlq.sent == []  # acked, not retried or parked
+
+
+async def test_a_late_reactivation_after_a_newer_suspension_leaves_the_tenant_frozen() -> None:
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.tenant_state)
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**at(5), "status": "suspended"}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**at(2), "status": "active"}))
+    assert bench.world.state.collections[col.id].status is CollectionStatus.FROZEN
+    assert bench.resume.calls == []  # the runs the newer freeze paused stay paused
+
+
+async def test_adv9_a_replay_after_its_ledger_entry_is_gone_is_not_executed() -> None:
+    """ADV-9, EVT-16: the ledger no longer holds the event, and the watermark still refuses it."""
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.tenant_state)
+    old = envelope(c.TENANT_STATE_CHANGED, {**at(0), "status": "suspended"})
+    await rig.send(old)
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**at(5), "status": "active"}))
+    pauses = len(bench.pause.calls)
+    rig.ledger.done.clear()  # the entry aged out: replay protection by the ledger alone is gone
+    await rig.send(old)  # the broker delivers the same message again
+    assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
+    assert len(bench.pause.calls) == pauses and rig.dlq.sent == []
+
+
+async def test_two_deliveries_with_the_same_changed_at_are_both_applied() -> None:
+    """Two of IAM's watermark classes can share a value; the later arrival is not the older one."""
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.tenant_state)
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**at(3), "status": "suspended"}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**at(3), "status": "active"}))
+    assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
+    assert len(bench.resume.calls) == 1
+
+
+async def test_a_status_that_changes_nothing_here_does_not_make_an_older_restore_stale() -> None:
+    """suspended(10:00), past_due(10:09), then active(10:05): IAM's state was active at 10:05."""
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.tenant_state)
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**at(0), "status": "suspended"}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**at(9), "status": "past_due"}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**at(5), "status": "active"}))
+    assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
+
+
+async def test_a_delivery_without_changed_at_is_poison() -> None:
+    bench = Bench()
+    bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.tenant_state)
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": "suspended"}))
+    assert len(rig.dlq.sent) == 1 and "changed_at" in rig.dlq.sent[0].reason
+    assert bench.pause.calls == []
+
+
+async def test_a_changed_at_without_an_offset_is_poison() -> None:
+    """It cannot be ordered against IAM's UTC times, and comparing it would raise."""
+    bench = Bench()
+    rig = Rig(bench, h.tenant_state)
+    payload = {"status": "suspended", "changed_at": "2026-12-01T10:00:00"}
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, payload))
+    assert len(rig.dlq.sent) == 1 and "timezone" in rig.dlq.sent[0].reason
+    assert bench.pause.calls == []
+
+
+async def test_a_dropped_delivery_is_logged_with_ids_and_times_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bench = Bench()
+    rig = Rig(bench, h.tenant_state)
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**at(5), "status": "active"}))
+    log = RecordingLog()
+    monkeypatch.setattr(h, "log", log)
+    late = envelope(c.TENANT_STATE_CHANGED, {**at(2), "status": "suspended", "cause": "secret"})
+    await rig.send(late)
+    [(level, _, fields)] = [r for r in log.records if r[1] == "tenant_state_stale_dropped"]
+    assert level == "warning" and fields == {
+        "tenant_id": str(TENANT),
+        "event_id": str(late.id),
+        "status": "suspended",
+        "changed_at": "2026-12-01T10:02:00+00:00",
+    }
+
+
+async def test_a_freeze_overtaken_by_a_newer_restore_after_its_runs_paused_resumes_them() -> None:
+    """The race: the freeze passed the staleness check, then a newer restore applied before it."""
+    from dataclasses import replace
+
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    inner = bench.services.pause_runs
+
+    class Overtaken:
+        async def execute(self) -> int:
+            paused = await inner.execute()
+            # the newer restore lands between this freeze's check and its transaction
+            await bench.services.apply_tenant_state.execute(
+                TENANT, "active", None, datetime(2026, 12, 1, 10, 5, tzinfo=UTC)
+            )
+            return paused
+
+    bench.services = replace(bench.services, pause_runs=Overtaken())  # type: ignore[arg-type]
+    rig = Rig(bench, h.tenant_state)
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**at(2), "status": "suspended"}))
+    assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
+    assert (
+        len(bench.resume.calls) == 1
+    )  # nothing froze the tenant, so nothing keeps its runs paused
+
+
+async def test_a_freeze_overtaken_by_a_newer_freeze_does_not_resume_the_runs() -> None:
+    """If the newer change is itself a freeze, the runs it paused must stay paused."""
+    from dataclasses import replace
+
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    inner = bench.services.pause_runs
+
+    class Overtaken:
+        async def execute(self) -> int:
+            paused = await inner.execute()
+            await bench.services.apply_tenant_state.execute(
+                TENANT, "trial_expired", None, datetime(2026, 12, 1, 10, 5, tzinfo=UTC)
+            )
+            return paused
+
+    bench.services = replace(bench.services, pause_runs=Overtaken())  # type: ignore[arg-type]
+    rig = Rig(bench, h.tenant_state)
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**at(2), "status": "suspended"}))
+    assert bench.world.state.collections[col.id].status is CollectionStatus.FROZEN
+    assert bench.resume.calls == []
 
 
 # --- tenant binding -------------------------------------------------------------------------
@@ -154,15 +315,18 @@ async def test_the_events_tenant_is_bound_around_the_use_case() -> None:
     original = bench.services.apply_tenant_state
 
     class Spy:
-        async def execute(self, tenant: UUID, status: str, cause: str | None = None) -> Any:
+        async def is_stale(self, *a: Any) -> bool:
+            return await original.is_stale(*a)
+
+        async def execute(self, tenant: UUID, status: str, *rest: Any) -> Any:
             seen.append((tenant, guc_set_from_context(), request_guc_provider()))
-            return await original.execute(tenant, status, cause)
+            return await original.execute(tenant, status, *rest)
 
     from dataclasses import replace
 
     bench.services = replace(bench.services, apply_tenant_state=Spy())  # type: ignore[arg-type]
     rig = Rig(bench, h.tenant_state)
-    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": "active"}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**AT, "status": "active"}))
     [(tenant, ctx, provided)] = seen
     assert tenant == TENANT and ctx.tenant_id == str(TENANT) and provided == ctx
     assert request_guc_provider() is None  # and the binding does not leak past the handler
@@ -173,7 +337,7 @@ async def test_a_tenant_that_is_not_a_uuid_is_poison(tenant: str) -> None:
     """LD-19: ``'system'`` would crash every ``::uuid`` policy."""
     bench = Bench()
     rig = Rig(bench, h.tenant_state)
-    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": "suspended"}, tenant=tenant))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**AT, "status": "suspended"}, tenant=tenant))
     assert len(rig.dlq.sent) == 1 and "uuid" in rig.dlq.sent[0].reason
     assert rig.ledger.done == set()
 
@@ -183,7 +347,9 @@ async def test_a_payload_tenant_that_disagrees_with_the_envelope_is_poison() -> 
     col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
     rig = Rig(bench, h.tenant_state)
     await rig.send(
-        envelope(c.TENANT_STATE_CHANGED, {"status": "suspended", "tenant_id": str(OTHER_TENANT)})
+        envelope(
+            c.TENANT_STATE_CHANGED, {**AT, "status": "suspended", "tenant_id": str(OTHER_TENANT)}
+        )
     )
     assert len(rig.dlq.sent) == 1
     assert bench.world.state.collections[col.id].status is CollectionStatus.ACTIVE
@@ -216,6 +382,9 @@ async def test_a_transient_failure_propagates_so_sqs_redelivers() -> None:
     rig = Rig(bench, h.tenant_state)
 
     class Down:
+        async def is_stale(self, *a: Any) -> bool:
+            return False
+
         async def execute(self, *a: Any) -> None:
             raise ConnectionError("llm_corpus unreachable")
 
@@ -224,7 +393,7 @@ async def test_a_transient_failure_propagates_so_sqs_redelivers() -> None:
     bench.services = replace(bench.services, apply_tenant_state=Down())  # type: ignore[arg-type]
     rig.queue.set_handler(h.poison_safe(h.tenant_state(bench.services, rig.ledger), rig.dlq))  # type: ignore[arg-type]
     with pytest.raises(ConnectionError):
-        await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": "suspended"}))
+        await rig.send(envelope(c.TENANT_STATE_CHANGED, {**AT, "status": "suspended"}))
     assert rig.dlq.sent == [] and rig.ledger.done == set()
 
 
@@ -252,7 +421,7 @@ async def test_the_one_iam_queue_routes_each_event_type_to_its_handler() -> None
     bench = Bench()
     col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
     rig = Rig(bench, h.membership)
-    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": "suspended", "cause": "x"}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**AT, "status": "suspended", "cause": "x"}))
     assert bench.world.state.collections[col.id].status is CollectionStatus.FROZEN
     await rig.send(envelope(c.TENANT_MEMBERSHIPS_PURGED, {"actor_id": "iam"}))
     assert bench.world.state.collections[col.id].status is CollectionStatus.PURGING
@@ -330,7 +499,7 @@ async def test_the_other_membership_types_still_reach_their_handlers_beside_it()
     col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
     rig = Rig(bench, h.membership)
     await rig.send(revoked())
-    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": "suspended"}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**AT, "status": "suspended"}))
     assert bench.world.state.collections[col.id].status is CollectionStatus.FROZEN
     assert bench.members.scope_drops == [
         TENANT
@@ -558,7 +727,7 @@ async def test_a_late_reactivation_for_a_purged_tenant_resumes_no_run() -> None:
     bench.world.add_collection(status=CollectionStatus.ACTIVE)
     bench.world.state.lifecycle[TENANT] = TenantLifecycle(TENANT, TenantState.PURGED, NOW)
     rig = Rig(bench, h.tenant_state)
-    await rig.send(envelope(c.TENANT_STATE_CHANGED, {"status": "active"}))
+    await rig.send(envelope(c.TENANT_STATE_CHANGED, {**AT, "status": "active"}))
     assert bench.resume.calls == []  # the tenant is gone: no run is flipped or signalled
 
 

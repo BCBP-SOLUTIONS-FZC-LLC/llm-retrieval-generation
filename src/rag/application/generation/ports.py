@@ -5,10 +5,20 @@ from __future__ import annotations
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
+from rag.domain.generation.access import RecordedCollections
+from rag.domain.generation.repositories import ArtefactReadRepository
 from rag.domain.shared.identity import RequestIdentity
+
+
+class ArtefactAccessRepository(ArtefactReadRepository, Protocol):
+    """The artefact reads plus what the tender-less access rule needs (ART-10)."""
+
+    async def recorded_collection_ids(self, tx: Any, artefact_id: UUID) -> RecordedCollections:
+        """Chunk collections and recorded filters of every retrieval set of the artefact."""
+        ...
 
 
 class RunCanceller(Protocol):

@@ -78,6 +78,19 @@ class ContentUnavailable(EngineError):  # noqa: N818
         super().__init__("content_unavailable")
 
 
+class ContentIntegrityFailure(ContentUnavailable):  # noqa: N818
+    """A section's stored text is permanently wrong. Not retryable: fail at once.
+
+    Its bytes do not match the stored digest, or its reference lies outside the run's tenant
+    prefix (ASV-4).
+
+    A subclass of ``ContentUnavailable``, so a handler that does not tell them apart still works.
+    """
+
+    def __init__(self) -> None:
+        EngineError.__init__(self, "content_integrity_failure")
+
+
 class ProfileUnavailable(EngineError):  # noqa: N818
     """The run's Domain Profile cannot be served now (Tender outage). Retryable; never a default.
 

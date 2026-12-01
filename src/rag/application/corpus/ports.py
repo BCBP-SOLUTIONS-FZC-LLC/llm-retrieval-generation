@@ -16,6 +16,7 @@ from rag.domain.corpus.repositories import (
     IndexGenerationRepository,
     RetentionRepository,
     TenantLifecycleRepository,
+    TenantStateWatermarkRepository,
     TenderDepartmentsRepository,
 )
 from rag.domain.shared.identity import RequestIdentity
@@ -38,6 +39,7 @@ class CorpusRepositories:
     retention: RetentionRepository
     lifecycle: TenantLifecycleRepository
     tender_departments: TenderDepartmentsRepository
+    state_watermarks: TenantStateWatermarkRepository
 
 
 class ScopeResolver(Protocol):
@@ -63,6 +65,19 @@ class ScopeInvalidator(Protocol):
 
     async def invalidate_scope(self, tenant_id: UUID) -> None:
         """Make every resolution cached for ``tenant_id`` before now a miss."""
+        ...
+
+
+class TenantCacheEvictor(Protocol):
+    """Drops every cache entry of a purged tenant (§21.1, "What a tenant purge covers").
+
+    Valkey keys are tenant-prefixed without exception (§4.10, §11.1), so the tenant's whole set is
+    its ``{tenant_id}:`` prefix. Never raises: the offboarding has committed, and the longest TTL
+    (24 h, the query embedding) is the bound where the eviction fails.
+    """
+
+    async def evict_tenant(self, tenant_id: UUID) -> int:
+        """Delete every entry under the tenant's prefix; the number deleted (0 on a failure)."""
         ...
 
 

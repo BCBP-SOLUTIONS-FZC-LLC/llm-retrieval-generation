@@ -33,6 +33,7 @@ src/rag/
     retrieval/                 qdrant, lexical adapters
     tender/ iam/ temporal/     pack resolver and codec; principals, llm_context, TAC-4; workflow client and factory
     entitlements/              client (HttpEntitlementsReader, ENT-I1)
+    stream/                    the progress forwarder to the Workflow Stream Gateway (LD-110)
     cache/ storage/            Valkey cache and invalidation; S3 content store
     events/                    publisher, routing, relay, consumers, runtime, schemas
     sweeps/                    runner, __main__

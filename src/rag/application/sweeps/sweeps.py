@@ -299,9 +299,6 @@ class OrphanPendingArtefacts(_PerTenantSweep):
     def _cutoff(self) -> datetime:
         return self._clock() - timedelta(seconds=self._seconds)
 
-    def _unavailable(self) -> str | None:
-        return None if self._starter.available else "no workflow client is wired"
-
     async def _tenant(self, tenant_id: UUID) -> int:
         stuck = await self._tx.run_in_tx(
             lambda tx: self._repo.pending_artefacts(tx, self._cutoff()), read_only=True
@@ -321,6 +318,10 @@ class OrphanPendingArtefacts(_PerTenantSweep):
         return failed
 
     async def _started(self, item: StuckArtefact) -> bool:
+        if not self._starter.available:
+            # no engine wired: an async row is left alone, a synchronous shell (no workflow to
+            # start, ever) is failed and announced
+            return not (item.workflow_id is None or (item.run_input or {}).get("synchronous"))
         try:
             await self._starter.start(item.workflow_id, item.run_input)
             return True
@@ -771,8 +772,9 @@ class PurgeDueTenants(_PerTenantSweep):
 
     Per tenant: the artefacts and their S3 objects first (``llm_generation``, the chain is kept,
     AC-6), then the collection rows (``llm_corpus``, the lifecycle row stays, TL-1). A failure in
-    the first leaves the lifecycle row due, so the next run retries both. Valkey entries and
-    evaluation samples (§21.1) are not reachable from here yet. ponytail: a tenant stays "due"
+    the first leaves the lifecycle row due, so the next run retries both. Valkey entries are
+    emptied at phase one (``OffboardTenant``); evaluation samples (§21.1) have no store yet.
+    ponytail: a tenant stays "due"
     forever (the row is permanent), so each run repeats a cheap no-op per purged tenant; add
     ``purge_completed_at`` when that count matters.
     """

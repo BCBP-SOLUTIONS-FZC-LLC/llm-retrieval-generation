@@ -181,7 +181,12 @@ def test_promotion_edges() -> None:
     """The promotion edges: provisioning to active or migration_failed, and back on retry."""
     assert _row(C.PROVISIONING).activate().status is C.ACTIVE
     failed = _row(C.PROVISIONING).fail_migration()
-    assert failed.status is C.MIGRATION_FAILED and failed.retry_migration().status is C.PROVISIONING
+    fresh = UUID(int=7)
+    retried = failed.retry_migration(
+        fresh
+    )  # a fresh attempt id: a late result of the old one fails
+    assert failed.status is C.MIGRATION_FAILED and retried.status is C.PROVISIONING
+    assert retried.migration_id == fresh
     assert _row(C.ACTIVE).supersede().status is C.SUPERSEDED
     with pytest.raises(InvalidTransition):
         _row(C.PROVISIONING).supersede()

@@ -74,14 +74,18 @@ async def test_extraction_returns_fields_with_provenance_and_gaps_and_writes_the
     assert r.stream_gw.stream_calls == []
 
 
-async def test_a_value_the_cited_chunk_does_not_contain_is_unsupported_and_flagged() -> None:
+async def test_a_value_the_cited_chunk_does_not_contain_is_a_gap_and_counted_unsupported() -> None:
     r = rig()
     r.stream_gw.extract_text = json.dumps(
         {"fields": {"contract_value": {"value": 999, "chunk_ids": ["c-01"]}}}
     )
     out = await r.extract.execute(identity(), CMD)
-    assert out.evidence_tier is EvidenceTier.INSUFFICIENT  # kept, flagged, counted (VER-2)
-    assert out.fields["contract_value"]["value"] == 999
+    assert out.evidence_tier is EvidenceTier.INSUFFICIENT  # still counted, as unsupported
+    assert out.fields["contract_value"] == {  # emitted as a gap, not a value (§7.7, GEN-8; #74)
+        "value": None,
+        "gap": True,
+        "gap_reason": "no_supporting_evidence",
+    }
     assert r.repo.completions[0].groundedness.unsupported == 1  # type: ignore[union-attr]
 
 

@@ -8,8 +8,14 @@ from rag.application.corpus.commands import PutRetentionCommand
 from rag.application.corpus.dtos import PutRetentionResultDto, RetentionDto
 from rag.application.corpus.ports import CorpusRepositories, ScopeResolver
 from rag.application.shared.ports import TransactionRunner, TxHandle
-from rag.domain.corpus.errors import CollectionNotFound, OptimisticLockConflict
-from rag.domain.corpus.retention import RetentionPolicy
+from rag.domain.corpus.errors import (
+    CollectionFrozen,
+    CollectionNotFound,
+    CollectionPurging,
+    OptimisticLockConflict,
+)
+from rag.domain.corpus.retention import RetentionChange, RetentionPolicy
+from rag.domain.shared.enums import CollectionStatus
 from rag.domain.shared.errors import DomainError, ErrorCode
 
 
@@ -70,6 +76,11 @@ class PutRetention:
                     ErrorCode.GRANT_LEVEL_INSUFFICIENT,
                     "A tenant cannot set retention on a platform collection.",
                 )
+            # A write on a frozen (suspended) or purging collection is refused (#6); reads are not.
+            if collection.status is CollectionStatus.FROZEN:
+                raise CollectionFrozen("The collection is frozen; hold the write and retry later.")
+            if collection.status is CollectionStatus.PURGING:
+                raise CollectionPurging("The collection is being purged.")
             current = await self._r.retention.get(tx, cmd.collection_id, lock=True)
 
             if cmd.record_version is None:
@@ -90,6 +101,7 @@ class PutRetention:
                 )
                 if created is None:  # lost the first-write race
                     raise OptimisticLockConflict("A retention policy was just created; retry.")
+                await self._r.retention.record_change(tx, RetentionChange.of(created, None))
                 return PutRetentionResultDto(_dto(created), created=True)
 
             if current is None:
@@ -105,6 +117,7 @@ class PutRetention:
                 raise OptimisticLockConflict(
                     "The retention policy changed; retry.", current.record_version
                 )
+            await self._r.retention.record_change(tx, RetentionChange.of(stored, current))
             return PutRetentionResultDto(_dto(stored), created=False)
 
         return await self._tx.run_in_tx(work)

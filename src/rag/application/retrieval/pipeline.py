@@ -7,7 +7,6 @@ generation routes through ``RetrievalPipeline.run``.
 from __future__ import annotations
 
 import asyncio
-import hashlib
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
@@ -46,7 +45,7 @@ from rag.domain.retrieval.fusion import RankedList, rrf_fuse
 from rag.domain.retrieval.plan import DegradationMarker, RetrievalPlan, StructuralFilters
 from rag.domain.retrieval.scope import ResolvedScope
 from rag.domain.retrieval.sufficiency import judge
-from rag.domain.retrieval.text import normalise_query, snap_excerpt
+from rag.domain.retrieval.text import digest, normalise_query, snap_excerpt
 from rag.domain.shared.enums import RetrievalVerdict
 from rag.domain.shared.errors import DomainError, ErrorCode
 from rag.domain.shared.identity import RequestIdentity
@@ -73,10 +72,6 @@ class PipelineConfig:
     excerpt_chars: int = 240
     embedding_profile: str = "embed-default"
     embedding_dimension: int | None = None  # None: not checked (no peer records one)
-
-
-def _digest(*parts: str) -> str:
-    return hashlib.sha256("|".join(parts).encode()).hexdigest()[:20]
 
 
 class RetrievalPipeline:
@@ -122,7 +117,10 @@ class RetrievalPipeline:
                     obs.scope_empty()
                 raise
         ctx = GatewayContext(
-            identity.plan, identity.residency_mode.value, tenant_id=identity.tenant_id
+            identity.plan,
+            identity.residency_mode.value,
+            tenant_id=identity.tenant_id,
+            capability=req.gateway_capability,
         )
         async with obs.stage("pack"):
             bundle, markers = await resolve_or_default(
@@ -145,7 +143,7 @@ class RetrievalPipeline:
         if cached is not None and not markers:
             obs.retrieval_cache(True)
             obs.verdict(cached.verdict.value, label)
-            return cached
+            return _limited(cached, req)
         obs.retrieval_cache(False)
 
         async with obs.stage("refine"):
@@ -158,13 +156,26 @@ class RetrievalPipeline:
                 ctx=ctx,
             )
         pre = [*markers, *(refined.markers if refined else ())]
-        async with obs.stage("plan"):
-            plan = await self._plan(req, bundle, profile, source, refined, ctx)
-        obs.candidate_depth(source.value, plan.candidate_depth)
-        if req.enforce_required_inputs and req.section_type:
-            gap = await self._required.check(
-                scope, bundle.domain_profile.rule_for(req.section_type)
+        # §6.6/§6.9 (LD-100): the entity count overlaps plan construction. A plan failure still
+        # wins (as when it ran first) and the count is then cancelled, never left running.
+        check = (
+            asyncio.ensure_future(
+                self._required.check(scope, bundle.domain_profile.rule_for(req.section_type))
             )
+            if req.enforce_required_inputs and req.section_type
+            else None
+        )
+        try:
+            async with obs.stage("plan"):
+                plan = await self._plan(req, bundle, profile, source, refined, ctx)
+        except BaseException:
+            if check is not None:
+                check.cancel()
+                await asyncio.gather(check, return_exceptions=True)
+            raise
+        obs.candidate_depth(source.value, plan.candidate_depth)
+        if check is not None:
+            gap = await check
             if gap.blocking:
                 raise DomainError(
                     ErrorCode.REQUIRED_INPUT_MISSING,
@@ -194,7 +205,7 @@ class RetrievalPipeline:
         # "not enough evidence" for the whole 15-minute TTL after it has (#89).
         if not final.markers and final.verdict is not RetrievalVerdict.INSUFFICIENT:
             await self._cache_put(key, final)
-        return final
+        return _limited(final, req)
 
     async def _plan(
         self,
@@ -227,7 +238,9 @@ class RetrievalPipeline:
         queries = (req.query, *([use.refined_query] if use and use.refined_query else []))
         return RetrievalPlan(
             queries=queries,
-            filters=StructuralFilters(tuple(profile.preferred_roles), req.language),
+            filters=StructuralFilters(
+                tuple(profile.preferred_roles), req.language, tuple(req.document_ids)
+            ),
             refiner_roles=advised,
             candidate_depth=depth,
             rerank_in=rerank_in,
@@ -246,7 +259,10 @@ class RetrievalPipeline:
     async def _embed(
         self, text: str, tenant: str, pack_version: str, ctx: GatewayContext
     ) -> list[float]:
-        key = f"{tenant}:qemb:{pack_version}:{self._cfg.embedding_profile}:{normalise_query(text)}"
+        key = (
+            f"{tenant}:qemb:{pack_version}:{self._cfg.embedding_profile}:"
+            f"{digest(normalise_query(text))}"
+        )
         want = self._cfg.embedding_dimension
         if self._cache:
             hit = await self._cache.get(key)
@@ -438,8 +454,8 @@ class RetrievalPipeline:
             diversity_bound=plan.diversity_bound,
             protection=protection,
         )
-        limit = min(req.limit or plan.rerank_out, plan.rerank_out)
-        kept = list(trim.kept)[:limit] if trim.refused is None else list(ranked)[:limit]
+        # The verdict is judged on the whole trimmed set; `limit` only cuts what is returned (#47).
+        kept = list(trim.kept) if trim.refused is None else list(ranked)
         chunks = tuple(
             replace(c, excerpt=snap_excerpt(c.text, self._cfg.excerpt_chars)) for c in kept
         )
@@ -460,13 +476,13 @@ class RetrievalPipeline:
 
     def _cache_key(self, scope: ResolvedScope, req: PipelineRequest, bundle: PackBundle) -> str:
         packs = f"{bundle.domain_profile.version}+{bundle.language_pack.version}"
-        epochs = _digest(scope.generation_epoch_digest())  # generation and purge epoch (LD-16)
-        shape = _digest(
-            req.section_type or "-", str(req.limit), req.language or "-", str(req.required_level)
-        )
+        epochs = digest(scope.generation_epoch_digest())  # generation and purge epoch (LD-16)
+        shape = digest(req.section_type or "-", req.language or "-", str(req.required_level))
+        if req.document_ids:  # absent adds nothing, so existing keys stay valid
+            shape = digest(shape, *sorted(map(str, req.document_ids)))
         return (
             f"{scope.tenant_id}:rset:{scope.resolution_hash[:20]}:{epochs}:"
-            f"{_digest(normalise_query(req.query))}:{packs}:{shape}"
+            f"{digest(normalise_query(req.query))}:{packs}:{shape}"
         )
 
     async def _cache_get(self, key: str, scope: ResolvedScope) -> RetrievalOutcome | None:
@@ -483,6 +499,16 @@ class RetrievalPipeline:
     async def _cache_put(self, key: str, outcome: RetrievalOutcome) -> None:
         if self._cache is not None:
             await self._cache.set(key, outcome_to_json(outcome), CACHE_TTL_SECONDS)
+
+
+def _limited(outcome: RetrievalOutcome, req: PipelineRequest) -> RetrievalOutcome:
+    """The outcome with its chunks cut to the caller's ``limit`` (clamped to ``rerank_out``).
+
+    The cache holds the full judged set, so every limit shares one entry (#47).
+    """
+    n = min(req.limit or outcome.plan.rerank_out, outcome.plan.rerank_out)
+    first = _limited(outcome.first_attempt, req) if outcome.first_attempt else None
+    return replace(outcome, chunks=outcome.chunks[:n], first_attempt=first)
 
 
 def to_decimal(value: float) -> Decimal:

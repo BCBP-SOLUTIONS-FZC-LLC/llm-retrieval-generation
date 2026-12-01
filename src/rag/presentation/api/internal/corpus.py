@@ -10,6 +10,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
+from fastapicommon.exceptions import UnauthorizedException
 
 from rag.application.corpus.commands import (
     ActivateGenerationCommand,
@@ -17,6 +18,7 @@ from rag.application.corpus.commands import (
     MigrationResultCommand,
     ResolveCollectionCommand,
 )
+from rag.domain.corpus.collection import RESERVED_TENANTS
 from rag.presentation.api.corpus_schemas import (
     ActivateRequest,
     ActivateResponse,
@@ -33,11 +35,23 @@ from rag.presentation.identity import require_tenant
 router = APIRouter(prefix="/api/v1/internal/collections", tags=["internal"])
 
 
+def require_real_tenant(tenant_id: UUID = Depends(require_tenant)) -> UUID:
+    """C-I1 only: a sentinel or the nil uuid is not a tenant (Q1/Q22).
+
+    RLS admits whatever ``x-tenant-id`` names, so PLATFORM there would create platform-owned
+    tender rows that every tenant reads. C-I2, C-I4, C-I5, C-I6 and C-I8 keep accepting the
+    PLATFORM sentinel: reference-corpus work is assumed to identify itself that way (COL-5, OQ-49).
+    """
+    if tenant_id in RESERVED_TENANTS:
+        raise UnauthorizedException("x-tenant-id is not a tenant.")
+    return tenant_id
+
+
 @router.post("/resolve", response_model=PlacementResponse)
 async def resolve_collection(
     body: ResolveRequest,
     response: Response,
-    tenant_id: UUID = Depends(require_tenant),
+    tenant_id: UUID = Depends(require_real_tenant),
     services: CorpusServices = Depends(get_corpus_services),
 ) -> PlacementResponse:
     """C-I1: resolve or create. 201 where this call created the row, 200 otherwise."""

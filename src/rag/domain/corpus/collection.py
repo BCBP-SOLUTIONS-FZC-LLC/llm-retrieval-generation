@@ -18,6 +18,8 @@ REFERENCE = UUID("00000000-0000-7000-8000-4c4c4d000002")
 """``tender_id`` of a ``reference`` collection."""
 PLATFORM = UUID("00000000-0000-7000-8000-4c4c4d000003")
 """``tenant_id`` of a ``reference`` collection."""
+RESERVED_TENANTS = frozenset({PLATFORM, REFERENCE, TENANT_WIDE, UUID(int=0)})
+"""Ids that are never a caller's tenant on C-I1 (§5.7.16): the sentinels and the nil uuid."""
 
 RETRIEVABLE = frozenset({CollectionStatus.ACTIVE})
 WRITABLE = frozenset(
@@ -193,11 +195,15 @@ class Collection:
             frozenset({CollectionStatus.PROVISIONING}), CollectionStatus.MIGRATION_FAILED
         )
 
-    def retry_migration(self) -> Collection:
-        """An operator retries the promotion."""
-        return self._move(
+    def retry_migration(self, migration_id: UUID) -> Collection:
+        """An operator retries the promotion under a fresh attempt id.
+
+        A late result of the dead attempt then fails ``MIGRATION_MISMATCH`` (C-I8).
+        """
+        moved = self._move(
             frozenset({CollectionStatus.MIGRATION_FAILED}), CollectionStatus.PROVISIONING
         )
+        return replace(moved, migration_id=migration_id)
 
     def with_active_generation(self, generation: int) -> Collection:
         """Point searches at ``generation`` (C-I4)."""

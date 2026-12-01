@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 
 _SPACE = re.compile(r"\s+")
@@ -11,6 +13,11 @@ _SENTENCE_END = re.compile(r"[.!?][\"')\]]?(?=\s)")
 def normalise_query(query: str) -> str:
     """Case-folded, whitespace-collapsed: the form cache keys and refiner cache use (§11.1)."""
     return _SPACE.sub(" ", query).strip().casefold()
+
+
+def digest(*parts: str) -> str:
+    """A short stable hash for cache keys: what was asked is never part of a key name (#57)."""
+    return hashlib.sha256(json.dumps(parts).encode()).hexdigest()[:20]
 
 
 def snap_excerpt(text: str, limit: int = 240) -> str:

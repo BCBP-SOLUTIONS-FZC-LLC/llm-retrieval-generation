@@ -17,6 +17,13 @@ from rag.domain.shared.errors import DomainError, ErrorCode
 from rag.infrastructure.persistence.transactions import PgTransactionRunner
 
 
+def _row_busy() -> DomainError:
+    """A row lock outlasted ``lock_timeout``: Ingestion retries (one second is enough)."""
+    return DomainError(
+        ErrorCode.SCOPE_STORE_UNAVAILABLE, "A collection row is busy; retry.", retry_after_seconds=1
+    )
+
+
 class CorpusTransactionRunner(PgTransactionRunner):
     """``PgTransactionRunner`` mapping connection failures to ``503 SCOPE_STORE_UNAVAILABLE``.
 
@@ -25,7 +32,7 @@ class CorpusTransactionRunner(PgTransactionRunner):
     """
 
     def __init__(self, pool: Pool) -> None:
-        super().__init__(pool)
+        super().__init__(pool, lock_busy=_row_busy)
 
     async def run_in_tx[T](
         self, fn: Callable[[TxHandle], Awaitable[T]], *, read_only: bool = False

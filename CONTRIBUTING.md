@@ -25,7 +25,7 @@ make run        # start the API on :8080
 To run the full CI set (needs Docker):
 
 ```bash
-make ci         # lock-check + fmt-check + lint + typecheck + rls-check + swag-check + test-ci + build
+make ci         # lock-check + fmt-check + lint + typecheck + rls-check + error-contract-check + route-check + migration-guard + rules-check + swag-check + dbml-check + test-ci + build
 make test-e2e   # real app over a real RLS Postgres
 ```
 
@@ -123,7 +123,7 @@ The outbox schema is applied **before** the numbered sets (`migrate_all`) becaus
 Do not weaken or delete these without a design discussion:
 
 - `tests/architecture/test_dependency_rules.py` — layering and DEP-1..4 (Qdrant importer, gateway-only HTTP, `corpus` as a leaf, `verification` never importing `retrieval`).
-- `tests/unit/test_error_taxonomy.py` — the 35 error codes and their statuses.
+- `tests/unit/test_error_taxonomy.py` — the 36 error codes and their statuses.
 - `tests/unit/test_api_docs.py` — committed specs equal generated output.
 - `tests/unit/test_config.py` — every LLD §17 variable and default; the PgBouncer-mode startup refusal (ISO-11).
 - `tests/repository/*` and `tests/e2e/test_security.py` — cross-tenant isolation under `FORCE` RLS, including the PgBouncer pooled-backend case (RLS-6).
@@ -200,7 +200,7 @@ Base new branches off the latest `main`. Long-running integration branches are u
 
 ## Pull request checklist
 
-- [ ] `make ci` passes locally — `lock-check`, `fmt-check`, `lint`, `typecheck`, `rls-check`, `swag-check`, `test-ci` and `build`, mirroring CI
+- [ ] `make ci` passes locally — `lock-check`, `fmt-check`, `lint`, `typecheck`, `rls-check`, `error-contract-check`, `route-check`, `migration-guard`, `rules-check`, `swag-check`, `dbml-check`, `test-ci` and `build`, mirroring CI
 - [ ] `make cover-check` if you added or removed code in a thinly covered module (the gate is 95%)
 - [ ] `make test-e2e` passes if you touched a route, middleware, migration or the app factory
 - [ ] New public functions have type annotations and docstrings

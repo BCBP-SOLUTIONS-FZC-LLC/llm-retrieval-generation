@@ -82,6 +82,15 @@ spec:
       tolerations:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if .Values.topologySpread.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: {{ .Values.topologySpread.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              {{- include "llm-retrieval-generation.selectorLabels" . | nindent 14 }}
+      {{- end }}
       affinity:
         # Hard anti-affinity: a single node failure must not take the service to zero despite the PDB.
         podAntiAffinity:

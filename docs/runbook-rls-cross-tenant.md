@@ -1,6 +1,6 @@
 # Runbook: Suspected Cross-Tenant Access
 
-**Alert:** `RagCrossTenantAccess` *(proposed; see [`observability/runbooks.md`](observability/runbooks.md#ragcrosstenantaccess-proposed-critical))*
+**Alert:** `LLMRLSViolation` *(see [`observability/runbooks.md`](observability/runbooks.md#llmrlsviolation); no rule yet)*
 **Severity:** Critical — tenant isolation is the service's core guarantee.
 
 ## Symptoms

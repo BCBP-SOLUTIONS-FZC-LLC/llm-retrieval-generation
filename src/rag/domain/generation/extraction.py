@@ -10,13 +10,14 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 from uuid import UUID
 
 from rag.domain.generation.prompt import PromptChunk
 from rag.domain.packs.generation import ExtractionSchema, FieldSpec
+from rag.domain.shared.enums import ClaimOutcome
 from rag.domain.shared.errors import DomainError, ErrorCode
 
 GAP_NO_EVIDENCE = "no_supporting_evidence"
@@ -47,6 +48,8 @@ class ExtractedField:
     gap: bool = False
     gap_reason: str | None = None
     provenance: tuple[Provenance, ...] = ()
+    verified: bool | None = None
+    """Whether the value was found in its cited text; ``None`` until verification has run."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +94,55 @@ def _check(spec: FieldSpec, value: Any) -> str | None:
     if spec.pattern is not None and re.fullmatch(spec.pattern, value) is None:
         return f"{spec.name}: does not match the pattern"
     return None
+
+
+def _provenance(c: PromptChunk) -> Provenance:
+    return Provenance(
+        c.document_id,
+        c.document_version,
+        c.chunk_id,
+        c.clause_ref,
+        None,
+        c.heading_path,
+        c.excerpt,
+        excerpt_is_translation=not c.language.lower().startswith("en"),
+    )
+
+
+_UNCHECKABLE = frozenset({"date", "boolean"})
+"""Types the tier-1 matcher cannot check reliably (a date has many surface forms; a boolean has
+none), so an unsupported one is kept as a value marked ``verified: false``, not blanked (#74)."""
+
+
+def apply_verdicts(
+    result: ExtractionResult,
+    verdicts: Sequence[tuple[ClaimOutcome, tuple[str, ...]]],
+    chunks: Sequence[PromptChunk],
+) -> ExtractionResult:
+    """The field output after verification (LLD §7.7, GEN-8): ``verdicts`` is one per field.
+
+    A miscited value takes the corrected chunk as its provenance. An unsupported string or number
+    is emitted as a gap, not as a value. A date or a boolean is never blanked: it stays, marked
+    ``verified: false`` unless a date was found in its text. A boolean has no surface form, so it
+    is never verified.
+    """
+    by_id = {c.chunk_id: c for c in chunks}
+    kinds = {s.name: s.type for s in result.schema.fields}
+    out: list[ExtractedField] = []
+    for f, (outcome, fixed) in zip(result.fields, verdicts, strict=True):
+        if f.gap:
+            out.append(f)
+            continue
+        kind = kinds[f.name]
+        if outcome is ClaimOutcome.UNSUPPORTED and kind not in _UNCHECKABLE:
+            out.append(ExtractedField(f.name, gap=True, gap_reason=GAP_NO_EVIDENCE))
+            continue
+        found = outcome in (ClaimOutcome.SUPPORTED, ClaimOutcome.MISCITED) and kind != "boolean"
+        prov = f.provenance
+        if outcome is ClaimOutcome.MISCITED and fixed and fixed[0] in by_id:
+            prov = (_provenance(by_id[fixed[0]]),)
+        out.append(replace(f, provenance=prov, verified=found))
+    return ExtractionResult(result.schema, tuple(out))
 
 
 def parse_extraction(
@@ -140,19 +192,7 @@ def parse_extraction(
             ExtractedField(
                 spec.name,
                 value=value,
-                provenance=tuple(
-                    Provenance(
-                        c.document_id,
-                        c.document_version,
-                        c.chunk_id,
-                        c.clause_ref,
-                        None,
-                        c.heading_path,
-                        c.excerpt,
-                        excerpt_is_translation=not c.language.lower().startswith("en"),
-                    )
-                    for c in dict.fromkeys(cited)
-                ),
+                provenance=tuple(_provenance(c) for c in dict.fromkeys(cited)),
             )
         )
     if problems:
@@ -169,6 +209,7 @@ def fields_to_json(result: ExtractionResult) -> dict[str, dict[str, Any]]:
             continue
         out[f.name] = {
             "value": f.value,
+            **({} if f.verified is None else {"verified": f.verified}),
             "provenance": [
                 {
                     "document_id": None if p.document_id is None else str(p.document_id),

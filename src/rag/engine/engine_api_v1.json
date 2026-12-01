@@ -1,5 +1,5 @@
 {
-  "engine_api_version": "1.3.2",
+  "engine_api_version": "1.4.0",
   "engine_types": {
     "Blocks": {
       "admit": "AdmitGeneration",
@@ -138,6 +138,7 @@
     }
   },
   "errors": [
+    "ContentIntegrityFailure",
     "ContentUnavailable",
     "EngineError",
     "IamRefused",
@@ -165,7 +166,7 @@
     "compose_prompt": "(*, task: 'str', skeleton: 'str', tenant_overrides: 'str', user_context: 'str', chunks: 'Sequence[PromptChunk]', user_prompt: 'str') -> 'ComposedPrompt'",
     "fail_run": "(ctx: 'RunContext', reason: 'str', stage: 'str | None' = None) -> 'bool'",
     "fail_section": "(ctx: 'RunContext', section_id: 'UUID', reason: 'str') -> 'SectionOutcome'",
-    "gateway_context": "(ctx: 'RunContext', section_ref: 'str' = 'run', attempt: 'int' = 1) -> 'GatewayContext'",
+    "gateway_context": "(ctx: 'RunContext', section_ref: 'str' = 'run', attempt: 'int' = 1, capability: 'str' = '') -> 'GatewayContext'",
     "load_pack": "(ctx: 'RunContext') -> 'PackBundle'",
     "load_section_text": "(ctx: 'RunContext', section_id: 'UUID') -> 'str'",
     "mint_document_version": "(ctx: 'RunContext') -> 'MintedVersion'",

@@ -29,8 +29,21 @@ class ValkeyCache:
     (§4.10); a Valkey outage bypasses to the source (§11.4).
     """
 
-    def __init__(self, url: str, on_failure: Callable[[str], None] | None = None) -> None:
-        self._client: redis.Redis = redis.from_url(url, decode_responses=True)
+    def __init__(
+        self,
+        url: str,
+        on_failure: Callable[[str], None] | None = None,
+        *,
+        timeout_ms: int = 250,
+    ) -> None:
+        # A hung Valkey is a miss within the bound, not a hung request (#5): connect and read.
+        seconds = timeout_ms / 1000
+        self._client: redis.Redis = redis.from_url(
+            url,
+            decode_responses=True,
+            socket_connect_timeout=seconds,
+            socket_timeout=seconds,
+        )
         self._on_failure = on_failure
         self._down = False
         self._last_logged = float("-inf")
@@ -99,6 +112,36 @@ class ValkeyCache:
         parts = [v for v in versions if isinstance(v, str) and v]
         return ".".join(parts) if len(parts) == len(keys) else None
 
+    async def evict_tenant(self, tenant_id: UUID) -> int:
+        """Delete every key under ``{tenant_id}:`` (§21.1); the number deleted, 0 on a failure.
+
+        Every key is tenant-prefixed (§4.10), so the full-uuid prefix reaches this tenant's entries
+        and no other tenant's. ``SCAN`` and ``UNLINK`` in batches, never ``KEYS``. Never raises:
+        the offboarding has committed, so a failure is logged every time and the longest TTL
+        (24 h, the query embedding) is the bound.
+        """
+        deleted = 0
+        try:
+            batch: list[str] = []
+            async for key in self._client.scan_iter(match=f"{tenant_id}:*", count=500):
+                batch.append(key)
+                if len(batch) >= 500:
+                    deleted += int(await self._client.unlink(*batch))
+                    batch = []
+            if batch:
+                deleted += int(await self._client.unlink(*batch))
+        except Exception as exc:
+            self._failed("evict_tenant", exc)
+            log.warning(
+                "tenant_cache_eviction_failed",
+                tenant_id=str(tenant_id),
+                deleted=deleted,
+                error_type=type(exc).__name__,
+            )
+            return deleted
+        self._ok()
+        return deleted
+
     async def invalidate_scope(self, tenant_id: UUID) -> None:
         """Move the corpus version on, so no cached scope resolution is served (§11.1).
 
@@ -134,4 +177,8 @@ def build_cache(settings: Settings) -> ValkeyCache | None:
     """``None`` where no Valkey URL is configured (every cache then bypasses to source)."""
     if not settings.valkey_url:
         return None
-    return ValkeyCache(settings.valkey_url, cache_failure_hook(settings))
+    return ValkeyCache(
+        settings.valkey_url,
+        cache_failure_hook(settings),
+        timeout_ms=settings.valkey_timeout_ms,
+    )

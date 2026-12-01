@@ -1,0 +1,731 @@
+{
+ "_note": "Route map of LLD 24 (ERR-1, LD-95, CI-5). Domain and platform codes per route and HTTP status, not the always-present 400, 401, 500, 503 (standard), REQUEST_TIMEOUT. frame = codes carried by the stream terminal error frame. prose_expanded = LLD rows whose Returned-by text names a class of routes, expanded here. Checked by scripts/error_contract_check.py.",
+ "prose_expanded": {
+  "ARTEFACT_STORE_UNWRITABLE": [
+   "every read of llm_generation"
+  ],
+  "PACK_UNAVAILABLE": [
+   "every generation and extraction route"
+  ]
+ },
+ "routes": {
+  "A-1": {
+   "method": "get",
+   "path": "/api/v1/artefacts/{artefact_id}",
+   "codes": {
+    "403": [
+     "GRANT_LEVEL_INSUFFICIENT"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "A-2": {
+   "method": "get",
+   "path": "/api/v1/artefacts/{artefact_id}/versions",
+   "codes": {
+    "403": [
+     "GRANT_LEVEL_INSUFFICIENT"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "A-3": {
+   "method": "get",
+   "path": "/api/v1/artefacts/{artefact_id}/versions/{version_no}",
+   "codes": {
+    "403": [
+     "GRANT_LEVEL_INSUFFICIENT"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "A-4": {
+   "method": "get",
+   "path": "/api/v1/artefacts/{artefact_id}/sections",
+   "codes": {
+    "403": [
+     "GRANT_LEVEL_INSUFFICIENT"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "A-5": {
+   "method": "post",
+   "path": "/api/v1/artefacts/{artefact_id}/regenerate",
+   "codes": {
+    "403": [
+     "GENERATION_NOT_PERMITTED",
+     "GRANT_LEVEL_INSUFFICIENT",
+     "PLAN_NOT_RECOGNISED",
+     "TENANT_NOT_ACTIVE"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND",
+     "PROFILE_VERSION_NOT_FOUND"
+    ],
+    "409": [
+     "OPTIMISTIC_LOCK_CONFLICT",
+     "TENDER_CLOSED"
+    ],
+    "413": [
+     "USER_INPUT_OVER_BUDGET"
+    ],
+    "422": [
+     "PACK_INVALID"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "PACK_UNAVAILABLE",
+     "SCOPE_STORE_UNAVAILABLE",
+     "WORKFLOW_ENGINE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "A-6": {
+   "method": "post",
+   "path": "/api/v1/artefacts/{artefact_id}/sections/{section_ref}/regenerate",
+   "codes": {
+    "403": [
+     "GENERATION_NOT_PERMITTED",
+     "GRANT_LEVEL_INSUFFICIENT",
+     "TENANT_NOT_ACTIVE"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND",
+     "PROFILE_VERSION_NOT_FOUND"
+    ],
+    "409": [
+     "OPTIMISTIC_LOCK_CONFLICT",
+     "TENDER_CLOSED"
+    ],
+    "413": [
+     "USER_INPUT_OVER_BUDGET"
+    ],
+    "422": [
+     "CONTENT_CHECK_FAILED",
+     "PACK_INVALID",
+     "REQUIRED_INPUT_MISSING"
+    ],
+    "429": [
+     "QUOTA_EXHAUSTED"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "INFERENCE_UNAVAILABLE",
+     "PACK_UNAVAILABLE",
+     "RESIDENCY_CAPACITY",
+     "RETRIEVAL_FAILED",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": [
+    "INFERENCE_UNAVAILABLE"
+   ]
+  },
+  "A-7": {
+   "method": "post",
+   "path": "/api/v1/artefacts/{artefact_id}/sections/{section_ref}/fact-conflict-resolution",
+   "codes": {
+    "403": [
+     "GRANT_LEVEL_INSUFFICIENT"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND",
+     "FACT_CONFLICT_NOT_FOUND"
+    ],
+    "409": [
+     "TENDER_CLOSED",
+     "WORKFLOW_STATE_CONFLICT"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "A-8": {
+   "method": "get",
+   "path": "/api/v1/artefacts/{artefact_id}/render",
+   "codes": {
+    "403": [
+     "GRANT_LEVEL_INSUFFICIENT"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "RENDERER_UNAVAILABLE",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "A-9": {
+   "method": "get",
+   "path": "/api/v1/artefacts/{artefact_id}/sections/{section_ref}/versions/{version_no}/content",
+   "codes": {
+    "403": [
+     "GRANT_LEVEL_INSUFFICIENT"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND"
+    ],
+    "503": [
+     "ARTEFACT_CONTENT_UNAVAILABLE",
+     "ARTEFACT_STORE_UNWRITABLE",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "C-I1": {
+   "method": "post",
+   "path": "/api/v1/internal/collections/resolve",
+   "codes": {
+    "409": [
+     "COLLECTION_FROZEN",
+     "COLLECTION_NOT_PROVISIONED",
+     "COLLECTION_SLOT_UNAVAILABLE"
+    ],
+    "410": [
+     "COLLECTION_PURGING"
+    ],
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "C-M1": {
+   "method": "get",
+   "path": "/api/internal/models",
+   "codes": {
+    "503": [
+     "INFERENCE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "C-I2": {
+   "method": "get",
+   "path": "/api/v1/internal/collections/{collection_id}",
+   "codes": {
+    "404": [
+     "COLLECTION_NOT_FOUND"
+    ],
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "C-I4": {
+   "method": "post",
+   "path": "/api/v1/internal/collections/{collection_id}/index-generations/{generation}/activate",
+   "codes": {
+    "404": [
+     "COLLECTION_NOT_FOUND"
+    ],
+    "409": [
+     "GENERATION_NOT_VERIFIED",
+     "MIGRATION_INCOMPLETE",
+     "OPTIMISTIC_LOCK_CONFLICT"
+    ],
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE"
+    ],
+    "410": [
+     "COLLECTION_PURGING"
+    ]
+   },
+   "frame": []
+  },
+  "C-I5": {
+   "method": "get",
+   "path": "/api/v1/internal/collections/{collection_id}/retention",
+   "codes": {
+    "404": [
+     "COLLECTION_NOT_FOUND"
+    ],
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "C-I6": {
+   "method": "post",
+   "path": "/api/v1/internal/collections/{collection_id}/purge-epoch",
+   "codes": {
+    "404": [
+     "COLLECTION_NOT_FOUND"
+    ],
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "C-I8": {
+   "method": "post",
+   "path": "/api/v1/internal/collections/{collection_id}/migration-result",
+   "codes": {
+    "404": [
+     "COLLECTION_NOT_FOUND"
+    ],
+    "409": [
+     "MIGRATION_INCOMPLETE",
+     "MIGRATION_MISMATCH"
+    ],
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "P-1": {
+   "method": "get",
+   "path": "/api/v1/collections",
+   "codes": {
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "P-2": {
+   "method": "get",
+   "path": "/api/v1/collections/{collection_id}",
+   "codes": {
+    "404": [
+     "COLLECTION_NOT_FOUND"
+    ],
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "P-3": {
+   "method": "get",
+   "path": "/api/v1/collections/{collection_id}/grants",
+   "codes": {
+    "403": [
+     "FORBIDDEN"
+    ],
+    "404": [
+     "COLLECTION_NOT_FOUND"
+    ],
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "P-6": {
+   "method": "put",
+   "path": "/api/v1/collections/{collection_id}/retention",
+   "codes": {
+    "403": [
+     "FORBIDDEN"
+    ],
+    "404": [
+     "COLLECTION_NOT_FOUND"
+    ],
+    "409": [
+     "COLLECTION_FROZEN",
+     "OPTIMISTIC_LOCK_CONFLICT"
+    ],
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE"
+    ],
+    "410": [
+     "COLLECTION_PURGING"
+    ]
+   },
+   "frame": []
+  },
+  "R-1": {
+   "method": "post",
+   "path": "/api/v1/search",
+   "codes": {
+    "404": [
+     "COLLECTION_NOT_FOUND"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "RETRIEVAL_FAILED",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "R-2": {
+   "method": "post",
+   "path": "/api/v1/answers",
+   "codes": {
+    "403": [
+     "GENERATION_NOT_PERMITTED",
+     "GRANT_LEVEL_INSUFFICIENT",
+     "TENANT_NOT_ACTIVE"
+    ],
+    "404": [
+     "COLLECTION_NOT_FOUND"
+    ],
+    "409": [
+     "IDEMPOTENCY_KEY_CONFLICT",
+     "TENDER_CLOSED"
+    ],
+    "413": [
+     "USER_INPUT_OVER_BUDGET"
+    ],
+    "422": [
+     "CONTENT_CHECK_FAILED",
+     "PACK_INVALID"
+    ],
+    "429": [
+     "QUOTA_EXHAUSTED"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "INFERENCE_UNAVAILABLE",
+     "PACK_UNAVAILABLE",
+     "RESIDENCY_CAPACITY",
+     "RETRIEVAL_FAILED",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": [
+    "INFERENCE_UNAVAILABLE"
+   ]
+  },
+  "R-3": {
+   "method": "post",
+   "path": "/api/v1/sections/drafts",
+   "codes": {
+    "403": [
+     "GENERATION_NOT_PERMITTED",
+     "GRANT_LEVEL_INSUFFICIENT",
+     "TENANT_NOT_ACTIVE"
+    ],
+    "404": [
+     "COLLECTION_NOT_FOUND",
+     "PROFILE_VERSION_NOT_FOUND"
+    ],
+    "409": [
+     "IDEMPOTENCY_KEY_CONFLICT",
+     "TENDER_CLOSED"
+    ],
+    "413": [
+     "USER_INPUT_OVER_BUDGET"
+    ],
+    "422": [
+     "CONTENT_CHECK_FAILED",
+     "PACK_INVALID",
+     "REQUIRED_INPUT_MISSING"
+    ],
+    "429": [
+     "QUOTA_EXHAUSTED"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "INFERENCE_UNAVAILABLE",
+     "PACK_UNAVAILABLE",
+     "RESIDENCY_CAPACITY",
+     "RETRIEVAL_FAILED",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": [
+    "INFERENCE_UNAVAILABLE"
+   ]
+  },
+  "R-4": {
+   "method": "post",
+   "path": "/api/v1/extractions",
+   "codes": {
+    "403": [
+     "GENERATION_NOT_PERMITTED",
+     "GRANT_LEVEL_INSUFFICIENT",
+     "TENANT_NOT_ACTIVE"
+    ],
+    "404": [
+     "COLLECTION_NOT_FOUND"
+    ],
+    "409": [
+     "IDEMPOTENCY_KEY_CONFLICT",
+     "TENDER_CLOSED"
+    ],
+    "422": [
+     "CONTENT_CHECK_FAILED",
+     "EXTRACTION_SCHEMA_VIOLATION",
+     "PACK_INVALID"
+    ],
+    "429": [
+     "QUOTA_EXHAUSTED"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "INFERENCE_UNAVAILABLE",
+     "PACK_UNAVAILABLE",
+     "RESIDENCY_CAPACITY",
+     "RETRIEVAL_FAILED",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "R-5": {
+   "method": "get",
+   "path": "/api/v1/retrieval-sets/{retrieval_set_id}",
+   "codes": {
+    "404": [
+     "RETRIEVAL_SET_NOT_FOUND"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "R-6": {
+   "method": "post",
+   "path": "/api/v1/classification/propose",
+   "codes": {
+    "429": [
+     "QUOTA_EXHAUSTED"
+    ],
+    "503": [
+     "INFERENCE_UNAVAILABLE",
+     "RESIDENCY_CAPACITY"
+    ]
+   },
+   "frame": []
+  },
+  "R-7": {
+   "method": "post",
+   "path": "/api/v1/required-input-checks",
+   "codes": {
+    "404": [
+     "COLLECTION_NOT_FOUND"
+    ],
+    "503": [
+     "PACK_UNAVAILABLE",
+     "RETRIEVAL_FAILED",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "W-1": {
+   "method": "post",
+   "path": "/api/v1/generations",
+   "codes": {
+    "403": [
+     "GENERATION_NOT_PERMITTED",
+     "GRANT_LEVEL_INSUFFICIENT",
+     "PLAN_NOT_RECOGNISED",
+     "TENANT_NOT_ACTIVE"
+    ],
+    "404": [
+     "COLLECTION_NOT_FOUND",
+     "PROFILE_VERSION_NOT_FOUND"
+    ],
+    "409": [
+     "IDEMPOTENCY_KEY_CONFLICT",
+     "TENDER_CLOSED"
+    ],
+    "422": [
+     "PACK_INVALID"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "PACK_UNAVAILABLE",
+     "SCOPE_STORE_UNAVAILABLE",
+     "WORKFLOW_ENGINE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "W-2": {
+   "method": "get",
+   "path": "/api/v1/generations/{generation_id}",
+   "codes": {
+    "403": [
+     "GRANT_LEVEL_INSUFFICIENT"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "SCOPE_STORE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "W-3": {
+   "method": "post",
+   "path": "/api/v1/generations/{generation_id}/outline/approve",
+   "codes": {
+    "403": [
+     "GENERATION_NOT_PERMITTED",
+     "GRANT_LEVEL_INSUFFICIENT"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND"
+    ],
+    "409": [
+     "WORKFLOW_STATE_CONFLICT"
+    ],
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE",
+     "WORKFLOW_ENGINE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "W-4": {
+   "method": "post",
+   "path": "/api/v1/generations/{generation_id}/outline",
+   "codes": {
+    "403": [
+     "GENERATION_NOT_PERMITTED",
+     "GRANT_LEVEL_INSUFFICIENT"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND"
+    ],
+    "409": [
+     "WORKFLOW_STATE_CONFLICT"
+    ],
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE",
+     "WORKFLOW_ENGINE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "W-5": {
+   "method": "post",
+   "path": "/api/v1/generations/{generation_id}/cancel",
+   "codes": {
+    "403": [
+     "GRANT_LEVEL_INSUFFICIENT"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND"
+    ],
+    "409": [
+     "WORKFLOW_STATE_CONFLICT"
+    ],
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE",
+     "WORKFLOW_ENGINE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "W-6": {
+   "method": "post",
+   "path": "/api/v1/extractions/async",
+   "codes": {
+    "403": [
+     "GENERATION_NOT_PERMITTED",
+     "GRANT_LEVEL_INSUFFICIENT",
+     "PLAN_NOT_RECOGNISED",
+     "TENANT_NOT_ACTIVE"
+    ],
+    "404": [
+     "COLLECTION_NOT_FOUND"
+    ],
+    "409": [
+     "IDEMPOTENCY_KEY_CONFLICT",
+     "TENDER_CLOSED"
+    ],
+    "422": [
+     "PACK_INVALID"
+    ],
+    "503": [
+     "ARTEFACT_STORE_UNWRITABLE",
+     "PACK_UNAVAILABLE",
+     "SCOPE_STORE_UNAVAILABLE",
+     "WORKFLOW_ENGINE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "W-7": {
+   "method": "post",
+   "path": "/api/v1/generations/{generation_id}/resume",
+   "codes": {
+    "403": [
+     "GENERATION_NOT_PERMITTED",
+     "GRANT_LEVEL_INSUFFICIENT"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND"
+    ],
+    "409": [
+     "WORKFLOW_STATE_CONFLICT"
+    ],
+    "503": [
+     "SCOPE_STORE_UNAVAILABLE",
+     "WORKFLOW_ENGINE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  },
+  "W-8": {
+   "method": "post",
+   "path": "/api/v1/operator/generations/{generation_id}/rematerialise",
+   "codes": {
+    "403": [
+     "OPERATOR_REQUIRED"
+    ],
+    "404": [
+     "ARTEFACT_NOT_FOUND"
+    ],
+    "409": [
+     "WORKFLOW_STATE_CONFLICT"
+    ],
+    "503": [
+     "WORKFLOW_ENGINE_UNAVAILABLE"
+    ]
+   },
+   "frame": []
+  }
+ }
+}

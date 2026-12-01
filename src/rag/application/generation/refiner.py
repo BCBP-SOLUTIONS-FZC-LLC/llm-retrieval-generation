@@ -9,7 +9,6 @@ instruction with ``needs_retrieval`` true and a marker (IR-1, §14.4). The calle
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import json
 import time
 from collections.abc import Iterable, Sequence
@@ -26,16 +25,12 @@ from rag.application.shared.gateway import (
 from rag.domain.generation import instruction as decide
 from rag.domain.generation.facts import DocumentFact
 from rag.domain.generation.instruction import RefinedInstruction
+from rag.domain.generation.refinement import principal_hash
 from rag.domain.packs.profile import PackBundle
 from rag.domain.retrieval.plan import DegradationMarker
 
 STAGE = "refine_instruction"
 FALLBACK = "raw_instruction"
-
-
-def principal_hash(tenant_id: UUID, principal_id: UUID | None) -> str:
-    """The per-tenant salted one-way hash of the user (§4.6.2), as the query refiner's."""
-    return hashlib.sha256(f"{tenant_id}:{principal_id}".encode()).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,9 +53,15 @@ class InstructionRefiner:
         enabled: bool,
         deadline_seconds: float,
         observer: PipelineObserver | None = None,
+        principal_hash_salt: str = "",
     ) -> None:
+        self._salt = principal_hash_salt
         self._gw, self._enabled, self._deadline = gateway, enabled, deadline_seconds
         self._obs = observer or NullObserver()
+
+    def principal_hash(self, tenant_id: UUID, principal_id: UUID | None) -> str:
+        """The hash the refinement row carries, under this deployment's salt (QR-3)."""
+        return principal_hash(tenant_id, principal_id, self._salt)
 
     async def refine(
         self,

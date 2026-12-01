@@ -601,7 +601,9 @@ async def test_w5_cancel_closes_run_artefact_and_in_flight_sections_in_one_trans
     assert event.type == "GenerationCancelled" and event.payload["reason"] == "superseded"
     assert (event.payload["sections_complete"], event.payload["sections_total"]) == (2, 4)
     assert event.payload["sections_durable"] is True
-    assert r.workflows.signals == [(run.workflow_id, "cancel", {"reason": "superseded"})]
+    assert r.workflows.signals == [
+        (run.workflow_id, "cancel", {"reason": "caller_requested"})
+    ]  # C-2: a code
 
 
 async def test_w5_is_atomic_a_failure_in_the_last_statement_leaves_nothing_cancelled() -> None:

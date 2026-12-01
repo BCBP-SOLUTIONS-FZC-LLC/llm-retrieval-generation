@@ -175,9 +175,13 @@ class FakeGateway:
         self.reranks: list[list[str]] = []
         self.completions: list[tuple[str, str, str]] = []
         self.token_per_char = 0.25
+        self.count_delay = 0.0
+        self.ctxs: list[tuple[str, GatewayContext]] = []
+        """``(call, ctx)`` of every Gateway call, to see which headers the context would carry."""
 
     async def embed(self, texts: list[str], *, ctx: GatewayContext) -> list[list[float]]:
         self.embeds.append(texts)
+        self.ctxs.append(("embed", ctx))
         if self.embed_error:
             raise self.embed_error
         return [[0.1, 0.2, 0.3] for _ in texts]
@@ -186,6 +190,7 @@ class FakeGateway:
         self, query: str, passages: list[str], *, ctx: GatewayContext, deadline_seconds: float
     ) -> list[float]:
         self.reranks.append(passages)
+        self.ctxs.append(("rerank", ctx))
         if self.rerank_delay:
             await asyncio.sleep(self.rerank_delay)
         if self.rerank_error:
@@ -202,6 +207,7 @@ class FakeGateway:
         deadline_seconds: float,
     ) -> Completion:
         self.completions.append((task_class, system, user))
+        self.ctxs.append(("complete", ctx))
         if self.complete_delay:
             await asyncio.sleep(self.complete_delay)
         if self.complete_error:
@@ -209,6 +215,9 @@ class FakeGateway:
         return Completion(self.complete_text, "m")
 
     async def count(self, texts: list[str], *, ctx: GatewayContext) -> list[int]:
+        self.ctxs.append(("count", ctx))
+        if self.count_delay:
+            await asyncio.sleep(self.count_delay)
         return [max(1, int(len(t) * self.token_per_char)) for t in texts]
 
 
@@ -247,6 +256,7 @@ class FakeInspector:
 
     def __init__(self, counts: dict[tuple[str, str], int] | None = None) -> None:
         self.counts, self.error, self.calls = counts or {}, None, 0
+        self.delay = 0.0
 
     async def count(
         self,
@@ -256,6 +266,8 @@ class FakeInspector:
         document_role: str | None = None,
     ) -> int:
         self.calls += 1
+        if self.delay:
+            await asyncio.sleep(self.delay)
         if self.error:
             raise self.error
         key = ("entity", entity_type) if entity_type else ("role", document_role or "")
@@ -380,6 +392,7 @@ class Rig:
         config: PipelineConfig | None = None,
         packs: FakePacks | None = None,
         gateway: FakeGateway | None = None,
+        salt: str = "",
     ) -> None:
         self.provider = FakeScopeProvider()
         self.packs = packs or FakePacks()
@@ -395,7 +408,12 @@ class Rig:
         self.refinements = FakeRefinements(self.order)
         self.checker = RequiredInputChecker(self.inspector, self.obs)
         self.refiner = QueryRefiner(
-            self.gw, self.kv, enabled=refiner, deadline_seconds=0.15, observer=self.obs
+            self.gw,
+            self.kv,
+            enabled=refiner,
+            deadline_seconds=0.15,
+            observer=self.obs,
+            principal_hash_salt=salt,
         )
         self.pipeline = RetrievalPipeline(
             self.provider,
@@ -410,7 +428,9 @@ class Rig:
             config or PipelineConfig(),
             self.obs,
         )
-        self.recorder = RecordRetrievalSet(self.tx, self.sets, self.refinements)
+        self.recorder = RecordRetrievalSet(
+            self.tx, self.sets, self.refinements, principal_hash_salt=salt
+        )
         self.required = CheckRequiredInputs(self.provider, self.packs, self.checker, self.obs)
 
 

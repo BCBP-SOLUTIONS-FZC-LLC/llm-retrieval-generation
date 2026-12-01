@@ -74,8 +74,15 @@ help:
 	@echo "  make test-ci         - unit + integration with coverage (used in CI; requires Docker)"
 	@echo "  make test-unit       - unit tests only (no Docker required)"
 	@echo "  make test-integration - migration/Postgres integration tests (requires Docker)"
+	@echo "  make test-refiners-off - the suite with both refiner flags off (CI-2, REF-3; requires Docker)"
 	@echo "  make test-e2e        - end-to-end tests: real app + RLS Postgres (requires Docker)"
 	@echo "  make rls-check       - fail on a non-LOCAL SET app.tenant_id in src/ or migrations/ (RLS-6, mirrors CI)"
+	@echo "  make error-contract-check - fail if LLD 24, the route map, the code and the OpenAPI disagree (CI-5)"
+	@echo "  make route-check     - every hosted LLD 5.4 route has exactly one OpenAPI operation, and no other does"
+	@echo "  make migration-guard - fail on a destructive change to active_index_generation or purge_epoch (LLD 4.11)"
+	@echo "  make rules-check     - promtool check and test of the alert and SLO rules (deploy/prometheus)"
+	@echo "  make dbml / dbml-check - generate / verify docs/schema/retrieval_generation_schema.dbml (needs Docker)"
+	@echo "  make usage-feed-e2e  - the usage feed end to end on floci: Gateway, collector, forwarder, SQS (needs Docker)"
 	@echo "  make extract-schemas - derive schemas/events/*.json from the event contracts"
 	@echo "  make swag            - extract-schemas + regenerate docs/swagger/* and api/asyncapi.{yaml,html}"
 	@echo "  make swag-check      - fail if the generated specs or event schemas are stale (drift gate)"
@@ -86,7 +93,7 @@ help:
 	@echo "  make cover-func      - coverage summary by file"
 	@echo "  make cover-check     - test-ci, then enforce the coverage gate (COVERAGE_THRESHOLD, default 95)"
 	@echo "  make build           - build the sdist and wheel (uv build) into dist/"
-	@echo "  make ci              - lock-check + fmt-check + lint + typecheck + rls-check + swag-check + test-ci + build"
+	@echo "  make ci              - lock-check + fmt-check + lint + typecheck + rls-check + error-contract-check + route-check + migration-guard + rules-check + swag-check + dbml-check + test-ci + build"
 	@echo "  make docker-up       - start local infra: postgres x2 DBs + pgbouncer + valkey + qdrant + floci + floci-ui (http://localhost:4501)"
 	@echo "  make gateway-up      - start the model gateway (Agent Router) + a model stub (opt-in, :1975)"
 	@echo "  make gateway-down    - stop them (and the chat UI)"
@@ -209,6 +216,13 @@ test:  ## unit + architecture + api (no Docker)
 test-ci:  ## unit + integration, one coverage run (needs Docker)
 	$(PY) -m pytest -m "not e2e and not gateway" --cov=src/rag --cov-report=xml:coverage.xml --cov-report=term
 
+# CI-2 (REF-3): every capability works on raw input with both refiners off. A capability that only
+# works with a refiner on is a dependency this design does not have. Needs Docker, no coverage.
+.PHONY: test-refiners-off
+test-refiners-off:
+	REFINER_QUERY_ENABLED=false REFINER_INSTRUCTION_ENABLED=false \
+	  $(PY) -m pytest -m "not gateway" -p no:cacheprovider
+
 .PHONY: test-unit
 test-unit:
 	$(PY) -m pytest $(TEST_UNIT_PATHS)
@@ -316,7 +330,7 @@ docker-down:
 # -----------------------------
 
 .PHONY: ci
-ci: lock-check fmt-check lint typecheck rls-check swag-check test-ci build
+ci: lock-check fmt-check lint typecheck rls-check error-contract-check route-check migration-guard rules-check swag-check dbml-check test-ci build
 
 # -----------------------------
 # BUILD
@@ -399,6 +413,43 @@ swag-check:
 	@$(PY) -c "import sys; from rag.infrastructure.events import schemas as s; \
 	stale = [n for n, text in s.schema_files().items() if not (s.SCHEMA_DIR / n).is_file() or (s.SCHEMA_DIR / n).read_text(encoding='utf-8') != text]; \
 	print('event schemas: stale ' + ', '.join(stale) if stale else 'event schemas: up to date'); sys.exit(1 if stale else 0)"
+
+# CI-5 (ERR-1, LD-95): the error contract is kept in LLD 24, the route map and the OpenAPI document.
+.PHONY: error-contract-check
+error-contract-check:
+	$(PY) scripts/error_contract_check.py
+
+# The usage feed, proven locally end to end: Gateway, collector, forwarder, SNS, SQS (needs Docker and
+# `make docker-up` for floci). Builds and tears down its own containers and its own topic and queue.
+# Route coverage (LLD 5.1): every hosted 5.4 route has exactly one operation, and no other does.
+.PHONY: route-check
+route-check:
+	$(PY) scripts/route_coverage_check.py
+
+# Destructive-migration guard (LLD 4.11): active_index_generation and purge_epoch are never reset.
+.PHONY: migration-guard
+migration-guard:
+	$(PY) scripts/migration_guard.py
+
+# Alert and SLO rules (LLD 16.4, 16.1): promtool check and test over deploy/prometheus, the same files
+# the Helm chart renders. Uses promtool from PATH, else the pinned public image (needs Docker).
+.PHONY: rules-check
+rules-check:
+	scripts/promtool-test.sh
+
+# The DBML schema document (LLD 4): generated from the migrated schema (needs Docker); --check fails
+# when docs/schema/retrieval_generation_schema.dbml is stale.
+.PHONY: dbml
+dbml:
+	$(PY) scripts/gen_dbml.py
+
+.PHONY: dbml-check
+dbml-check:
+	$(PY) scripts/gen_dbml.py --check
+
+.PHONY: usage-feed-e2e
+usage-feed-e2e:
+	scripts/usage-feed-e2e.sh
 
 .PHONY: docs-serve
 docs-serve: run

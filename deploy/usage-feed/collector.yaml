@@ -1,0 +1,73 @@
+# OpenTelemetry Collector for the usage feed (CD-11, CD-57b).
+#
+#   Agent Router --OTLP--> this collector --OTLP/JSON--> usage-feed forwarder --> SNS
+#
+# What it adds over exporting straight from the Gateway: the Gateway drops spans after a few
+# seconds of outage (measured: 0 of 3 arrived after 30 s), while this collector keeps its queue on
+# disk and retries without limit (measured with the earlier setup: 3 of 3 arrived after a 40 s
+# outage that included a collector restart). The queue directory must be a persistent volume, and
+# its size must outlast the Usage & Metering recovery time (CD-57b: 30 minutes).
+#
+# Content never leaves: the Gateway hides prompt and answer text (OPENINFERENCE_HIDE_* in
+# deploy/usage-feed/README.md), and the transform below deletes the content attributes again, which
+# also covers `reranker.query`, the one attribute those settings leave on a span (probed on v1.2.0).
+extensions:
+  file_storage:
+    directory: ${env:QUEUE_DIR:-/var/lib/otelcol/queue}
+    create_directory: true
+    fsync: true
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 256
+  # Only model calls are usage. Any other span (health checks, the gateway's own) is dropped here.
+  filter/model_calls:
+    error_mode: ignore
+    traces:
+      span:
+        - 'attributes["openinference.span.kind"] != "LLM" and attributes["openinference.span.kind"] != "EMBEDDING" and attributes["openinference.span.kind"] != "RERANKER"'
+  transform/no_content:
+    error_mode: ignore
+    trace_statements:
+      - context: span
+        statements:
+          - delete_matching_keys(attributes, "^(input|output)\\..*")
+          - delete_matching_keys(attributes, "^llm\\.(input|output)_messages.*")
+          - delete_matching_keys(attributes, "^embedding\\.embeddings.*")
+          - delete_matching_keys(attributes, "^reranker\\.(query|input_documents|output_documents).*")
+          - delete_matching_keys(attributes, "^llm\\.(prompts|choices).*")
+  batch:
+    timeout: 1s
+    send_batch_size: 200
+
+exporters:
+  otlphttp/usage_feed:
+    endpoint: ${env:USAGE_FEED_ENDPOINT:-http://usage-feed:4319}
+    encoding: json
+    compression: none
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 0s # retry without limit: the queue on disk is the buffer
+    sending_queue:
+      enabled: true
+      storage: file_storage
+      queue_size: 100000
+
+service:
+  extensions: [file_storage]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/model_calls, transform/no_content, batch]
+      exporters: [otlphttp/usage_feed]

@@ -26,6 +26,7 @@ from rag.application.shared.gateway import (
     GatewayUnavailable,
 )
 from rag.domain.retrieval.sufficiency import RequiredInputRule
+from rag.domain.retrieval.text import digest
 from rag.domain.shared.enums import GrantLevel, RefinerOutcome, RetrievalVerdict
 from rag.domain.shared.errors import DomainError, ErrorCode
 
@@ -205,7 +206,7 @@ async def test_refined_query_cache_short_circuits_a_repeat_and_follows_the_refin
     assert len(rig.gw.completions) == 1
     assert first and second and second.refinement.refined_query == first.refinement.refined_query
     key = next(k for k in rig.kv.data if ":qref:" in k)  # type: ignore[union-attr]
-    assert key.startswith(f"{identity().tenant_id}:qref:crane access:-:dp-1")
+    assert key == f"{identity().tenant_id}:qref:{digest('crane access')}:-:dp-1"  # hashed (#57)
     rig.kv.data[key] = "{bad"  # type: ignore[union-attr]
     await rig.refiner.refine(**kwargs)  # type: ignore[arg-type]
     assert len(rig.gw.completions) == 2
@@ -460,7 +461,7 @@ async def test_a_damaged_embedding_cache_entry_is_recomputed_not_trusted() -> No
     keys = [k for k in rig.kv.data if ":qemb:" in k]  # type: ignore[union-attr]
     assert len(keys) == 1
     rig.kv.data[keys[0]] = "not,a,number"  # type: ignore[union-attr]
-    again = await rig.pipeline.run(identity(), replace(REQ, limit=3))  # a new retrieval key
+    again = await rig.pipeline.run(identity(), replace(REQ, language="en"))  # a new key
     assert again.verdict is RetrievalVerdict.SUFFICIENT and not again.degraded
     assert rig.kv.data[keys[0]] != "not,a,number"  # type: ignore[union-attr]  # refilled
 
@@ -503,6 +504,7 @@ async def test_embedding_cache_is_used_for_a_repeated_query() -> None:
     await rig.pipeline.run(identity(), REQ)
     assert len(rig.gw.embeds) == 1
     assert any(":qemb:dp-1:embed-default:" in k for k in rig.kv.data)  # type: ignore[union-attr]
+    assert not any("crane" in k for k in rig.kv.data if ":qemb:" in k)  # type: ignore[union-attr]
 
 
 async def test_refiner_advised_roles_never_narrow_the_original_queries_results() -> None:

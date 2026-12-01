@@ -17,6 +17,7 @@ from rag.application.retrieval.dtos import (
     SearchResult,
 )
 from rag.application.retrieval.scope import ScopeSpec
+from rag.domain.packs.profile import DOMAIN_KEY_PATTERN
 from rag.domain.retrieval.sufficiency import GapReport
 from rag.domain.shared.enums import UserAction
 from rag.presentation.api.public.artefacts_models import Chunk, RetrievalVerdict
@@ -169,7 +170,12 @@ class ClassifyRequest(BaseModel):
     @field_validator("content")
     @classmethod
     def _within_a_megabyte(cls, v: str) -> str:
-        """The bound is bytes (§5.2 says 1 MB), not characters: 4 MB of CJK text is refused."""
+        """The bound is bytes (§5.2 says 1 MB), not characters: 4 MB of CJK text is refused.
+
+        Blank (whitespace only) content has nothing to classify and is refused too (#69).
+        """
+        if not v.strip():
+            raise ValueError("content is blank")
         if len(v.encode("utf-8", "surrogatepass")) > 1_000_000:
             raise ValueError("content is over 1 MB")
         return v
@@ -211,6 +217,9 @@ class RequiredInputRequest(BaseModel):
     scope: ScopeBody = Field(default_factory=ScopeBody)
     capability: NoNul | None = Field(default=None, max_length=256)
     section_types: list[NoNul] = Field(min_length=1, max_length=100)
+    domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
+    """The Domain whose pack's rules apply (same key as R-3/R-4). Named, an unreadable pack is
+    ``503 PACK_UNAVAILABLE``; absent, the platform default pack answers as before (#63)."""
 
 
 class GapReportBody(BaseModel):

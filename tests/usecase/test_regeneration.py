@@ -499,6 +499,32 @@ async def test_style_only_instruction_still_takes_the_full_pipeline() -> None:
     assert r.world.refinements[0].needs_retrieval is False and r.base.dense.calls
 
 
+async def test_adv6_a_style_only_regeneration_runs_on_the_current_scope_not_the_old_one() -> None:
+    """ADV-6, REGEN-5: the caller lost the collection the prior set drew from; style still searches.
+
+    REGEN-5's reuse path is not built (LLD rev 2.140), so ADV-6 holds by construction rather than
+    by a refusal: scope is re-resolved on every regeneration, the search runs on what is reachable
+    now, and the new retrieval set records only that. Were reuse built, this is the test that must
+    keep passing.
+    """
+    from tests.support_retrieval import COLL, COLL_B, scope
+
+    r = WfRig()
+    doc = seed(r)
+    r.base.provider.result = scope(ids=(COLL_B,))  # the grant on COLL has since been revoked
+    r.gw.instruction_text = json.dumps(
+        {"instruction_type": "style", "refined_instruction": "Tighter.", "needs_retrieval": False}
+    )
+    await run_a6(r, doc)
+    assert r.base.provider.requests  # scope was re-resolved for this regeneration
+    assert r.base.dense.calls  # and a search ran: no reuse of a set the scope no longer covers
+    recorded = r.base.sets.inserted[-1].retrieval_set
+    assert recorded.filter_set["resolved_collection_ids"] == [str(COLL_B)]
+    assert str(COLL) not in str(recorded.filter_set) and set(recorded.index_generations) == {
+        str(COLL_B)
+    }
+
+
 @pytest.mark.parametrize(
     ("error", "reason"),
     [

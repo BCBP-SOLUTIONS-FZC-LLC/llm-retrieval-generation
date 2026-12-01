@@ -32,15 +32,25 @@ def _database_unavailable(exc: Exception) -> bool:
 class PgTransactionRunner:
     """Runs units of work through ``pgcommon.run_in_tx`` on one pool."""
 
-    def __init__(self, pool: Pool, *, unavailable: ErrorCode | None = None) -> None:
+    def __init__(
+        self,
+        pool: Pool,
+        *,
+        unavailable: ErrorCode | None = None,
+        lock_busy: Callable[[], DomainError] | None = None,
+    ) -> None:
         """``unavailable``: the §24 code a READ-ONLY unit of work answers when the database is out.
 
         Only ``read_only=True`` work is mapped: those are the request-path reads, where a raw
         connection error was a 500. Writes (admission, completion, consumers, relays) keep the
         original error, because their callers classify it and the consumers retry on it.
+
+        ``lock_busy`` builds the error a SQLSTATE 55P03 (``lock_timeout`` expired on a row lock)
+        becomes, in a read or a write; without it the raw error propagates.
         """
         self._pool = pool
         self._unavailable = unavailable
+        self._lock_busy = lock_busy
 
     async def run_in_tx[T](
         self, fn: Callable[[TxHandle], Awaitable[T]], *, read_only: bool = False
@@ -51,6 +61,9 @@ class PgTransactionRunner:
         except DomainError:
             raise
         except Exception as exc:
+            if self._lock_busy is not None and pgcommon.is_lock_not_available(exc):
+                log.warning("row_lock_busy", error_type=type(exc).__name__)
+                raise self._lock_busy() from exc
             if read_only and self._unavailable is not None and _database_unavailable(exc):
                 # the type name only, never the message (OBS-2)
                 log.error("database_unavailable", error_type=type(exc).__name__)

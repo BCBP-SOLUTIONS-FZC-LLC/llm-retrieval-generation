@@ -60,15 +60,46 @@ class MigrationMismatch(DomainError):
 
 
 class MigrationIncomplete(DomainError):
-    """``409 MIGRATION_INCOMPLETE``: fewer points copied than the source holds; no cutover."""
+    """``409 MIGRATION_INCOMPLETE``: no cutover yet (C-I8 short count, or C-I4 on the target)."""
 
-    def __init__(self, points_expected: int, points_reported: int) -> None:
-        super().__init__(
-            ErrorCode.MIGRATION_INCOMPLETE,
-            "The copy reports fewer points than the source holds.",
-            extensions={"pointsExpected": points_expected, "pointsReported": points_reported},
+    def __init__(
+        self,
+        points_expected: int | None = None,
+        points_reported: int | None = None,
+        detail: str = "The copy reports fewer points than the source holds.",
+    ) -> None:
+        """Counts go in the body where there are some (C-I4 on an uncut target has none)."""
+        extensions = (
+            {}
+            if points_expected is None or points_reported is None
+            else {"pointsExpected": points_expected, "pointsReported": points_reported}
         )
+        super().__init__(ErrorCode.MIGRATION_INCOMPLETE, detail, extensions=extensions)
 
 
 class InvalidTransition(RuntimeError):
     """A state-machine edge the LLD does not draw. A defect of the caller, never a client error."""
+
+
+class CollectionSlotConflict(Exception):  # noqa: N818 - named for the conflict, like the DB error
+    """Another row holds this tender's slot under a different id (``uq_coll_tender``, COL-9).
+
+    ``INSERT ... ON CONFLICT DO NOTHING`` swallows every unique violation, so a conflict that is
+    not the concurrent first-document race on the derived id is raised here. It carries what
+    Postgres' own error would (``sqlstate`` 23505 and the constraint name), which is exactly what
+    ``pgcommon.is_unique_violation`` and ``pgcommon.constraint_name`` read, so callers classify it
+    the same way and this layer never imports a database driver.
+    """
+
+    sqlstate = "23505"
+    constraint_name = "uq_coll_tender"
+
+    def __init__(self) -> None:
+        super().__init__(self.constraint_name)
+
+
+class ListTimedOut(Exception):  # noqa: N818 - named for the wait that ran out, like the DB errors
+    """The P-1 list read did not answer within its bound (§14.3).
+
+    The route answers the platform's ``503 REQUEST_TIMEOUT``. Never carries data.
+    """

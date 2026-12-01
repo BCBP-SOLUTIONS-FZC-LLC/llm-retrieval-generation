@@ -30,7 +30,8 @@ scope_seed { tender_id, collection_ids[], collection_types[] }        // a seed,
 kind            "document" | "extraction"
 outline_gate    bool (a pack may force true)
 origin          "original" | "regeneration"
-base_version_id (regeneration) , instruction (A-5: the reviewer's own words, <= 2000 chars; stored only, sent as instruction_ref)
+regime, structure (optional, rev 2.178) opaque strings Tender sent on R-3, R-4, W-1 or W-6, kept exactly as sent and never interpreted here (API-4); top-level keys, only when sent, read by the engine as `extras["regime"]` and `extras["structure"]`
+base_version_id (regeneration) , instruction (A-5: the reviewer's own words, <= 8000 chars (rev 2.178, as LLD §5.2); stored only, sent as instruction_ref)
 schema_ref, trigger_document_version_id   (W-6 only)
 recipients[ {kind, id} ]                  // echoed on every event of the run (LD-83, provisional)
 ```
@@ -48,7 +49,7 @@ Addressed to the run's `workflow_id`. A signal to a workflow that no longer exis
 |---|---|---|---|
 | `approve_outline` | `{outline_version}` | W-3 | Leaves the gate wait, runs stage 1. The row is already `generating`, `outline_state = approved`, `current_stage = stage1` |
 | `revise_outline` | `{outline_version (already incremented), sections: [{ref, type}]}` | W-4 | Loops to the outline activity with the edited outline (references and types only, never content). The row is already `outline_building`, `outline_state = revising`. The outline activity moves `revising -> building -> ready` and rewrites the section rows |
-| `cancel` | `{reason}` | W-5, and best effort after a `scope_revoked` end | Stops. The row is already `cancelled` (or `failed/scope_revoked`) and in-flight sections are already closed (AS-8). **A signal that finds the run terminal in the database must end the workflow without writing the run again** |
+| `cancel` | `{reason}`: **a fixed code, never prose** (rev 2.178, Worker Pool rule C-2): `caller_requested` from W-5, `scope_revoked`, `tender_purged`; the caller's own words stay only on the `GenerationCancelled` event | W-5, and best effort after a `scope_revoked` end | Stops. The row is already `cancelled` (or `failed/scope_revoked`) and in-flight sections are already closed (AS-8). **A signal that finds the run terminal in the database must end the workflow without writing the run again** |
 | `resume` | none | W-7, quota-restored consumer (ASYNC-8) | Leaves the suspended wait and continues; each section activity is idempotent (ASYNC-14). The row is already `generating` with `failure_reason` cleared |
 
 A repeated W-3 or W-5 whose first signal was lost re-raises the signal: the workflow must treat a duplicate `approve_outline`
@@ -157,7 +158,7 @@ this distribution, `rag.engine`, and the stdlib-only plain types `llm_models.wor
 | Outline and sections | `save_outline` (gated or not), `begin_section`, `save_section`, `save_section_gap`, `fail_section`, `load_section_text` (`sections.py`) |
 | Facts, coherence, version | `record_facts` (supersedes first, `DF-2`), `record_coherence`, `mint_document_version`, `record_checkpoint` (names, timings and counts only) (`documents.py`) |
 | Building blocks | `load_pack` (the pinned version), `reresolve`, `retrieve`, `compose_prompt`, `call_model`, `verify`, `refine_instruction`, `run_extraction` (`blocks.py`) |
-| Errors (no Temporal import, WB-7) | `RunGone`, `RunTerminal`, `QuotaRefused`, `ScopeRevoked`, `ResidencyRefused`, `SchemaViolation`, `InferenceUnavailable`, `ContentUnavailable`, `ProfileUnavailable`, `ProfileVersionNotFound`, `IamUnavailable`, `IamRefused`, `TenantAccessSuspended`, `TenantInactive`, `TenantReadOnly`, `NothingToMint` |
+| Errors (no Temporal import, WB-7) | `RunGone`, `RunTerminal`, `QuotaRefused`, `ScopeRevoked`, `ResidencyRefused`, `SchemaViolation`, `InferenceUnavailable`, `ContentUnavailable`, `ProfileUnavailable`, `ProfileVersionNotFound`, `IamUnavailable`, `IamRefused`, `TenantAccessSuspended`, `TenantInactive`, `TenantReadOnly`, `NothingToMint`; **engine 1.4.0 (rev 2.178):** `ContentIntegrityFailure`, a subclass of `ContentUnavailable` (catch it first), raised for a digest mismatch or a `content_ref` outside the tenant prefix, permanent: fail the section at once |
 | Composition root, no application and no lifespan | `rag.engine.bootstrap.build_engine(settings)` |
 
 Every write function takes the run's row `FOR UPDATE`, applies the domain machine, publishes its event in the same transaction,

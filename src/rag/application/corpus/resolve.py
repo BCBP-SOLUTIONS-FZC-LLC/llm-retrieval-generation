@@ -23,9 +23,11 @@ from rag.domain.corpus.errors import (
     CollectionNotFound,
     CollectionNotProvisioned,
     CollectionPurging,
+    CollectionSlotConflict,
 )
 from rag.domain.corpus.index_generation import IndexGeneration
 from rag.domain.shared.enums import CollectionStatus, CollectionType
+from rag.domain.shared.errors import DomainError, ErrorCode
 
 
 class ResolveOrCreateCollection:
@@ -66,28 +68,37 @@ class ResolveOrCreateCollection:
 
         type_ = collection_type_for(cmd.tender_id)
         owner = PLATFORM if type_ is CollectionType.REFERENCE else cmd.tenant_id
-        # The lookup ignores `restricted`: a stale flag must not miss a restricted row (LD-43).
-        row = pick_resolvable(
-            await self._r.collections.find_by_tender(tx, owner, cmd.tender_id, type_)
-        )
+        row = await self._lookup(tx, owner, cmd.tender_id, type_)
         if row is not None:
             return self._existing(row)
         if type_ is CollectionType.REFERENCE:
             raise CollectionNotProvisioned()  # a cross-tenant corpus is a platform decision (COL-5)
 
+        # Concurrent first documents of one tender, whatever their flags, queue here; the loser's
+        # second lookup then finds the winner's row (LD-43, COL-11).
+        await self._r.collections.lock_tender_slot(tx, owner, cmd.tender_id, type_)
+        row = await self._lookup(tx, owner, cmd.tender_id, type_)
+        if row is not None:
+            return self._existing(row)
+
         new = Collection.create(
             tenant_id=cmd.tenant_id,
             tender_id=cmd.tender_id,
-            restricted=bool(cmd.tender_restricted),  # absent behaves as false (LD-97)
+            # only a tender can be restricted (COL-7); absent behaves as false (LD-97)
+            restricted=bool(cmd.tender_restricted) and type_ is CollectionType.TENDER,
             namespace=self._namespace,
         )
-        if not await self._r.collections.insert(tx, new):
-            # Lost the race on the derived primary key: re-read the winner (COL-11).
-            row = pick_resolvable(
-                await self._r.collections.find_by_tender(tx, owner, cmd.tender_id, type_)
-            )
-            if row is None:  # the id is held by a superseded row (COL-11): a defect, not a 4xx
-                raise RuntimeError(f"collection id {new.id} is taken by a superseded row")
+        try:
+            created = await self._r.collections.insert(tx, new)
+        except CollectionSlotConflict:  # a concurrent row of the other `restricted` flag (LD-43)
+            created = False
+        if not created:
+            # The derived id or the slot is taken: re-read the winner (COL-11).
+            row = await self._lookup(tx, owner, cmd.tender_id, type_)
+            if row is None:  # held by a superseded row, which keeps its derived id for ever
+                raise DomainError(
+                    ErrorCode.COLLECTION_SLOT_UNAVAILABLE, "The tender's collection slot is held."
+                )
             return self._existing(row)
 
         now = self._clock()
@@ -102,6 +113,23 @@ class ResolveOrCreateCollection:
         )
         await self._events.publish(tx, collection_provisioned(new))
         return ResolveResultDto(to_placement(new), created=True)
+
+    async def _lookup(
+        self, tx: TxHandle, owner: UUID, tender_id: UUID, type_: CollectionType
+    ) -> Collection | None:
+        """The row C-I1 answers with (the lookup ignores `restricted`, LD-43).
+
+        Rows exist but none can be answered: a ``migration_failed`` row holds the slot and nothing
+        may be created beside it, so the caller gets ``409 COLLECTION_SLOT_UNAVAILABLE``.
+        """
+        rows = await self._r.collections.find_by_tender(tx, owner, tender_id, type_)
+        row = pick_resolvable(rows)
+        if row is None and rows:
+            raise DomainError(
+                ErrorCode.COLLECTION_SLOT_UNAVAILABLE,
+                "The tender's collection slot is held by a failed promotion.",
+            )
+        return row
 
     @staticmethod
     def _existing(row: Collection) -> ResolveResultDto:

@@ -44,6 +44,9 @@ class DraftRequest(BaseModel):
     requested_mode: Mode = "assistance"
     domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
     profile_version: NoNul | None = Field(default=None, min_length=1, max_length=256)
+    regime: NoNul | None = Field(default=None, max_length=256)
+    structure: NoNul | None = Field(default=None, max_length=256)
+    """``regime`` and ``structure`` are Tender's values: recorded as sent, never interpreted."""
 
     def mode(self) -> GenerationMode:
         """The requested mode as the domain enum."""
@@ -59,6 +62,8 @@ class ExtractRequest(BaseModel):
     document_ids: list[UUID] = Field(default_factory=list, max_length=100)
     trigger_document_version_id: NoNul | None = Field(default=None, max_length=256)
     domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
+    regime: NoNul | None = Field(default=None, max_length=256)
+    structure: NoNul | None = Field(default=None, max_length=256)
 
 
 class EligibilityBody(BaseModel):

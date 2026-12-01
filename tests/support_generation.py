@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 from rag.application.shared.scope import ScopeTarget
 from rag.domain.generation import audit
+from rag.domain.generation.access import RecordedCollections
 from rag.domain.generation.artefact import Artefact, ArtefactVersion
 from rag.domain.generation.audit import AuditEntry, AuditEntryDraft
 from rag.domain.generation.retrieval import (
@@ -193,10 +194,17 @@ class FakeTx:
 
 
 class FakeScope:
-    """``ScopeAuthorizer`` recording each call; ``error`` makes it refuse."""
+    """``ScopeAuthorizer`` recording each call; ``error`` makes it refuse.
 
-    def __init__(self, error: DomainError | None = None) -> None:
+    ``granted`` (when not None) models grants: a target naming a collection outside it, or any
+    target while it is empty (SCOPE-6), is ``COLLECTION_NOT_FOUND``.
+    """
+
+    def __init__(
+        self, error: DomainError | None = None, *, granted: set[UUID] | None = None
+    ) -> None:
         self.error = error
+        self.granted = granted
         self.calls: list[tuple[RequestIdentity, ScopeTarget, GrantLevel]] = []
 
     async def require_level(
@@ -205,6 +213,10 @@ class FakeScope:
         self.calls.append((identity, target, level))
         if self.error is not None:
             raise self.error
+        if self.granted is not None and (
+            not self.granted or not set(target.collection_ids) <= self.granted
+        ):
+            raise DomainError(ErrorCode.COLLECTION_NOT_FOUND)
 
 
 def denied() -> DomainError:
@@ -245,6 +257,10 @@ class FakeReadRepo:
         self.completeness: dict[UUID, CompletenessCheck] = {}
         self.members: dict[UUID, list[UUID]] = {}  # version id -> section version ids
         self.run_id: UUID | None = uuid4()
+        self.recorded: dict[UUID, RecordedCollections] = {}  # artefact id -> what its sets recorded
+
+    async def recorded_collection_ids(self, tx: Any, artefact_id: UUID) -> RecordedCollections:
+        return self.recorded.get(artefact_id, RecordedCollections())
 
     async def get_artefact(self, tx: Any, artefact_id: UUID) -> Artefact | None:
         return self.artefacts.get(artefact_id)

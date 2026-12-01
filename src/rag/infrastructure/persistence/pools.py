@@ -6,6 +6,7 @@ import os
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import replace
+from datetime import timedelta
 from uuid import UUID
 
 from fastapicommon.context import get_request_context_or_none
@@ -24,6 +25,10 @@ from pgcommon import (
 from rag.infrastructure.config import Settings
 
 log = get_logger(__name__)
+
+DEFAULT_LOCK_TIMEOUT = timedelta(seconds=5)
+"""Code default of ``PG_LOCK_TIMEOUT`` (the chart sets the same 5 s): a deployment that forgets the
+variable keeps the protection. ``PG_LOCK_TIMEOUT=0s`` in the environment turns it off."""
 
 # ``config_from_env`` also assembles a DSN from DATABASE_URL / PG_HOST / PG_USER ...; ours come
 # from Settings (two databases, their own variable names), so warnings about those are noise.
@@ -86,6 +91,9 @@ def pool_config(
     _log_warnings_once(warnings)
     return replace(
         base,
+        lock_timeout=base.lock_timeout
+        if "PG_LOCK_TIMEOUT" in os.environ
+        else DEFAULT_LOCK_TIMEOUT,  # the statement timeout is left to the environment
         dsn=dsn,
         pool_name=name,
         max_conns=max_conns if max_conns is not None else settings.pg_max_conns,

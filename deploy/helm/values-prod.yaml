@@ -5,3 +5,12 @@ env:
 
 networkPolicy:
   enabled: true
+
+# LLD 18: minimum 3 replicas across AZs, ceiling 12 (the base values say the same; stated here so a
+# change to the base cannot silently lower production).
+replicaCount: 3
+autoscaling:
+  minReplicas: 3
+  maxReplicas: 12
+topologySpread:
+  whenUnsatisfiable: DoNotSchedule

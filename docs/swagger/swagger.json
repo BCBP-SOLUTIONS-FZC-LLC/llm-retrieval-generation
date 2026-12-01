@@ -283,7 +283,7 @@
         "type": "object"
       },
       "CancelRequest": {
-        "description": "W-5 body: free text, at most 256 characters.",
+        "description": "W-5 body: free text, at most 256 characters. Kept on the event, never signalled (C-2).",
         "properties": {
           "reason": {
             "anyOf": [
@@ -803,6 +803,18 @@
             ],
             "title": "Profile Version"
           },
+          "regime": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime"
+          },
           "requested_mode": {
             "default": "assistance",
             "enum": [
@@ -820,6 +832,18 @@
             "minLength": 1,
             "title": "Section Type",
             "type": "string"
+          },
+          "structure": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structure"
           },
           "tender_id": {
             "format": "uuid",
@@ -963,6 +987,18 @@
             ],
             "title": "Domain"
           },
+          "regime": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime"
+          },
           "schema_ref": {
             "maxLength": 256,
             "minLength": 1,
@@ -971,6 +1007,18 @@
           },
           "scope": {
             "$ref": "#/components/schemas/ScopeBody"
+          },
+          "structure": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structure"
           },
           "tender_id": {
             "format": "uuid",
@@ -1429,6 +1477,7 @@
           "points_copied": {
             "anyOf": [
               {
+                "maximum": 9.223372036854776e+18,
                 "minimum": 0.0,
                 "type": "integer"
               },
@@ -1493,16 +1542,23 @@
         "type": "object"
       },
       "ModelCatalogueResponse": {
-        "description": "C-M1 body.",
+        "description": "C-M1 body.\n\n``models`` is a list of model id strings, because that is what User Profile decodes\n(``Models []string``, IAM ``cmd/server/main.go`` ``fetchModels``) and what HLD \u00a713.2 states:\n\"the list of model identifiers a tenant may select\". A list of objects there made its decode\nfail on every fetch (\u00a720 OQ-122). ``model_details`` carries the per-model facts, in the same\norder, for a caller that wants them.",
         "properties": {
           "as_of": {
             "format": "date-time",
             "title": "As Of",
             "type": "string"
           },
-          "models": {
+          "model_details": {
             "items": {
               "$ref": "#/components/schemas/ModelResponse"
+            },
+            "title": "Model Details",
+            "type": "array"
+          },
+          "models": {
+            "items": {
+              "type": "string"
             },
             "title": "Models",
             "type": "array"
@@ -1510,6 +1566,7 @@
         },
         "required": [
           "models",
+          "model_details",
           "as_of"
         ],
         "title": "ModelCatalogueResponse",
@@ -1611,17 +1668,15 @@
         "type": "object"
       },
       "OutlineEntryBody": {
-        "description": "One section of an edited outline: a reference and a type, never content.",
+        "description": "One section of an edited outline: a reference and a type, never content (rule C-3).",
         "properties": {
           "ref": {
-            "maxLength": 256,
-            "minLength": 1,
+            "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f](?:[^\\x00-\\x1f\\x7f-\\x9f]{0,254}[^\\s\\x00-\\x1f\\x7f-\\x9f])?$",
             "title": "Ref",
             "type": "string"
           },
           "type": {
-            "maxLength": 256,
-            "minLength": 1,
+            "pattern": "^[^\\s\\x00-\\x1f\\x7f-\\x9f](?:[^\\x00-\\x1f\\x7f-\\x9f]{0,254}[^\\s\\x00-\\x1f\\x7f-\\x9f])?$",
             "title": "Type",
             "type": "string"
           }
@@ -2091,7 +2146,7 @@
           "instruction": {
             "anyOf": [
               {
-                "maxLength": 2000,
+                "maxLength": 8000,
                 "type": "string"
               },
               {
@@ -2151,7 +2206,7 @@
           "instruction": {
             "anyOf": [
               {
-                "maxLength": 2000,
+                "maxLength": 8000,
                 "type": "string"
               },
               {
@@ -2274,6 +2329,18 @@
               }
             ],
             "title": "Capability"
+          },
+          "domain": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Domain"
           },
           "scope": {
             "$ref": "#/components/schemas/ScopeBody"
@@ -3153,6 +3220,18 @@
             "title": "Recipients",
             "type": "array"
           },
+          "regime": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime"
+          },
           "schema_ref": {
             "maxLength": 256,
             "minLength": 1,
@@ -3161,6 +3240,18 @@
           },
           "scope": {
             "$ref": "#/components/schemas/ScopeBody"
+          },
+          "structure": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structure"
           },
           "target_ref": {
             "anyOf": [
@@ -3246,6 +3337,18 @@
             "title": "Recipients",
             "type": "array"
           },
+          "regime": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regime"
+          },
           "requested_mode": {
             "default": "assistance",
             "enum": [
@@ -3257,6 +3360,18 @@
           },
           "scope": {
             "$ref": "#/components/schemas/ScopeBody"
+          },
+          "structure": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Structure"
           },
           "target_ref": {
             "anyOf": [
@@ -3664,7 +3779,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "INFERENCE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "List Models",
@@ -3736,6 +3851,66 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GENERATION_NOT_PERMITTED, GRANT_LEVEL_INSUFFICIENT, TENANT_NOT_ACTIVE."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "COLLECTION_NOT_FOUND."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "IDEMPOTENCY_KEY_CONFLICT, TENDER_CLOSED."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "USER_INPUT_OVER_BUDGET."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "CONTENT_CHECK_FAILED, PACK_INVALID."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "QUOTA_EXHAUSTED."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3754,7 +3929,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, INFERENCE_UNAVAILABLE, PACK_UNAVAILABLE, RESIDENCY_CAPACITY, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Answers",
@@ -3810,6 +3985,26 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GRANT_LEVEL_INSUFFICIENT."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3828,7 +4023,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Get Artefact",
@@ -3912,6 +4107,56 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GENERATION_NOT_PERMITTED, GRANT_LEVEL_INSUFFICIENT, PLAN_NOT_RECOGNISED, TENANT_NOT_ACTIVE."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND, PROFILE_VERSION_NOT_FOUND."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "OPTIMISTIC_LOCK_CONFLICT, TENDER_CLOSED."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "USER_INPUT_OVER_BUDGET."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "PACK_INVALID."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -3930,7 +4175,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, PACK_UNAVAILABLE, SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Regenerate Document",
@@ -4019,6 +4264,26 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GRANT_LEVEL_INSUFFICIENT."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4037,7 +4302,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, RENDERER_UNAVAILABLE, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Render Artefact",
@@ -4130,6 +4395,26 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GRANT_LEVEL_INSUFFICIENT."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4148,7 +4433,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "List Sections",
@@ -4225,6 +4510,36 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GRANT_LEVEL_INSUFFICIENT."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND, FACT_CONFLICT_NOT_FOUND."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "TENDER_CLOSED, WORKFLOW_STATE_CONFLICT."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4243,7 +4558,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Resolve Fact Conflict",
@@ -4336,6 +4651,66 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GENERATION_NOT_PERMITTED, GRANT_LEVEL_INSUFFICIENT, TENANT_NOT_ACTIVE."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND, PROFILE_VERSION_NOT_FOUND."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "OPTIMISTIC_LOCK_CONFLICT, TENDER_CLOSED."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "USER_INPUT_OVER_BUDGET."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "CONTENT_CHECK_FAILED, PACK_INVALID, REQUIRED_INPUT_MISSING."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "QUOTA_EXHAUSTED."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4354,7 +4729,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, INFERENCE_UNAVAILABLE, PACK_UNAVAILABLE, RESIDENCY_CAPACITY, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Regenerate Section",
@@ -4431,6 +4806,26 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GRANT_LEVEL_INSUFFICIENT."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4449,7 +4844,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_CONTENT_UNAVAILABLE, ARTEFACT_STORE_UNWRITABLE, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Get Section Content",
@@ -4542,6 +4937,26 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GRANT_LEVEL_INSUFFICIENT."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4560,7 +4975,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "List Versions",
@@ -4627,6 +5042,26 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GRANT_LEVEL_INSUFFICIENT."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -4645,7 +5080,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Get Version",
@@ -4699,16 +5134,6 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
-          "413": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "USER_INPUT_OVER_BUDGET: the Gateway says the document is too large for the model."
-          },
           "429": {
             "content": {
               "application/problem+json": {
@@ -4717,7 +5142,7 @@
                 }
               }
             },
-            "description": "QUOTA_EXHAUSTED, with Retry-After where the Gateway sent one."
+            "description": "QUOTA_EXHAUSTED."
           },
           "500": {
             "content": {
@@ -4737,7 +5162,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "INFERENCE_UNAVAILABLE, RESIDENCY_CAPACITY, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Propose Classification",
@@ -4830,7 +5255,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "List Collections",
@@ -4894,7 +5319,7 @@
                 }
               }
             },
-            "description": "COLLECTION_NOT_FOUND (absent or not granted)."
+            "description": "COLLECTION_NOT_FOUND."
           },
           "500": {
             "content": {
@@ -4914,7 +5339,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Get Collection",
@@ -5007,7 +5432,7 @@
                 }
               }
             },
-            "description": "The caller is not a tenant admin."
+            "description": "FORBIDDEN."
           },
           "404": {
             "content": {
@@ -5017,7 +5442,7 @@
                 }
               }
             },
-            "description": "COLLECTION_NOT_FOUND (absent or not granted)."
+            "description": "COLLECTION_NOT_FOUND."
           },
           "500": {
             "content": {
@@ -5037,7 +5462,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "List Grants",
@@ -5121,7 +5546,7 @@
                 }
               }
             },
-            "description": "Not a tenant admin, or a platform collection."
+            "description": "FORBIDDEN."
           },
           "404": {
             "content": {
@@ -5131,7 +5556,7 @@
                 }
               }
             },
-            "description": "COLLECTION_NOT_FOUND (absent or not granted)."
+            "description": "COLLECTION_NOT_FOUND."
           },
           "409": {
             "content": {
@@ -5141,7 +5566,17 @@
                 }
               }
             },
-            "description": "OPTIMISTIC_LOCK_CONFLICT (the current version is in recordVersion)."
+            "description": "COLLECTION_FROZEN, OPTIMISTIC_LOCK_CONFLICT."
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "COLLECTION_PURGING."
           },
           "500": {
             "content": {
@@ -5161,7 +5596,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Put Retention",
@@ -5253,7 +5688,7 @@
                 }
               }
             },
-            "description": "GRANT_LEVEL_INSUFFICIENT, TENANT_NOT_ACTIVE or GENERATION_NOT_PERMITTED."
+            "description": "GENERATION_NOT_PERMITTED, GRANT_LEVEL_INSUFFICIENT, TENANT_NOT_ACTIVE."
           },
           "404": {
             "content": {
@@ -5263,7 +5698,7 @@
                 }
               }
             },
-            "description": "COLLECTION_NOT_FOUND (absent or not granted)."
+            "description": "COLLECTION_NOT_FOUND."
           },
           "409": {
             "content": {
@@ -5273,7 +5708,7 @@
                 }
               }
             },
-            "description": "IDEMPOTENCY_KEY_CONFLICT or TENDER_CLOSED."
+            "description": "IDEMPOTENCY_KEY_CONFLICT, TENDER_CLOSED."
           },
           "422": {
             "content": {
@@ -5283,7 +5718,7 @@
                 }
               }
             },
-            "description": "PACK_INVALID, VERIFICATION_PAIR_INVALID or EXTRACTION_SCHEMA_VIOLATION."
+            "description": "CONTENT_CHECK_FAILED, EXTRACTION_SCHEMA_VIOLATION, PACK_INVALID."
           },
           "429": {
             "content": {
@@ -5293,7 +5728,7 @@
                 }
               }
             },
-            "description": "QUOTA_EXHAUSTED, with Retry-After where the Gateway sent one."
+            "description": "QUOTA_EXHAUSTED."
           },
           "500": {
             "content": {
@@ -5313,7 +5748,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, INFERENCE_UNAVAILABLE, PACK_UNAVAILABLE, RESIDENCY_CAPACITY, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Extractions",
@@ -5380,6 +5815,46 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GENERATION_NOT_PERMITTED, GRANT_LEVEL_INSUFFICIENT, PLAN_NOT_RECOGNISED, TENANT_NOT_ACTIVE."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "COLLECTION_NOT_FOUND."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "IDEMPOTENCY_KEY_CONFLICT, TENDER_CLOSED."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "PACK_INVALID."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5398,7 +5873,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, PACK_UNAVAILABLE, SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Start Async Extraction",
@@ -5465,6 +5940,46 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GENERATION_NOT_PERMITTED, GRANT_LEVEL_INSUFFICIENT, PLAN_NOT_RECOGNISED, TENANT_NOT_ACTIVE."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "COLLECTION_NOT_FOUND, PROFILE_VERSION_NOT_FOUND."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "IDEMPOTENCY_KEY_CONFLICT, TENDER_CLOSED."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "PACK_INVALID."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5483,7 +5998,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, PACK_UNAVAILABLE, SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Start Generation",
@@ -5539,6 +6054,26 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GRANT_LEVEL_INSUFFICIENT."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5557,7 +6092,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Get Generation",
@@ -5630,6 +6165,36 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GRANT_LEVEL_INSUFFICIENT."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "WORKFLOW_STATE_CONFLICT."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5648,7 +6213,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Cancel Generation",
@@ -5714,6 +6279,36 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GENERATION_NOT_PERMITTED, GRANT_LEVEL_INSUFFICIENT."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "WORKFLOW_STATE_CONFLICT."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5732,7 +6327,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Revise Outline",
@@ -5798,6 +6393,36 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GENERATION_NOT_PERMITTED, GRANT_LEVEL_INSUFFICIENT."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "WORKFLOW_STATE_CONFLICT."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5816,7 +6441,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Approve Outline",
@@ -5889,6 +6514,36 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GENERATION_NOT_PERMITTED, GRANT_LEVEL_INSUFFICIENT."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "WORKFLOW_STATE_CONFLICT."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5907,7 +6562,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Resume Generation",
@@ -5941,6 +6596,16 @@
             },
             "description": "Successful Response"
           },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacementResponse"
+                }
+              }
+            },
+            "description": "C-I1 created the collection row: the same body as the 200 (the row already existed)."
+          },
           "400": {
             "content": {
               "application/problem+json": {
@@ -5961,6 +6626,26 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "COLLECTION_FROZEN, COLLECTION_NOT_PROVISIONED, COLLECTION_SLOT_UNAVAILABLE."
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "COLLECTION_PURGING."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -5979,7 +6664,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Resolve Collection",
@@ -6035,6 +6720,16 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "COLLECTION_NOT_FOUND."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6053,7 +6748,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Get Placement",
@@ -6128,6 +6823,36 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "COLLECTION_NOT_FOUND."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GENERATION_NOT_VERIFIED, MIGRATION_INCOMPLETE, OPTIMISTIC_LOCK_CONFLICT."
+          },
+          "410": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "COLLECTION_PURGING."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6146,7 +6871,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Activate Generation",
@@ -6230,7 +6955,7 @@
                 }
               }
             },
-            "description": "OPTIMISTIC_LOCK_CONFLICT or the migration state does not allow the result."
+            "description": "MIGRATION_INCOMPLETE, MIGRATION_MISMATCH."
           },
           "500": {
             "content": {
@@ -6250,7 +6975,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Migration Result",
@@ -6306,6 +7031,16 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "COLLECTION_NOT_FOUND."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6324,7 +7059,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Bump Purge Epoch",
@@ -6380,6 +7115,16 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "COLLECTION_NOT_FOUND."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6398,7 +7143,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Get Retention",
@@ -6464,6 +7209,36 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "OPERATOR_REQUIRED."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "ARTEFACT_NOT_FOUND."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "WORKFLOW_STATE_CONFLICT."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6482,7 +7257,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Rematerialise",
@@ -6544,7 +7319,7 @@
                 }
               }
             },
-            "description": "COLLECTION_NOT_FOUND (absent or not granted)."
+            "description": "COLLECTION_NOT_FOUND."
           },
           "500": {
             "content": {
@@ -6564,7 +7339,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "PACK_UNAVAILABLE, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Required Input Checks",
@@ -6628,7 +7403,7 @@
                 }
               }
             },
-            "description": "RETRIEVAL_SET_NOT_FOUND (absent, expired or out of scope)."
+            "description": "RETRIEVAL_SET_NOT_FOUND."
           },
           "500": {
             "content": {
@@ -6648,7 +7423,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Get Retrieval Set",
@@ -6712,16 +7487,6 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "GRANT_LEVEL_INSUFFICIENT."
-          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -6730,7 +7495,7 @@
                 }
               }
             },
-            "description": "COLLECTION_NOT_FOUND (absent or not granted)."
+            "description": "COLLECTION_NOT_FOUND."
           },
           "500": {
             "content": {
@@ -6750,7 +7515,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Search",
@@ -6822,6 +7587,66 @@
             },
             "description": "UNAUTHORIZED: the identity headers are missing, repeated or not a canonical uuid."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "GENERATION_NOT_PERMITTED, GRANT_LEVEL_INSUFFICIENT, TENANT_NOT_ACTIVE."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "COLLECTION_NOT_FOUND, PROFILE_VERSION_NOT_FOUND."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "IDEMPOTENCY_KEY_CONFLICT, TENDER_CLOSED."
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "USER_INPUT_OVER_BUDGET."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "CONTENT_CHECK_FAILED, PACK_INVALID, REQUIRED_INPUT_MISSING."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "QUOTA_EXHAUSTED."
+          },
           "500": {
             "content": {
               "application/problem+json": {
@@ -6840,7 +7665,7 @@
                 }
               }
             },
-            "description": "A dependency this route needs cannot answer (the problem's errorCode names it)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, INFERENCE_UNAVAILABLE, PACK_UNAVAILABLE, RESIDENCY_CAPACITY, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Section Drafts",

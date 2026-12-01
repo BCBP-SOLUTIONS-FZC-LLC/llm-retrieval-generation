@@ -28,11 +28,13 @@ TEXT_CONFIG = "simple"
 _IDENT = re.compile(r"^[a-z_][a-z0-9_]*$")
 
 
-def build_sql(table: str, *, with_roles: bool, with_language: bool) -> str:
+def build_sql(
+    table: str, *, with_roles: bool, with_language: bool, with_documents: bool = False
+) -> str:
     """The lexical statement. ``table`` is validated as a bare identifier by the caller.
 
     Parameters: ``$1`` query, ``$2..$5`` the compound per collection, then the optional role
-    list and language, then ``LIMIT`` last.
+    list, language and document ids, then ``LIMIT`` last.
     """
     extra, n = "", 6
     if with_roles:
@@ -40,6 +42,9 @@ def build_sql(table: str, *, with_roles: bool, with_language: bool) -> str:
         n += 1
     if with_language:
         extra += f" AND lower(split_part(c.language, '-', 1)) = ${n}"
+        n += 1
+    if with_documents:
+        extra += f" AND c.document_id = ANY(${n}::uuid[])"
         n += 1
     return (
         "SELECT c.chunk_id, c.document_id, c.document_version, c.collection_id, "
@@ -87,6 +92,7 @@ class PgLexicalSearch:
             self._table,
             with_roles=bool(filters.document_roles),
             with_language=bool(filters.language),
+            with_documents=bool(filters.document_ids),
         )
         args: list[Any] = [
             query,
@@ -99,6 +105,8 @@ class PgLexicalSearch:
             args.append(list(filters.document_roles))
         if filters.language:
             args.append(filters.language.split("-")[0].lower())
+        if filters.document_ids:
+            args.append(list(filters.document_ids))
         args.append(limit)
 
         async def work(tx: TxHandle) -> list[Candidate]:

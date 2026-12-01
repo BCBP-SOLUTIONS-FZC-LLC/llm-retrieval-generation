@@ -1,0 +1,3 @@
+SET ROLE rag_owner;
+ALTER TABLE generation_runs DROP COLUMN IF EXISTS structure, DROP COLUMN IF EXISTS regime;
+RESET ROLE;

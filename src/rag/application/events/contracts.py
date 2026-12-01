@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import dataclasses
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import Enum
 from typing import Any
 from uuid import UUID
@@ -103,6 +104,7 @@ CONSUMER_PACK_INVALIDATION = "pack_invalidation"
 CONSUMER_MEMBERSHIP = "membership"
 CONSUMER_TENDER_LIFECYCLE = "tender_lifecycle"
 CONSUMER_QUOTA_RESUME = "quota_resume"
+CONSUMER_STREAM_FORWARD = "stream_forward"
 DESTRUCTIVE_CONSUMERS = frozenset(
     {
         CONSUMER_PURGE_PROJECTION,
@@ -393,7 +395,11 @@ class CollectionPromoted:
 
 @dataclass(frozen=True, slots=True)
 class CollectionStatusChanged:
-    """Every status change but creation (LD-78); ``reason`` is the §12.3 five."""
+    """Every status change but creation (LD-78).
+
+    ``reason`` is the §12.3 five and ``migration_retried`` (rev 2.179: an operator moved a
+    ``migration_failed`` promotion target back to ``provisioning`` under a fresh ``migration_id``).
+    """
 
     collection_id: str
     tender_id: str
@@ -509,9 +515,15 @@ class DomainProfilePublished:
 
 @dataclass(frozen=True, slots=True)
 class TenantStateChanged:
-    """IAM's relay of one of seven statuses; ``cause`` is free text, never branched on."""
+    """IAM's relay of one of seven statuses; ``cause`` is free text, never branched on.
+
+    ``changed_at`` is IAM's own time of the change, required in its AsyncAPI and monotonic per
+    tenant (Org & Membership LLD EVT-16). The consumer orders deliveries by it, because IAM's
+    queues are not FIFO (§20 OQ-121); a payload without it is poison.
+    """
 
     status: str
+    changed_at: datetime
     cause: str | None = None
     tenant_id: UUID | None = None
 
