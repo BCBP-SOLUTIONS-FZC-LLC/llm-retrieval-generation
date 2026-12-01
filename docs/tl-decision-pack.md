@@ -2,7 +2,7 @@
 
 Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). It lists **42 decisions** and **12 awareness items**. Each decision explains what happens today in plain words, why it matters, the options, my recommendation and a rough size of the work.
 
-**Outcome (2 December):** the Status column below predates the completion pass. Each item now carries an "Outcome (2 December)" line pointing at `docs/completion-pass-decisions.md` section 1, which holds the current outcome (not TL-signed).
+**Outcome (1 December):** the Status column below predates the completion pass. Each item now carries an "Outcome (1 December)" line pointing at `docs/completion-pass-decisions.md` section 1, which holds the current outcome (not TL-signed).
 
 **How to answer:** reply with the item number and A, B or C (or your own answer), for example '102 A, 22 B'. The 7 High items come first.
 
@@ -82,7 +82,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #102 (High): A person from another department can read, and change, someone else's answer
 
-*Outcome (2 December):* **BUILT** (G1). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G1). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** When a user asks a question through the answer route (R-2) without naming a tender, the saved answer belongs to no tender. The routes that read saved results (the artefact reads A-1, A-2, A-3, A-4, A-8 and A-9) then only check 'is this person in the same company account?'. So a member of ANOTHER department, with no right to the documents the answer was built from, can read the full answer text (A-9) and how each claim was checked (A-3). In testing, that same person also used the section regenerate route (A-6) and wrote a new version onto the owner's answer, built from the intruder's own documents. The route that explains where an answer came from (the retrieval set read, R-5) refuses that same person with a 404, so the routes disagree with each other.
 
@@ -104,7 +104,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #59 (Medium): A saved search record with no named collections can be opened by anyone in the account
 
-*Outcome (2 December):* **BUILT** (G1). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G1). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The retrieval set read route (R-5) shows the record of what a search or answer found. For a record that has no chunks and no explicitly named collections, the route checks the caller against the caller's OWN default access instead of the record's sources, so it always passes. The reader then sees the creator's tender ids and the collections that were used.
 
@@ -125,7 +125,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #22 (Medium): A timing difference reveals that a restricted collection exists
 
-*Outcome (2 December):* **DOCUMENTED**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DOCUMENTED**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** If a caller asks for a collection they may not see, the service answers 404 'not found' (the rule that a forbidden collection must look exactly like a missing one, called CG-8). Both answers have the same body. But the forbidden one takes about 11 ms and a missing one about 7 ms, because the service has to ask the identity system (IAM) first. Collection ids are computed from tender ids, so someone who knows a tender id can work out the collection id and measure which answers are slow.
 
@@ -146,7 +146,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #23 (Medium): During an identity-system outage, a restricted collection and a missing one answer differently
 
-*Outcome (2 December):* **DOCUMENTED**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DOCUMENTED**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** When the identity system (IAM, asked through the call named TAC-4) is down, the service cannot decide access, so it fails closed: a real restricted collection answers 503 'cannot check', while a missing id still answers 404. A member can therefore tell which ids are real restricted collections. The same happens on the collection grants route (P-3), the retention route (P-6) and the retrieval set read (R-5).
 
@@ -167,7 +167,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #57 (Medium): Raw question text is stored inside cache key names
 
-*Outcome (2 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The search and classification routes keep results in the cache (Valkey). The cache keys contain the raw text the user typed (for the search route (R-1): the query; for the role proposal route (R-6): a reference of up to 256 characters). Key names appear in operations tools, logs of the cache, and dumps. Any member can also create new keys that live one hour, and cost one call to Tender for each different reference.
 
@@ -188,7 +188,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #24 (Medium): Refused requests are never cached, so probing is expensive for the system
 
-*Outcome (2 December):* **DOCUMENTED**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DOCUMENTED**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** Every time someone asks for something they may not see, the service goes back to the database, and for restricted collections it makes the identity system answer again. Under load, the refused requests are the first to fail with 503. Someone can generate a lot of database and IAM traffic just by asking for ids they cannot see.
 
@@ -211,7 +211,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #1 (High): Working out who may see what gets too slow for large accounts
 
-*Outcome (2 December):* **DEFERRED**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DEFERRED**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** To decide what a caller may read (their 'scope'), the service loads every collection of the account on each cache miss. With 2,000 collections and 20 to 40 people arriving cold at the same time, 62% to 84% of calls fail with 503 'cannot read grant state' because the 100 ms limit is exceeded. Our dev account (997 collections) is already close: the slowest 5% take 146 ms. Every route that checks scope uses this code, not just the collection list route (P-1).
 
@@ -233,7 +233,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #43 (High): One broken collection can degrade search for every customer
 
-*Outcome (2 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** If one collection is broken (for example its shard is missing in the vector store, Qdrant), the whole 'dense' half of the search fails for every collection in that request. After five failures in a row a shared safety switch (a circuit breaker) opens for 30 seconds for the whole process. During that time healthy customers, including the same customer's healthy collections, get weaker keyword-only results.
 
@@ -255,7 +255,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #64 (High): The required-input check can overload search for everyone with one request
 
-*Outcome (2 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The required-input check route (R-7) asks 'does this tender have the documents each section needs?'. For every section it makes one count call per required role and entity, per collection, with no cap and no sharing between sections that have the same rule. In testing, a request with 10 big sections returned 503 and opened the shared safety switch for the vector store, so one member could degrade search for all customers for 30 seconds. 50 small checks at once gave 35 failures.
 
@@ -276,7 +276,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #44 (Medium): 28% of answers were degraded under 50 simultaneous searches (cause not found)
 
-*Outcome (2 December):* **DEFERRED**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DEFERRED**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** With 50 different searches at once, 28% came back partial (206): the keyword search was unavailable, and re-ranking and query-refining ran out of time. The keyword safety switch opened. The cause was not found: it could be the connection pool size or the 200 ms limit, on a one-process local test setup.
 
@@ -296,7 +296,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #56 (Medium): Identical simultaneous searches each do the full work
 
-*Outcome (2 December):* **DEFERRED**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DEFERRED**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** Fifty identical cold searches at the same moment each did their own full work (400 tokenize calls, 3 refine calls, 17 rerank calls), and 49 of them came back degraded. The service has no 'single flight': it does not make the second identical request wait for the first.
 
@@ -317,7 +317,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #5 (Medium): Two waits have no time limit
 
-*Outcome (2 December):* **BUILT** (G2: Valkey socket timeouts). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G2: Valkey socket timeouts). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** If the database hangs, the collection list route (P-1) makes the caller wait 30 seconds before a 503. If the cache (Valkey) hangs, every call waits 10 seconds and still returns 200. The default request limit is 120 seconds. The design bounds only the scope read (100 ms). In testing, a 2 second overall request limit gave a clean 503 'request timeout'.
 
@@ -337,7 +337,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #48 (Medium): Tender problems are hard to tell apart, and each one slows search
 
-*Outcome (2 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** When fetching the rules pack from Tender, a broken (malformed) pack and a Tender outage give the same reason, 'tender unavailable'. A 404 from Tender is retried three times. Failures are not remembered, so while Tender is slow every search pays about 6.5 seconds.
 
@@ -357,7 +357,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #72 (High): The extraction route does not check S3 before spending money
 
-*Outcome (2 December):* **BUILT** (G3). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G3). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The rule 'GEN-3' says the service must check that results can be saved BEFORE it spends anything. The check that exists only confirms the database accepts a write. It does not check S3, where the text is stored. With S3 down, every extraction (R-4) first pays for the search steps and the model call, and only fails afterwards with 503 after about 3.8 seconds. The tokens and the quota are lost.
 
@@ -378,7 +378,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #88 (Medium): A request that crashed at the wrong moment can stay 'pending' forever
 
-*Outcome (2 December):* **BUILT** (G1). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G1). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** For the answer and draft routes, the service first saves an empty record (a 'shell') and then starts generating. If the process crashes between the two, the record stays 'pending' forever: the orphan cleanup job skips it (it only handles long workflows with a workflow engine) and the stalled-run job only looks at records that are 'generating'.
 
@@ -400,7 +400,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #63 (High): The required-input check says 'nothing missing' when it could not read the rules
 
-*Outcome (2 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The required-input check (R-7) asks Tender for the rules pack. If Tender fails in any way (500, 404, bad data, slow), the service quietly falls back to a built-in default pack that has no rules. Every section then comes back 200 with 'nothing missing'. The only hint is a profile name 'platform-default-1'. There is no warning in the response, only a log line. A misspelled section name gets the same all-clear.
 
@@ -421,7 +421,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #74 (High): Extracted values can point at the wrong source, and unsupported values are not marked
 
-*Outcome (2 December):* **BUILT** (G3). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G3). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The extraction route (R-4) returns each field with its source (provenance). If the checker finds a value is right but cited to the wrong chunk, the wrong chunk's excerpt stays as the source and the tier still says SUPPORTED. The right chunk is stored but nothing applies it. A fabricated value keeps its source and only the overall tier drops, although the LLD (section 7.7) says unsupported fields must become 'gaps'. Dates and yes/no values are never really verified.
 
@@ -442,7 +442,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #65 (Medium): The required-input check counts points that search would throw away
 
-*Outcome (2 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The required-input check (R-7) counts matching points in the vector store from the stored data alone. Malformed points (no document id, a bad version, no text) still count. The search route (R-1) drops those points, so R-7 can say a required document role is present when search can never return a chunk of it.
 
@@ -463,7 +463,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #90 (Medium): A wrong citation can be 'corrected' and lift the evidence tier
 
-*Outcome (2 December):* **BUILT** (G3). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G3). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** If a short claim cites a chunk that is not in the retrieval set, the checker 'corrects' it by picking another chunk with similar words. That correction can lift the evidence tier to SUPPORTED, so a made-up citation can end up looking supported.
 
@@ -484,7 +484,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #67 (Medium): A search over only empty collections returns an error
 
-*Outcome (2 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** When every collection in the scope is active but has no search index yet, the search route (R-1) returns 503 'both search halves unavailable', although everything is healthy. The LLD says an empty collection is never an error. This was seen once by hand and not reproduced.
 
@@ -504,7 +504,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #92 (Low): Empty or cut-off model answers are accepted
 
-*Outcome (2 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** An answer that is only spaces sends a 200 first and then an error frame (a completely empty answer gives 503). A stream that never says 'done' or stops because of length is accepted as a complete answer with no warning.
 
@@ -524,7 +524,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #89 (Low): A 'not enough evidence' result is remembered for 15 minutes
 
-*Outcome (2 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** If a search found insufficient evidence, that result is served again from the cache for 15 minutes, even after the cause (in testing a re-ranker fault) is gone. The LLD does not say whether this should be cached, nor what the answer route (R-2) returns for it.
 
@@ -545,7 +545,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #47 (Medium): Every search stores a record, even a repeated one
 
-*Outcome (2 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The search route (R-1) saves a retrieval set record for every request, including cache hits (300 repeated searches saved 300 records), and a retry with a wider search saves a second full record. The verdict can also depend on the caller's 'limit' (limit 1 gave 'insufficient' and two records). The LLD accepts one record per request but not the duplicates or the effect of the limit.
 
@@ -566,7 +566,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #49 (Medium): A purge is not seen by cached results for up to 60 seconds
 
-*Outcome (2 December):* **DONE EARLIER** (the corpus-version eviction). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DONE EARLIER** (the corpus-version eviction). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** When a collection is purged, cached search results (and the retrieval set read, R-5) keep being served until the 60 second scope token expires. The same delay applies after an owner change, a freeze, or an access revoke.
 
@@ -589,7 +589,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #94 (Medium): A failed answer or draft does not publish a 'failed' event
 
-*Outcome (2 December):* **BUILT** (G1). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G1). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** When a synchronous run (answer, draft or extraction) fails, only an audit entry is written. The background cleanup job that fixes stalled runs does publish a 'generation failed' event for the same kind of run. The LLD says nothing about synchronous runs.
 
@@ -610,7 +610,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #98 (Medium): A blocked draft sets a 'gap' but tells nobody
 
-*Outcome (2 December):* **BUILT** (G1). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G1). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** On the section draft route (R-3), when required inputs are missing, the section becomes a 'gap' but no 'gap reported' event is published (the LLD names the background workers as the publisher). Every other refusal before the first byte leaves the section 'pending'.
 
@@ -631,7 +631,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #35 (Medium): Changing a retention policy or a legal hold leaves no trace
 
-*Outcome (2 December):* **BUILT** (G4b). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G4b). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** On the retention route (P-6), a change leaves no event, no audit entry and no history. Only the row's last 'updated by' remains, and the next change overwrites it. The LLD does not say anything.
 
@@ -652,7 +652,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #75 (Medium): A repeated extraction with a different trigger is silently ignored
 
-*Outcome (2 December):* **BUILT** (G3). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G3). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** If an extraction (the extraction route (R-4) or the async extraction start (W-6)) is repeated with the same idempotency key but a different trigger document version, the new trigger is dropped (it is not part of the request check) and Tender is never told. When there is no trigger id, the completion event carries an empty string.
 
@@ -675,7 +675,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #6 (Medium): Frozen and purged accounts can still use the public routes
 
-*Outcome (2 December):* **BUILT** (G4b). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G4b). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** A frozen or purged tenant can still call the collection list route (P-1) and get 200 with the reference collection, and can even save a retention policy on P-6 (201). The LLD gives tenant-state refusals only for the Ingestion route that creates collections (C-I1).
 
@@ -696,7 +696,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #28 (Medium): The table behind the grants diagnostic route is never filled
 
-*Outcome (2 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The design (CG-11) says that after the service reads a person's access from the identity system, it should save the answer 'best effort' in a table (collection_grants). Nothing writes it. So the grants route (P-3) can only show rows put there by hand, and in real use it is always empty.
 
@@ -717,7 +717,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #30 (Low): The grants diagnostic route refuses some admins
 
-*Outcome (2 December):* **BUILT** (G4b). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G4b). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** An admin with no personal grant on a restricted tender gets a 404 from the grants route (P-3), when diagnosis is exactly why they call it. The route also refuses the tenant owner role unless the admin role is held too.
 
@@ -738,7 +738,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #69 (Medium): The document role proposal route can be abused to spend quota
 
-*Outcome (2 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (G2). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The role proposal route (R-6) has no cache, no duplicate handling and no rate limit. 500 identical requests made 500 model calls. Spaces-only content still pays for a call. Any member with no role can spend the account's quota. Each different domain profile reference costs a call to Tender and two cache keys for an hour.
 
@@ -758,7 +758,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #71 (Medium): Who is supposed to call the document role proposal route?
 
-*Outcome (2 December):* **LEFT TO**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **LEFT TO**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The role proposal route (R-6) is a public route that needs a user id, but its natural caller is the Tender service. The design does not say whether Tender forwards the user's headers. A service-to-service call with no user id gets 401.
 
@@ -779,7 +779,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #77 (Low): Extraction failure handling: what is still open (partly fixed)
 
-*Outcome (2 December):* **DONE EARLIER** (the orphan-objects sweep). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DONE EARLIER** (the orphan-objects sweep). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The new 'schema violation' reason is done. Still open: if the database write fails after the file is saved to S3, an orphan file remains and the run stays 'generating'; the cleanup job for that is not built; a Tender failure shows a misleading 422.
 
@@ -800,7 +800,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #93 (Low): A metric called 'block' that blocks nothing
 
-*Outcome (2 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** A metric named failure_policy_total with the label action='block' counts, but the answer is saved and returned in every case. Nothing is blocked.
 
@@ -821,7 +821,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #97 (Low): The section draft route ignores two fields the LLD says it accepts
 
-*Outcome (2 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The LLD (section 5.7.19) says the section draft route (R-3) accepts optional 'regime' and 'structure' (values Tender owns) and records them on the run. The code ignores them and there is no column to store them.
 
@@ -842,7 +842,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #106 (Low): A database outage on a read returns a 'cannot write' error code
 
-*Outcome (2 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** If the generation database is down during a read, the service answers 503 with the code ARTEFACT_STORE_UNWRITABLE ('not writable'). The error table (section 24) lists that code for writes only, and the LLD says nothing about read outages.
 
@@ -863,7 +863,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #113 (Low): You cannot see which instruction produced which section version
 
-*Outcome (2 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** When someone regenerates a section with an instruction (A-6), the instruction record has no link to the section version it created, so no read route can show which instruction produced which version. The link column exists only for whole-document versions (A-5).
 
@@ -884,7 +884,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #114 (Low): Repeating a conflicting instruction creates duplicate open conflicts
 
-*Outcome (2 December):* **DONE EARLIER** (no unique index, so concurrent duplicates are not ruled out). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DONE EARLIER** (no unique index, so concurrent duplicates are not ruled out). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** If the same conflicting instruction is repeated while its conflict is still open, a new open conflict row is written each time (four open rows for three different instructions).
 
@@ -905,7 +905,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #50 (Medium): Cache failures were silent (partly fixed)
 
-*Outcome (2 December):* **BUILT** (D3). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **BUILT** (D3). See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** Valkey failures are now counted (cache_failure_total) and logged. What is open is whether an alert or a runbook line should be added.
 
@@ -925,7 +925,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #9 (Low): The collection list shows 'generation 1' for a collection that has none
 
-*Outcome (2 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** The collection list route (P-1) shows active_index_generation = 1 for a collection with no active generation. The model's own comment says that column is not evidence of an activation.
 
@@ -948,7 +948,7 @@ Prepared 2026-11-18 from the manual-testing workbook (sheet *Needs attention*). 
 
 ### #108 (Low): The LLD contradicts itself on the document's overall tier
 
-*Outcome (2 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
+*Outcome (1 December):* **DONE EARLIER**. See `docs/completion-pass-decisions.md` section 1 (decided by the orchestrator, not signed off by the TL); the status in the table above may be older.
 
 **What happens today.** One rule (AV-3) says the overall evidence tier is stored on the document version. Another (section 4.8.3) says it is computed when read and 'no stored number exists'. The artefact version read (A-3) returns the stored value and never recomputes it.
 

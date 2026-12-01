@@ -30,8 +30,8 @@ The generated contracts are authoritative and committed: [`docs/swagger/swagger.
 | W-1..W-5, W-7 | `/generations[/{id}[/outline[/approve]\|/cancel\|/resume]]` | `api/public/workflows.py` | member |
 | W-6 | `POST /extractions/async` | `api/public/workflows.py` | member |
 | P-1, P-2 | `GET /collections[/{id}]` | `api/public/corpus.py` | member |
-| P-3 | `GET /collections/{id}/grants` | `api/public/corpus.py` | `tenant_admin` or `tender_admin` |
-| P-6 | `PUT /collections/{id}/retention` | `api/public/corpus.py` | `tenant_admin` |
+| P-3 | `GET /collections/{id}/grants` | `api/public/corpus.py` | `tenant_admin`, `tenant_owner` or `tender_admin` |
+| P-6 | `PUT /collections/{id}/retention` | `api/public/corpus.py` | `tenant_admin` or `tenant_owner` |
 
 ### 5.3 Internal, operator and catalogue
 

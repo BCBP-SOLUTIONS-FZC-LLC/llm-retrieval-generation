@@ -125,7 +125,7 @@ Built by agent G4a unless stated.
 | Row 33, the sweeps as CronJobs | **DOCUMENTED**: the chart's topology stands; the LLD text is corrected |
 | Row 13, A-8 render | **LEFT TO** the TL: a renderer is a scope cut (S-6); the route stays `503 RENDERER_UNAVAILABLE` |
 
-## 5. Decisions taken in the second half (2 December), with the advisor, not signed off by the TL
+## 5. Decisions taken in the second half (1 December), with the advisor, not signed off by the TL
 
 | Item | Outcome |
 |---|---|
