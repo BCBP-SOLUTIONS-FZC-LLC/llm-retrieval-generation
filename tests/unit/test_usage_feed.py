@@ -266,3 +266,23 @@ def test_a_span_with_a_non_numeric_token_count_is_rejected_not_a_500() -> None:
     bad["attributes"].append(attr("llm.token_count.prompt", "many"))
     r = post(Recorder(), export(bad))
     assert r.status_code == 200
+
+
+HLD_FIELDS = {  # Commercial HLD v0.48 §10.2 and §13: the stored usage record
+    "call_id", "tenant_id", "payer", "task_class", "capability", "correlation_id",
+    "model_profile", "backend", "tokens_in", "tokens_out", "timestamp",
+}  # fmt: skip
+HLD_TASK_CLASSES = {  # Commercial HLD v0.48 §10.2: "AI team's names"
+    "draft", "extract", "embed", "rerank", "judge", "refine-query", "refine-instruction",
+}  # fmt: skip
+
+
+def test_the_record_is_the_hlds_eleven_fields_plus_the_two_accepted_proposals() -> None:
+    assert set(record_of(chat()).as_dict()) == HLD_FIELDS | {"residency", "usage_reported"}
+
+
+def test_the_task_classes_we_send_are_the_seven_names_in_the_commercial_hld() -> None:
+    from rag.application.shared import gateway as g
+
+    sent = {v for k, v in vars(g).items() if k.startswith("TASK_") and isinstance(v, str)}
+    assert sent == HLD_TASK_CLASSES
