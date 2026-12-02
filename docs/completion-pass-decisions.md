@@ -1,6 +1,6 @@
 # Decisions taken in the completion pass
 
-Every open decision in `docs/tl-decision-pack.md` (42), `docs/open-questions-c-i1.md` (54 questions), `docs/tl-decisions-usage-metering-reply.md` (8), the usage-feed note (5) and the items that blocked the builders, with the outcome of each.
+Every open decision in the earlier TL pack (42 items), `docs/open-questions-c-i1.md` (54 questions), the Usage and Metering decisions (8), the usage-feed note (5) and the items that blocked the builders, with the outcome of each. **The TL's current decisions are in `docs/tl-decision-pack.md` (final); this file records what was decided and built, with the outcome of each older item.**
 
 **Status of these decisions:** decided by the orchestrator in the completion pass (LLD revision 2.179, LD-119), after a read-only analysis of each item against the code and the LLD, and an advisor review. **Not signed off by the TL.** Where an item is extreme (legal, owned by another team, or whose wrong answer leaks tenant data and has no safe default), it is left to a named person and nothing is decided here.
 
