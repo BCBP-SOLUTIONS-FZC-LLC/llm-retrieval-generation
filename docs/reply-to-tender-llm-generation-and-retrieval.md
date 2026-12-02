@@ -99,12 +99,12 @@ All four exist with these statuses, and each is final for the request that got i
 
 Answers for the parts the Worker Pool owns: the durable workflows that run generation and extraction for the API service, and the activities that call the engine. Written from the Worker Pool repository (LLD rev 0.16, `docs/lld-traceability.md`) and the engine it pins. Nothing here is a commitment or a date. Items that belong to Retrieval and Generation or Ingestion are named, not answered.
 
-Status labels: **Built** (in the Worker Pool's main tree, tested), **Staged** (built and tested, waits for an engine tag; not in the pinned build), **Position** (our view), **Not ours** (owner named), **Open**.
+Status labels: **Built** (in the Worker Pool's tree and tested; the Worker Pool is pinned to the engine tag `engine-v1.3.2`), **Position** (our view), **Not ours** (owner named), **Open**.
 
 | Item | Our answer in one line | Status |
 | --- | --- | --- |
 | Tender LLM-1 | Not ours: no classification runs in the Worker Pool | Not ours (Retrieval and Generation) |
-| Tender LLM-2 | Each section re-reads the run's principal from IAM as `llm-system`; the run is scoped to that principal | Built, the IAM headers Staged |
+| Tender LLM-2 | Each section re-reads the run's principal from IAM as `llm-system`; the run is scoped to that principal | Built |
 | Tender LLM-3 | We do not run the consumer or the forwarder | Not ours (Retrieval and Generation) |
 | Tender LLM-4 | We run no content-safety check on generated text; we verify grounding only, through the engine | Built |
 | Tender LLM-5 | Not ours | Not ours (Ingestion, Retrieval and Generation) |
@@ -116,8 +116,8 @@ Status labels: **Built** (in the Worker Pool's main tree, tested), **Staged** (b
 ### Tender LLM-2: Automation identity (the Worker Pool's part)
 
 - **Who the run is scoped to.** The run input carries `principal_id`, the user the API stored when the start route was called. The Worker Pool adds no identity of its own. Before the first stage (`check_scope`) and again **before every section**, the activity re-resolves that principal's scope through the engine. Nothing about roles or departments travels in the run input or in Temporal history (WS-2).
-- **How IAM is called.** The engine makes the IAM calls, as the principal `llm-system`, with the run's principal in the path and the tenant in `x-tenant-id`. IAM admits the Worker Pool on three read routes only (memberships, the Tender ACL check and `llm-context`). **Status:** IAM's three changes are merged and enabled in its dev, staging and production values (checked in its repositories on 1 December 2026; deployment cannot be read from a repository). The pinned engine (`engine-v1.1.0`) does not set these headers yet. The engine version that does (commit `ee759e0`, API 1.3.1; the tag `engine-v1.3.0` exists and has the same errors but not the `domain` field the Worker Pool's staged change needs; the tag to pin is not yet chosen) is built against in a staged change.
-- **What the Worker Pool does with the answer** (staged with that engine): a suspended membership or `404 member_not_found` ends the run `scope_revoked`. An IAM outage is retried and never read as "not a member". An inactive or read-only tenant ends the run `scope_revoked`. A suspended tenant whose run row is not yet paused is waited out for 600 seconds, then the run fails `tenant_suspended`. With the pinned engine today an empty scope ends the run `scope_revoked` and an IAM failure is an untyped retry.
+- **How IAM is called.** The engine makes the IAM calls, as the principal `llm-system`, with the run's principal in the path and the tenant in `x-tenant-id`. IAM admits the Worker Pool on three read routes only (memberships, the Tender ACL check and `llm-context`). **Status:** IAM's three changes are merged and enabled in its dev, staging and production values (checked in its repositories on 1 December 2026; deployment cannot be read from a repository). The pinned engine, the tag `engine-v1.3.2` (on `7d72479`), makes the IAM calls with these headers and maps IAM's answers into typed errors; the Worker Pool maps them to run outcomes as the next bullet says. Tested on the real engine against an IAM stub, not against IAM itself.
+- **What the Worker Pool does with the answer** (built): a suspended membership or `404 member_not_found` ends the run `scope_revoked`. An IAM outage is retried and never read as "not a member". An inactive or read-only tenant ends the run `scope_revoked`. A suspended tenant whose run row is not yet paused is waited out for 600 seconds, then the run fails `tenant_suspended`.
 - **What follows for Tender.** This repeats the Retrieval and Generation reply: the run is scoped to whoever the start route was called as. If Tender calls it as the automation principal, the run is scoped to that principal's grants in IAM. The Worker Pool does not change this and has no view on which identity Tender should send.
 - **Freshness.** IAM caches a membership read for up to 330 seconds, so a removal can take that long to stop a section.
 
