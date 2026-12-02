@@ -33,8 +33,8 @@ How to read it: **A** needs a TL answer. **B** are values the TL could supply th
 
 ### 5. The correlation id (TL-4, row 62)
 - **What it is:** every Gateway call carries an id that ties it to its run. Commercial accepted a "platform id". The engine sends `run:section:attempt` instead.
-- **Option on the table:** the platform id, plus a separate field of ours for `run:section:attempt`. The Worker Pool agrees in principle (its FC-3).
-- **Why it waits:** the Gateway must confirm the field name, and it needs an engine tag.
+- **Option on the table:** the platform id, plus a separate field of ours for `run:section:attempt`. The Worker Pool agrees in principle (its FC-3), and Commercial's reply of 2 December says it works for them if we send that field (they store `correlation_id` as text and do not parse it).
+- **Why it waits:** the field name is ours to choose (we own the Gateway, LD-68, and the usage record), so what remains is the TL's yes and an engine change with a new tag.
 
 ### 6. What the Gateway returns when a tenant is refused (TL-5, row 7)
 - **What it is:** a missing entitlement is a denial called `ENTITLEMENT_UNAVAILABLE`. Today every 429 is a quota refusal, which makes the Worker Pool suspend the run for up to 30 days.
@@ -51,7 +51,7 @@ How to read it: **A** needs a TL answer. **B** are values the TL could supply th
 - **TL-2, the Valkey owner for the Rate Limit Service:** name who owns it. Commercial needs a name.
 - **TL-6, was the 23 November draft sent?** Only the TL knows. If it was never sent, the reply is the first Commercial sees of those items.
 - **UF-5:** confirm that we own the right-hand side of Commercial's provider-model map (their note says Finance and Product agreed; nothing recorded shows the TL accepted). Confirm before the reply goes out.
-- **Also confirm (already decided, for the record):** the usage-feed forwarder lives in this repository (`src/usage_feed`, UF-1) and the AI team owns the Gateway allow-list API (TL-7, LD-68). The four proposals sent to Commercial (UF-2: topic `gateway-events`, event type `ModelCallCompleted`, a `usage_reported` field, `residency` kept in the record) are proposals, not agreed.
+- **Also confirm (already decided, for the record):** the usage-feed forwarder lives in this repository (`src/usage_feed`, UF-1) and the AI team owns the Gateway allow-list API (TL-7, LD-68). The four proposals sent to Commercial (UF-2: topic `gateway-events`, event type `ModelCallCompleted`, a `usage_reported` field, `residency` kept in the record) are **accepted** in Commercial's draft reply of 2 December (a draft, not sent). It adds one change we made: `backend` is never empty for embeddings.
 
 ### 9. Where the engine tag stands (decided with you, for the record)
 - `engine-v1.3.2` was cut and pushed on 2 December. The next tag, 1.5.0, follows the merge of PR #28 and the second branch. No TL action, unless the TL wants a different tag scheme.
