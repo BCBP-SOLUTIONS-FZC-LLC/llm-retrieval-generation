@@ -197,7 +197,7 @@ This is the per-call usage record the AI team sends, the topic and event it trav
 
 **Observed on a running Gateway, with stand-in models:**
 - The name came through character for character (a mixed-case name with a dot and a colon was unchanged). Other forms, such as provider prefixes with slashes, were not tested.
-- **If the provider names no model**, chat records the virtual name (`draft`) and embeddings record an empty string. Neither matches a provider id, so you would report `unmapped_model`, which is the safe outcome.
+- **If the provider names no model**, the Gateway records the virtual name (`draft`) for chat and an empty string for embeddings. **The forwarder sends the virtual name (`embed`) as `backend` for embeddings too** (rev 2.182, at Commercial's request: an empty `backend` goes to their DLQ). Neither matches a provider id, so you would report `unmapped_model`, which is the safe outcome. A span with no model name and no virtual name is not sent: it is rejected and alerted with its call id.
 - A route that renames the model does not change `backend` when the provider reports its own name. For Bedrock and rerank it does, as above.
 - Rerank carries no token count. If you need rerank reconciled, we need to know what it is billed in.
 - The Gateway's backend resource name is **not** `backend`. It exists only as a metrics label.

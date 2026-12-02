@@ -102,9 +102,10 @@ def test_an_embedding_span_has_no_completion_tokens() -> None:
     )
 
 
-def test_a_provider_that_names_no_model_gives_the_virtual_name_or_an_empty_backend() -> None:
-    """Observed: chat falls back to the request's model, embeddings come back empty (both safe:
-    neither matches a provider id, so Usage & Metering reports ``unmapped_model``)."""
+def test_a_provider_that_names_no_model_gives_the_virtual_name_as_backend() -> None:
+    """Observed: chat falls back to the request's model and embeddings come back empty. Usage &
+    Metering rejects an empty ``backend`` (it goes to their DLQ), so the virtual name stands in for
+    both; it matches no provider id, so they report ``unmapped_model``."""
     assert record_of(chat(**{"llm.model_name": "draft"})).backend == "draft"
     s = span(
         {
@@ -114,7 +115,13 @@ def test_a_provider_that_names_no_model_gives_the_virtual_name_or_an_empty_backe
             **MAPPED,
         }
     )
-    assert record_of(s).backend == ""
+    assert record_of(s).backend == "embed"
+
+
+def test_a_span_with_no_backend_and_no_virtual_name_is_rejected_never_guessed() -> None:
+    s = span({"openinference.span.kind": "EMBEDDING", "embedding.model_name": "", **MAPPED})
+    result = to_record(s)
+    assert isinstance(result, Rejected) and result.missing == ("backend",)
 
 
 def test_a_rerank_span_has_no_tokens_and_its_model_is_the_virtual_name() -> None:
