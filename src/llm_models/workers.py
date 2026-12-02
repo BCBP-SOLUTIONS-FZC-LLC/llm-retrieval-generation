@@ -17,7 +17,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 WORKFLOW_GENERATION = "GenerationWorkflow"
 WORKFLOW_EXTRACTION = "ExtractionWorkflow"
@@ -227,10 +229,17 @@ class SectionOutcome:
 
 @dataclass(frozen=True, slots=True)
 class FactView:
-    """One current document-wide fact of an artefact, as ``load_facts`` returns it (DF-1)."""
+    """One current document-wide fact of an artefact, as ``load_facts`` returns it (DF-1).
+
+    Carries what the Instruction Refiner reads (``refine_instruction``): the section that
+    established the fact (it names the conflict) and ``superseded_at``, always ``None`` here
+    because ``load_facts`` returns current facts only.
+    """
 
     fact_key: str
     value: str
+    established_by_section_id: UUID
+    superseded_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

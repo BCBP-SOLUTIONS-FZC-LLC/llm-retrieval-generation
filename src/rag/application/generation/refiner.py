@@ -23,7 +23,7 @@ from rag.application.shared.gateway import (
     ModelGateway,
 )
 from rag.domain.generation import instruction as decide
-from rag.domain.generation.facts import DocumentFact
+from rag.domain.generation.facts import FactLike
 from rag.domain.generation.instruction import RefinedInstruction
 from rag.domain.generation.refinement import principal_hash
 from rag.domain.packs.profile import PackBundle
@@ -70,7 +70,7 @@ class InstructionRefiner:
         section_text: str,
         section_type: str,
         mandatory_clauses: Iterable[str],
-        facts: Sequence[DocumentFact],
+        facts: Sequence[FactLike],
         bundle: PackBundle,
         ctx: GatewayContext,
     ) -> RefineRun | None:

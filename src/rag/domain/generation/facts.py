@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Protocol
 from uuid import UUID
 
 from rag.domain.generation.exceptions import InvariantViolation
@@ -23,6 +24,34 @@ class DocumentFact:
     established_by_section_id: UUID
     superseded_at: datetime | None = None
     created_at: datetime | None = None
+
+
+class FactLike(Protocol):
+    """What the Instruction Refiner reads of a fact.
+
+    A ``DocumentFact`` or the engine's plain ``FactView`` (``load_facts``), so the Worker Pool
+    need not build a domain row.
+    """
+
+    @property
+    def fact_key(self) -> str:
+        """The pack-declared key."""
+        ...
+
+    @property
+    def value(self) -> str:
+        """The established value."""
+        ...
+
+    @property
+    def established_by_section_id(self) -> UUID:
+        """The section that established the fact."""
+        ...
+
+    @property
+    def superseded_at(self) -> datetime | None:
+        """``None`` while the fact is current."""
+        ...
 
 
 @dataclass(slots=True)

@@ -102,9 +102,10 @@ def test_an_embedding_span_has_no_completion_tokens() -> None:
     )
 
 
-def test_a_provider_that_names_no_model_gives_the_virtual_name_or_an_empty_backend() -> None:
-    """Observed: chat falls back to the request's model, embeddings come back empty (both safe:
-    neither matches a provider id, so Usage & Metering reports ``unmapped_model``)."""
+def test_a_provider_that_names_no_model_gives_the_virtual_name_as_backend() -> None:
+    """Observed: chat falls back to the request's model and embeddings come back empty. Usage &
+    Metering rejects an empty ``backend`` (it goes to their DLQ), so the virtual name stands in for
+    both; it matches no provider id, so they report ``unmapped_model``."""
     assert record_of(chat(**{"llm.model_name": "draft"})).backend == "draft"
     s = span(
         {
@@ -114,7 +115,13 @@ def test_a_provider_that_names_no_model_gives_the_virtual_name_or_an_empty_backe
             **MAPPED,
         }
     )
-    assert record_of(s).backend == ""
+    assert record_of(s).backend == "embed"
+
+
+def test_a_span_with_no_backend_and_no_virtual_name_is_rejected_never_guessed() -> None:
+    s = span({"openinference.span.kind": "EMBEDDING", "embedding.model_name": "", **MAPPED})
+    result = to_record(s)
+    assert isinstance(result, Rejected) and result.missing == ("backend",)
 
 
 def test_a_rerank_span_has_no_tokens_and_its_model_is_the_virtual_name() -> None:
@@ -259,3 +266,23 @@ def test_a_span_with_a_non_numeric_token_count_is_rejected_not_a_500() -> None:
     bad["attributes"].append(attr("llm.token_count.prompt", "many"))
     r = post(Recorder(), export(bad))
     assert r.status_code == 200
+
+
+HLD_FIELDS = {  # Commercial HLD v0.48 §10.2 and §13: the stored usage record
+    "call_id", "tenant_id", "payer", "task_class", "capability", "correlation_id",
+    "model_profile", "backend", "tokens_in", "tokens_out", "timestamp",
+}  # fmt: skip
+HLD_TASK_CLASSES = {  # Commercial HLD v0.48 §10.2: "AI team's names"
+    "draft", "extract", "embed", "rerank", "judge", "refine-query", "refine-instruction",
+}  # fmt: skip
+
+
+def test_the_record_is_the_hlds_eleven_fields_plus_the_two_accepted_proposals() -> None:
+    assert set(record_of(chat()).as_dict()) == HLD_FIELDS | {"residency", "usage_reported"}
+
+
+def test_the_task_classes_we_send_are_the_seven_names_in_the_commercial_hld() -> None:
+    from rag.application.shared import gateway as g
+
+    sent = {v for k, v in vars(g).items() if k.startswith("TASK_") and isinstance(v, str)}
+    assert sent == HLD_TASK_CLASSES

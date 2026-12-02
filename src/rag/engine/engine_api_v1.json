@@ -1,5 +1,5 @@
 {
-  "engine_api_version": "1.5.0",
+  "engine_api_version": "1.6.0",
   "engine_types": {
     "Blocks": {
       "admit": "AdmitGeneration",
@@ -174,7 +174,7 @@
     "record_checkpoint": "(ctx: 'RunContext', section_id: 'UUID', activity_run_id: 'str', nodes: 'Sequence[tuple[str, int, int]]') -> 'None'",
     "record_coherence": "(ctx: 'RunContext', verdict: 'str', conflicts: 'Sequence[ConflictDraft]') -> 'CoherenceResult'",
     "record_facts": "(ctx: 'RunContext', facts: 'Sequence[FactDraft]') -> 'int'",
-    "refine_instruction": "(ctx: 'RunContext', *, section_text: 'str', section_type: 'str', mandatory_clauses: 'Sequence[str]', facts: 'Sequence[DocumentFact]', bundle: 'PackBundle') -> 'RefineRun | None'",
+    "refine_instruction": "(ctx: 'RunContext', *, section_text: 'str', section_type: 'str', mandatory_clauses: 'Sequence[str]', facts: 'Sequence[FactLike]', bundle: 'PackBundle') -> 'RefineRun | None'",
     "reresolve": "(ctx: 'RunContext', level: 'GrantLevel' = <GrantLevel.GENERATE: 'generate'>) -> 'ScopeSnapshot'",
     "retrieve": "(ctx: 'RunContext', query: 'str', *, section_type: 'str | None' = None, limit: 'int | None' = None) -> 'Retrieved'",
     "run_extraction": "(ctx: 'RunContext') -> 'ExtractionResult'",
@@ -205,7 +205,9 @@
       "state": "str"
     },
     "FactView": {
+      "established_by_section_id": "UUID",
       "fact_key": "str",
+      "superseded_at": "datetime | None",
       "value": "str"
     },
     "GenerationWorkflowInput": {

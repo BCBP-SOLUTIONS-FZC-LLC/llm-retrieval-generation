@@ -117,7 +117,8 @@ async def load_facts(ctx: RunContext) -> Sequence[FactView]:
         if run.is_terminal:
             raise RunTerminal
         return tuple(
-            FactView(f.fact_key, f.value) for f in await s.facts.current_facts(tx, run.artefact_id)
+            FactView(f.fact_key, f.value, f.established_by_section_id)
+            for f in await s.facts.current_facts(tx, run.artefact_id)
         )
 
     return await s.tx.run_in_tx(read, read_only=True)

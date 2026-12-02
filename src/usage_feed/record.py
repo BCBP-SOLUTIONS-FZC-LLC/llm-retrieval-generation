@@ -107,6 +107,11 @@ def to_record(span: dict[str, Any]) -> UsageRecord | Rejected | None:
         return Rejected(missing or ("endTimeUnixNano",), str(attrs.get("call.id") or ""))
     backend = next((str(attrs[n]) for n in MODEL_NAME_ATTRS if n in attrs), "")
     virtual = _virtual_name(attrs, backend)
+    # An embedding span can carry no model name; Usage & Metering rejects an empty `backend`, so
+    # the virtual name stands in (as chat already does). With neither, there is nothing to send.
+    backend = backend or virtual
+    if not backend:
+        return Rejected(("backend",), str(attrs["call.id"]))
     prompt = attrs.get("llm.token_count.prompt")
     return UsageRecord(
         call_id=str(attrs["call.id"]),

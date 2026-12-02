@@ -35,6 +35,7 @@ async def test_load_facts_returns_current_facts_and_drops_superseded_ones(db: Db
         )
         got = await load_facts(ctx)
         assert [(f.fact_key, f.value) for f in got] == [("client", "Acme"), ("year", "2027")]
+        assert all(f.established_by_section_id == s1 and f.superseded_at is None for f in got)
         # a regeneration: record_facts supersedes the old value of the key
         await documents.record_facts(ctx, [documents.FactDraft("client", "Acme Ltd", s1)])
         got = await load_facts(ctx)

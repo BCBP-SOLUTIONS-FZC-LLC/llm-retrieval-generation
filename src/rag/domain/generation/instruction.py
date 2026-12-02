@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from rag.domain.generation.facts import DocumentFact
+from rag.domain.generation.facts import FactLike
 from rag.domain.shared.enums import (
     ConflictResolution,
     InstructionType,
@@ -102,7 +102,7 @@ def _norm(value: str) -> str:
 
 
 def validate_conflict(
-    claimed: Mapping[str, Any] | None, facts: Sequence[DocumentFact]
+    claimed: Mapping[str, Any] | None, facts: Sequence[FactLike]
 ) -> FactConflictFinding | None:
     """Believe a claimed conflict only where the key is an established, current fact and differs.
 
@@ -126,7 +126,7 @@ def validate_conflict(
 
 
 def parse(
-    raw: str, completion_text: str, version: str, facts: Sequence[DocumentFact]
+    raw: str, completion_text: str, version: str, facts: Sequence[FactLike]
 ) -> RefinedInstruction:
     """Validate the model's JSON; ``ValueError`` where unusable (the caller then degrades)."""
     body = json.loads(completion_text)

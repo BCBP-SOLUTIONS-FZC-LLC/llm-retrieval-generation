@@ -91,7 +91,7 @@ Thank you for the note. We cannot fill the table yet, and below we say exactly w
 `backend` is the model name the Gateway records for the call, copied character for character. It is not the Gateway's own route name. Where it comes from depends on the provider:
 
 - **Bedrock (chat and embeddings):** Bedrock's answer carries no model name, so the Gateway records the model id configured on the route. `backend` is therefore exactly the Bedrock model id (or inference-profile id) we put in the route. We read this from the Gateway's own source at the version we run. We have not yet run it against Bedrock.
-- **Providers that report the model in their answer (OpenAI-style):** the name the provider reported. We observed this on a running Gateway with stand-in models: a name with mixed case, a dot and a colon came through unchanged. Names with slashes or provider prefixes were not tested. If the provider names no model, a chat call records our own virtual model name (for example `draft`) and an embedding call records an empty string. Neither matches a provider id, so you would report `unmapped_model`, which we think is the right outcome.
+- **Providers that report the model in their answer (OpenAI-style):** the name the provider reported. We observed this on a running Gateway with stand-in models: a name with mixed case, a dot and a colon came through unchanged. Names with slashes or provider prefixes were not tested. If the provider names no model, a chat call records our own virtual model name (for example `draft`); an embedding call records an empty string on the span, and the forwarder then sends our virtual name (`embed`) as `backend` so it is never empty (rev 2.182). Neither matches a provider id, so you would report `unmapped_model`, which we think is the right outcome.
 - **Rerank:** the model name configured on the route, or our virtual name `rerank` when none is configured. The Gateway version we run sends rerank to a Cohere-style backend, not through Bedrock, and rerank carries no token count.
 
 So a route that renames the model changes `backend` for Bedrock and for rerank, and does not for a provider that reports its own name.
@@ -110,7 +110,7 @@ So a route that renames the model changes `backend` for Bedrock and for rerank, 
 | `cohere.*` | Not in your proposed tier table, where embeddings and rerank are self-hosted models, not provider-billed. The Gateway version we run has no Bedrock rerank route, so any rerank would go to a Cohere-style backend. Please say which of your rows rerank belongs to |
 | **Inference profiles** | Not decided. If we configure an inference-profile id, `backend` carries that id exactly as configured (a profile id such as `apac.anthropic.…`, or the whole ARN if we configure an ARN), so those ids would need adding to your map. Which, if any, we use is for us to settle: a tenant with strict data residency is never served from another region, so a cross-region profile depends on the regions it spans |
 | **Legacy ids** | None. The service has never been deployed, so no month you will reconcile contains any of our traffic |
-| **One-to-one** | One Bedrock id configured on a route gives one `backend`, copied exactly, by construction. The exceptions are providers that report no model (our virtual name, or an empty string for embeddings) and rerank, and they should show as unmapped. Your map shape (many provider ids to one backend) fits |
+| **One-to-one** | One Bedrock id configured on a route gives one `backend`, copied exactly, by construction. The exceptions are providers that report no model (our virtual name, also for embeddings since rev 2.182) and rerank, and they should show as unmapped. Your map shape (many provider ids to one backend) fits |
 
 **Why the eight families are pending.** The values depend on which exact model ids go in the Gateway's production routes, which Product has not yet decided, and on which models are available in the region, which needs AWS access we do not have yet. They no longer depend on seeing what Bedrock returns: the Gateway records the id we configure. When the routes exist we will send each value, and confirm with a real Bedrock call that the span shows the configured id.
 
@@ -188,7 +188,7 @@ This is the per-call usage record the AI team sends, the topic and event it trav
 
 ### What `backend` is
 
-`backend` is the model name the Gateway records for the call, taken from the span attribute `llm.model_name` (chat), `embedding.model_name` (embeddings) or `reranker.model_name` (rerank).
+`backend` is the model name the Gateway records for the call (and, where it records none, our virtual name), taken from the span attribute `llm.model_name` (chat), `embedding.model_name` (embeddings) or `reranker.model_name` (rerank).
 
 **From the Gateway's own source, at the version we run:**
 - **Bedrock chat and embeddings:** Bedrock's answer carries no model name, so the recorded name is the model id set on the route (the route's override, or our virtual name when none). `backend` is therefore exactly the Bedrock model id or inference-profile id we configure, or the whole ARN if we configure an ARN.
@@ -197,7 +197,7 @@ This is the per-call usage record the AI team sends, the topic and event it trav
 
 **Observed on a running Gateway, with stand-in models:**
 - The name came through character for character (a mixed-case name with a dot and a colon was unchanged). Other forms, such as provider prefixes with slashes, were not tested.
-- **If the provider names no model**, chat records the virtual name (`draft`) and embeddings record an empty string. Neither matches a provider id, so you would report `unmapped_model`, which is the safe outcome.
+- **If the provider names no model**, the Gateway records the virtual name (`draft`) for chat and an empty string for embeddings. **The forwarder sends the virtual name (`embed`) as `backend` for embeddings too** (rev 2.182, at Commercial's request: an empty `backend` goes to their DLQ). Neither matches a provider id, so you would report `unmapped_model`, which is the safe outcome. A span with no model name and no virtual name is not sent: it is rejected and alerted with its call id.
 - A route that renames the model does not change `backend` when the provider reports its own name. For Bedrock and rerank it does, as above.
 - Rerank carries no token count. If you need rerank reconciled, we need to know what it is billed in.
 - The Gateway's backend resource name is **not** `backend`. It exists only as a metrics label.
@@ -210,7 +210,8 @@ We run the Gateway with the settings that keep the caller's request id and the t
 
 ### Behaviour you can rely on
 
-- A span with no `call.id`, `tenant.id` or `payer` produces no record and an alert line with the call id and the field names, never a value.
+- A span with no `call.id`, `tenant.id` or `payer`, or with neither a model name nor a virtual name for `backend`, produces no record and an alert line with the call id and the field names, never a value.
+- `call_id` is the caller's request id passed through unchanged **only where the Gateway routes set `preserveXRequestID`** (`deploy/usage-feed/aigw-usage.yaml` does; the production routes do not exist yet).
 - A publish failure is retried by the collector's queue, so a record is delayed, not lost, while the queue lasts.
 - The forwarder is stateless. It writes nothing but the topic.
 

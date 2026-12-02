@@ -43,7 +43,7 @@ from rag.application.verification.verify import (
     VerifySection,
 )
 from rag.application.workflows.ports import PrincipalDirectory
-from rag.domain.generation.facts import DocumentFact
+from rag.domain.generation.facts import FactLike
 from rag.domain.generation.prompt import ComposedPrompt, PromptChunk
 from rag.domain.generation.prompt import compose_prompt as _compose
 from rag.domain.packs.profile import PackBundle
@@ -360,7 +360,7 @@ async def refine_instruction(
     section_text: str,
     section_type: str,
     mandatory_clauses: Sequence[str],
-    facts: Sequence[DocumentFact],
+    facts: Sequence[FactLike],
     bundle: PackBundle,
 ) -> RefineRun | None:
     """The Instruction Refiner for a regeneration run (flag-gated, ``None`` where it is off).
