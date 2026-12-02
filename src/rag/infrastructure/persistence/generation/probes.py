@@ -48,9 +48,11 @@ class PgStoreProbe:
 class CorpusTenderGate:
     """``TenderGate``: a tender with ``tender_closed_at`` takes no new work (COL-14, ART-7).
 
-    Reads ``llm_corpus`` ``FOR SHARE`` in its own transaction (a transaction cannot span the two
-    instances), so a close that commits afterwards is caught by the archive consumer, which
-    makes the artefact read-only (ART-7) and lets a run in flight complete.
+    A plain read of ``llm_corpus`` in its own transaction (a transaction cannot span the two
+    instances, so no lock could hold across the artefact write, and the worker's ``rag_activity``
+    role has SELECT only on ``collections``: a row lock needs UPDATE). A close that commits
+    afterwards is caught by the archive consumer, which makes the artefact read-only (ART-7) and
+    lets a run in flight complete (COL-14, rev 2.181).
     """
 
     def __init__(self, corpus_tx: TransactionRunner) -> None:
@@ -62,7 +64,7 @@ class CorpusTenderGate:
         async def closed(tx: TxHandle) -> bool:
             row = await tx.fetchval(
                 "SELECT 1 FROM collections WHERE tender_id = $1 AND tender_closed_at IS NOT NULL "
-                "LIMIT 1 FOR SHARE",
+                "LIMIT 1",
                 tender_id,
             )
             return row is not None
@@ -76,7 +78,7 @@ class CorpusTenderGate:
         async def closed(tx: TxHandle) -> bool:
             row = await tx.fetchval(
                 "SELECT 1 FROM collections WHERE id = ANY($1::uuid[]) "
-                "AND tender_closed_at IS NOT NULL LIMIT 1 FOR SHARE",
+                "AND tender_closed_at IS NOT NULL LIMIT 1",
                 list(collection_ids),
             )
             return row is not None

@@ -36,6 +36,7 @@ from rag.engine.context import EngineServices, RunContext, run_scope
 from rag.engine.documents import (
     ConflictDraft,
     FactDraft,
+    load_facts,
     mint_document_version,
     record_checkpoint,
     record_coherence,
@@ -74,7 +75,7 @@ from rag.engine.sections import (
 )
 from rag.infrastructure.persistence.generation.engine import OutlineEntry
 
-ENGINE_API_VERSION = "1.4.0"
+ENGINE_API_VERSION = "1.5.0"
 
 __all__ = [
     "ENGINE_API_VERSION",
@@ -123,6 +124,7 @@ __all__ = [
     "fail_run",
     "fail_section",
     "gateway_context",
+    "load_facts",
     "load_pack",
     "load_section_text",
     "mint_document_version",

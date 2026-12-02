@@ -60,7 +60,7 @@ The hide settings leave one attribute on a rerank span, `reranker.query`; the co
 
 ### Go-live order, and why it matters
 
-The forwarder rejects any span without a `payer`. The Worker Pool's current engine release sends no `x-payer`, and the release that does is not tagged; the change is uncommitted here. If the feed went live today, **every long-form call would produce an alert line and no record. That is silent under-billing.** The order is:
+The forwarder rejects any span without a `payer`. The Worker Pool's current engine release sends no `x-payer`, and no tag carries it yet: `x-payer` is in the code from engine 1.3.1 (`ee759e0`, on `origin/main`), but the only tag past 1.1.0 is `engine-v1.3.0`, which does not send it (checked: `git show engine-v1.3.0:src/rag/infrastructure/gateway/client.py`). If the feed went live today, **every long-form call would produce an alert line and no record. That is silent under-billing.** The order is:
 1. Commit and merge the `x-payer` work.
 2. Cut the engine tag; the Worker Pool re-pins to it.
 3. Only then switch the feed on.

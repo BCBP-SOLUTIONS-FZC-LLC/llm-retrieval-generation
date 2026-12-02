@@ -12,7 +12,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID, uuid4
 
-from llm_models.workers import CoherenceResult, MintedVersion
+from llm_models.workers import CoherenceResult, FactView, MintedVersion
 from rag.application.events.contracts import ArtefactRegenerated, build_event, tender_subject
 from rag.application.shared.ports import TxHandle
 from rag.application.workflows.common import recipients_of
@@ -99,6 +99,28 @@ async def record_facts(ctx: RunContext, facts: Sequence[FactDraft]) -> int:
         return written
 
     return await s.tx.run_in_tx(work)
+
+
+async def load_facts(ctx: RunContext) -> Sequence[FactView]:
+    """The artefact's current facts, superseded ones excluded, for stage 2's prompts (WP-16, §9).
+
+    Read in the run's tenant (another tenant's run is ``RunGone``). A terminal run raises
+    ``RunTerminal`` exactly as ``record_facts`` does; the LLD does not say whether a read of a
+    terminal run is allowed, so this mirrors the write. No row lock: nothing is written.
+    """
+    s = ctx.services
+
+    async def read(tx: TxHandle) -> tuple[FactView, ...]:
+        run = await s.runs.get_run(tx, ctx.run_id)
+        if run is None:
+            raise RunGone
+        if run.is_terminal:
+            raise RunTerminal
+        return tuple(
+            FactView(f.fact_key, f.value) for f in await s.facts.current_facts(tx, run.artefact_id)
+        )
+
+    return await s.tx.run_in_tx(read, read_only=True)
 
 
 async def record_coherence(
