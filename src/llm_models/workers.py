@@ -226,6 +226,14 @@ class SectionOutcome:
 
 
 @dataclass(frozen=True, slots=True)
+class FactView:
+    """One current document-wide fact of an artefact, as ``load_facts`` returns it (DF-1)."""
+
+    fact_key: str
+    value: str
+
+
+@dataclass(frozen=True, slots=True)
 class MintedVersion:
     """The document version ``mint_document_version`` wrote, for ``complete_run``."""
 

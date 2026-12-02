@@ -239,6 +239,10 @@ class PgEngineRepository:
             dump_json(state),
         )
 
+    async def delete_checkpoints(self, tx: Conn, section_id: UUID) -> None:
+        """A completed section's inspection rows go with its completion (LLD 4.5.6, GC-3)."""
+        await tx.execute("DELETE FROM graph_checkpoints WHERE section_id = $1", section_id)
+
     async def stored_instruction(self, tx: Conn, run_id: UUID) -> str | None:
         """The reviewer's words of an A-5 run, read back from its stored input (P0-4)."""
         value = await tx.fetchval(

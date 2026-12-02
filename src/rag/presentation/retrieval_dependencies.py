@@ -88,7 +88,7 @@ def build_retrieval_services(
         enabled=settings.refiner_query_enabled,
         deadline_seconds=settings.refiner_query_deadline_ms / 1000,
         observer=observer,
-        principal_hash_salt=settings.principal_hash_salt,
+        principal_hash_salt=settings.principal_hash_salt.get_secret_value(),
     )
     pipeline = RetrievalPipeline(
         provider,
@@ -120,7 +120,7 @@ def build_retrieval_services(
         generation_tx,
         PgRetrievalSetRepository(),
         PgQueryRefinementRepository(),
-        principal_hash_salt=settings.principal_hash_salt,
+        principal_hash_salt=settings.principal_hash_salt.get_secret_value(),
     )
     return RetrievalServices(
         search=SearchDocuments(pipeline, recorder),

@@ -41,6 +41,7 @@ Not constructed here. `platform-fastapicommon` records `platform_http_*` and bui
 | `failure_policy_total` | counter | `declared_policy` | Sections whose combined verdict was not a plain surface, by the pack-declared policy (`block` or `flag`). Nothing is blocked: the answer is stored and returned either way (label was `action`, renamed 2026-11-18) |
 | `completeness_item_missed_total` | counter | `section_type`, `item` | A mandatory completeness item missed |
 | `gap_marker_total` | counter | — | Gap claims |
+| `coherence_conflict_total` | counter | `fact_key` (pack-declared key, never document text) | A NEW fact conflict row written by `record_coherence` (LLD 16.2); an already-open conflict is not counted. Installed at `build_generation_observer`, so it runs in the API and, via `build_engine`, in the Worker Pool |
 | `tokens_total` | counter | `task_class`, `model_profile`, `capability` | Tokens reported by the Gateway |
 | `delivery_state_total` | counter | `delivery` (`delivered`, `disconnected`, `not_applicable`) | How a streamed answer ended |
 | `idempotent_replay_total` | counter | — | An `Idempotency-Key` replay |

@@ -1,5 +1,5 @@
 {
-  "engine_api_version": "1.4.0",
+  "engine_api_version": "1.5.0",
   "engine_types": {
     "Blocks": {
       "admit": "AdmitGeneration",
@@ -167,6 +167,7 @@
     "fail_run": "(ctx: 'RunContext', reason: 'str', stage: 'str | None' = None) -> 'bool'",
     "fail_section": "(ctx: 'RunContext', section_id: 'UUID', reason: 'str') -> 'SectionOutcome'",
     "gateway_context": "(ctx: 'RunContext', section_ref: 'str' = 'run', attempt: 'int' = 1, capability: 'str' = '') -> 'GatewayContext'",
+    "load_facts": "(ctx: 'RunContext') -> 'Sequence[FactView]'",
     "load_pack": "(ctx: 'RunContext') -> 'PackBundle'",
     "load_section_text": "(ctx: 'RunContext', section_id: 'UUID') -> 'str'",
     "mint_document_version": "(ctx: 'RunContext') -> 'MintedVersion'",
@@ -202,6 +203,10 @@
       "evidence_tier": "str | None",
       "refusal_reason": "str | None",
       "state": "str"
+    },
+    "FactView": {
+      "fact_key": "str",
+      "value": "str"
     },
     "GenerationWorkflowInput": {
       "artefact_id": "str",

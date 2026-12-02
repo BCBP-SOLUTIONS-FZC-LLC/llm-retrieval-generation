@@ -74,7 +74,7 @@ class TenderGate(Protocol):
     """COL-14: a closed tender takes no new generation work."""
 
     async def require_open(self, tender_id: UUID) -> None:
-        """Raises ``DomainError(TENDER_CLOSED)``; reads ``collections`` ``FOR SHARE``."""
+        """Raises ``DomainError(TENDER_CLOSED)``; a plain read of ``collections`` (COL-14)."""
         ...
 
     async def require_collections_open(self, collection_ids: Sequence[UUID]) -> None:

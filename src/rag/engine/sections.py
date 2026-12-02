@@ -258,6 +258,7 @@ async def save_section(ctx: RunContext, section_id: UUID, draft: SectionDraft) -
         await s.writes.insert_completion(tx, CompletionRows(None, sv, report, claims, check))
         section.complete(sv.id)
         await s.engine.save_section_state(tx, section)
+        await s.engine.delete_checkpoints(tx, section.id)  # swept on completion (LLD 4.5.6)
         done, total = await s.runs.count_sections(tx, run.artefact_id)
         await s.events.publish(
             tx,

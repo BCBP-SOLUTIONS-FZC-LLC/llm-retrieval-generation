@@ -52,17 +52,13 @@ The hide settings leave one attribute on a rerank span, `reranker.query`; the co
 
 ### Decisions for the TL
 
-1. **Where the forwarder lives.** It is a new deployable in a repository meant to hold one. It is in this repository by default (`src/usage_feed/`, `deploy/usage-feed/`). Moving it is easy now and harder later.
-2. **Four proposals to Commercial:** topic `gateway-events` (so their queue is `gateway-usage-q`, the name in their note, which their own HLD never defines), event type `ModelCallCompleted`, an added field `usage_reported`, and `residency` kept in the record.
-3. **The correlation id for long-form calls:** the platform id with `run:section:attempt` in a separate field, as proposed, or not.
-4. **Inference profiles.** Our own rule is that a strict-residency tenant never falls back to another region, so a cross-region profile may conflict with it. Which, if any, we use is for the TL to settle with Product.
-5. **Ownership of the right-hand side of Commercial's map.** Their note says Finance and Product agreed we own it. Nothing recorded shows the TL accepted it. Please confirm before Part 2 goes to Commercial.
+Moved to `docs/tl-decision-pack.md` (final), section A item 8 and section D: the forwarder's location, the four proposals to Commercial, the correlation id, inference profiles against strict residency, and who owns the right-hand side of Commercial's map.
 
 ### Go-live order, and why it matters
 
-The forwarder rejects any span without a `payer`. The Worker Pool's current engine release sends no `x-payer`, and the release that does is not tagged; the change is uncommitted here. If the feed went live today, **every long-form call would produce an alert line and no record. That is silent under-billing.** The order is:
-1. Commit and merge the `x-payer` work.
-2. Cut the engine tag; the Worker Pool re-pins to it.
+The forwarder rejects any span without a `payer`. The Worker Pool's current engine release sends no `x-payer`, and no tag carries it yet: `x-payer` is in the code from engine 1.3.1 (`ee759e0`, on `origin/main`), but the only tag past 1.1.0 is `engine-v1.3.0`, which does not send it (checked: `git show engine-v1.3.0:src/rag/infrastructure/gateway/client.py`). If the feed went live today, **every long-form call would produce an alert line and no record. That is silent under-billing.** The order is:
+1. ~~Commit and merge the `x-payer` work~~ (done: it is on `origin/main`).
+2. ~~Cut the engine tag~~ (done 2 December: `engine-v1.3.2`); the Worker Pool re-pins to it.
 3. Only then switch the feed on.
 
 We did not loosen the rule: a record without a payer cannot be billed correctly.

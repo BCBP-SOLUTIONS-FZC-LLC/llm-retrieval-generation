@@ -12,7 +12,7 @@ from typing import Annotated, Self
 from uuid import UUID
 
 from fastapicommon.config import PlatformSettings
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 
 COLLECTION_NAMESPACE_DEFAULT = "8d9d8e69-7546-4011-bf89-15ef4c822386"
 
@@ -63,16 +63,18 @@ class Settings(PlatformSettings):
     provenance_excerpt_chars: PosInt = 240
     completeness_partial_threshold: Unit = 0.70
     # The nine settings below (to replica_lag_window_seconds) are declared and read by nothing in
-    # this service (docs/remaining-work.md row 41). They stay: six are LLD 17 variables the
-    # Worker Pool reads from this contract (docs/worker-pool-contract.md), and a setting removed
-    # here would make the Pool's configuration disagree with the LLD.
-    fanout_max_per_document: PosInt = 5  # read by the Worker Pool (WP-7, worker-pool-contract.md)
-    activity_start_to_close_seconds: PosInt = 600  # read by the Worker Pool (WP-13, same contract)
-    activity_heartbeat_seconds: PosInt = 30  # read by the Worker Pool (WP-13, same contract)
-    activity_max_attempts: PosInt = 3  # read by the Worker Pool (WP-13, same contract)
-    fanout_max_per_tenant: PosInt = 10  # read by the Worker Pool (WP-7, worker-pool-contract.md)
-    # Declared for the Worker Pool, but no owner yet: WP-14 / LLD 20 OQ-48 say the cross-tenant
-    # bound is nobody's. Read by nothing until OQ-48 names one.
+    # this service (docs/remaining-work.md row 41). They stay as the LLD 17 variables. The Worker
+    # Pool does NOT read the first six from the environment: its `tuning.py` holds the same
+    # values as constants (its ADR-0004), so changing one here changes nothing there. Only
+    # `FANOUT_MAX_GLOBAL` is an environment variable of the Worker Pool (its chart sets it to the
+    # fleet cap per queue, WP-14, built there).
+    fanout_max_per_document: PosInt = 5  # a constant in the Worker Pool's tuning.py (WP-7)
+    activity_start_to_close_seconds: PosInt = 600  # a constant in the Worker Pool (WP-13)
+    activity_heartbeat_seconds: PosInt = 30  # a constant in the Worker Pool (WP-13)
+    activity_max_attempts: PosInt = 3  # a constant in the Worker Pool (WP-13)
+    fanout_max_per_tenant: PosInt = 10  # enforced by the Worker Pool's TenantSlots, per queue
+    # The cross-tenant bound (WP-14) is built in the Worker Pool as FANOUT_MAX_GLOBAL, a fleet cap
+    # per queue; this copy is read by nothing here.
     fanout_max_global: PosInt = 100
     review_gate_days: PosInt = 30
     conflict_report_max: PosInt = (
@@ -225,7 +227,7 @@ class Settings(PlatformSettings):
     # the unsalted hash of tenant and principal (a deployment that sets none is no worse than
     # before); set, the hash is a keyed HMAC, so a cohort can still be counted but a principal
     # cannot be re-identified from the table alone. Never log it.
-    principal_hash_salt: str = ""
+    principal_hash_salt: SecretStr = SecretStr("")  # a secret (QR-3): never shown in a repr or dump
     # Completion-pass settings (rev 2.179), each a design default and not an LLD §17 variable.
     # #5: the Valkey socket connect and read timeout, so a hung cache is a miss in milliseconds, not
     # the request timeout. Must stay far below ``request_timeout_seconds``.
