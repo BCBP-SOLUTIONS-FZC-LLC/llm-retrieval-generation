@@ -12,7 +12,7 @@ from typing import Annotated, Self
 from uuid import UUID
 
 from fastapicommon.config import PlatformSettings
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 
 COLLECTION_NAMESPACE_DEFAULT = "8d9d8e69-7546-4011-bf89-15ef4c822386"
 
@@ -227,7 +227,7 @@ class Settings(PlatformSettings):
     # the unsalted hash of tenant and principal (a deployment that sets none is no worse than
     # before); set, the hash is a keyed HMAC, so a cohort can still be counted but a principal
     # cannot be re-identified from the table alone. Never log it.
-    principal_hash_salt: str = ""
+    principal_hash_salt: SecretStr = SecretStr("")  # a secret (QR-3): never shown in a repr or dump
     # Completion-pass settings (rev 2.179), each a design default and not an LLD §17 variable.
     # #5: the Valkey socket connect and read timeout, so a hung cache is a miss in milliseconds, not
     # the request timeout. Must stay far below ``request_timeout_seconds``.

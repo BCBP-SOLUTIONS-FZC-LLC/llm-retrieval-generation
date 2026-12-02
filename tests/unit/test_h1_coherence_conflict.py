@@ -90,3 +90,12 @@ def test_an_unsafe_or_overlong_fact_key_is_counted_as_other() -> None:
     finally:
         gm.set_coherence_conflict_hook(None)
     assert seen == ["price.total", "other", "other", "other", "other"]
+
+
+def test_the_principal_hash_salt_is_a_secret_in_a_repr(monkeypatch: Any) -> None:
+    from rag.infrastructure.config import Settings
+
+    monkeypatch.setenv("PRINCIPAL_HASH_SALT", "s3cr3t-value")
+    s = Settings()
+    assert "s3cr3t-value" not in repr(s) and "s3cr3t-value" not in str(s.model_dump())
+    assert s.principal_hash_salt.get_secret_value() == "s3cr3t-value"

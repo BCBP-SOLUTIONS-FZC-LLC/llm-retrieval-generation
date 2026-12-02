@@ -147,7 +147,7 @@ def build_workflow_services(
         enabled=settings.refiner_instruction_enabled,
         deadline_seconds=settings.refiner_instruction_deadline_ms / 1000,
         observer=retrieval.observer,
-        principal_hash_salt=settings.principal_hash_salt,
+        principal_hash_salt=settings.principal_hash_salt.get_secret_value(),
     )
     return WorkflowServices(
         client=client,
