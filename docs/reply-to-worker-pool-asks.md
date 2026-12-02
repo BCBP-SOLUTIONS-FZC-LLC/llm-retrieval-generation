@@ -112,3 +112,14 @@ A new failure reason is a migration of the `run_failure_reason` type plus a taxo
 - Say whether a read of a terminal run in `load_facts` should be allowed (item 3).
 - Say whether you want `PRINCIPAL_HASH_SALT` as a `SecretStr` (item 16).
 - Diff `reply-to-tender-llm-generation-and-retrieval.md` after #28 merges (section 4).
+
+## Follow-up: your notes of 2 December (`docs/outbound-notes.md`)
+
+- **FC-18 (`refine_instruction` reads fields `FactView` lacks): built, engine 1.6.0, not in a tag yet.** You are right: the refiner reads `superseded_at` and, to name a conflict, `established_by_section_id` (`domain/generation/instruction.py`, `application/generation/refiner.py`). We took your second option: `load_facts` returns the richer `FactView(fact_key, value, established_by_section_id, superseded_at)` (`superseded_at` is always `None`, current facts only), and `refine_instruction` accepts it directly through a structural `FactLike`, so you build no domain row. Test: `tests/unit/test_i4_factview_in_the_refiner.py` (failed first), plus `tests/repository/test_i1_load_facts.py`. Additive, so 1.5.0 callers keep working except that code which constructs a `FactView` itself needs the new field (you only receive it). The tag is `engine-v1.6.0` once the change merges.
+- **A completed section needs no checkpoint row: confirmed.** The table is a write-only diagnostic record (LLD §4.5.6, GC-3), and `save_section` deletes a section's rows at completion. Writing one only for a section that does not complete matches that.
+- **FC-5 (corpus login reads `tender_departments`): confirmed.** The table and its grants are in `migrations/corpus/0004`; no later migration changes them.
+- **Items 1 to 5 of your engine note:** `load_facts` (built), the typed permission error (blocked: the shared `pgcommon` needs `is_insufficient_privilege`), `CONTENT_CHECK_FAILED` (blocked on Tender), the tags (`engine-v1.5.0` cut), and FC-12 (fixed by reading without a lock): all answered above.
+- **FC-1, FC-2, FC-3, FC-6, FC-8, FC-9, FC-11:** answered in sections 1 to 4 above. FC-6: a resume goes to the run's own `workflow_id`, so it reaches the extraction workflow for an extraction run.
+- **Model Gateway: a distinct capacity signal.** We run the Gateway (LD-68) and do not know of a distinct capacity refusal in Agent Router v1.2.0; we have not checked its source for one, so we cannot say whether one is planned. We will look when load shedding is designed and tell you.
+- **IAM: the one reply you owe** (the workers read `TenantStateChanged` only through our consumer on `membership-rag-q`) is yours to send; it matches our design (the queue is still proposed, deferred with AWS provisioning).
+- **Platform items** (network policy labels, UI sign-in, names, burn-rate alerts) are not ours.
