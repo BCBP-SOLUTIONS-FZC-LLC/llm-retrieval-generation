@@ -52,21 +52,22 @@ class MarkVersionsSuperseded:
 
 @dataclass(frozen=True, slots=True)
 class PurgeResult:
-    """Outcome of a purge: the artefacts removed and the S3 clean-up that did not complete."""
+    """Outcome of a purge: the artefacts removed and the S3 objects deleted."""
 
     artefact_ids: tuple[UUID, ...]
     s3_deleted: int
-    s3_failed: bool
 
 
 @dataclass(frozen=True, slots=True)
 class PurgeArtefacts:
     """ART-9: ``TenderPurged`` (one tender) or a tenant purge (``tender_id=None``, EVT-15).
 
-    One transaction per call: one ``llm.artefact.purged`` chain entry per artefact, then the
-    delete with constraints deferred. The chain deletes nothing (AC-6). S3 objects are deleted
-    after the commit; a failure there is reported, not raised, because the orphan sweep (21.2)
-    removes what it leaves and the database erasure has already happened.
+    The S3 objects go **first**, then one transaction writes one ``llm.artefact.purged`` chain
+    entry per artefact and deletes the rows with constraints deferred. The chain deletes nothing
+    (AC-6). An S3 failure raises before anything is erased, so the event is redelivered and the
+    whole purge repeats (deleting an object twice is harmless). Deleting the rows first would
+    leave a failed S3 clean-up with nothing to enumerate on redelivery, and the orphan sweep
+    skips a tenant that has no artefact row, so the objects would stay for good.
     """
 
     tx: TransactionRunner
@@ -97,6 +98,13 @@ class PurgeArtefacts:
             )
             await self.canceller.cancel(live, reason)
 
+        deleted = 0
+        first = await self.tx.run_in_tx(
+            lambda tx: self.purge.list_artefacts_for_purge(tx, tenant_id, tender_id),
+            read_only=True,
+        )
+        deleted += await self._delete_objects(tenant_id, tender_id, [a.id for a in first])
+
         async def work(tx: TxHandle) -> list[UUID]:
             artefacts = await self.purge.list_artefacts_for_purge(tx, tenant_id, tender_id)
             now = self.clock.now()
@@ -123,17 +131,24 @@ class PurgeArtefacts:
             return ids
 
         ids = await self.tx.run_in_tx(work)
-        deleted, failed = 0, False
-        try:
-            if tender_id is None:
-                deleted = await self.store.delete_prefix(tenant_id)
-            else:
-                for artefact_id in ids:
-                    deleted += await self.store.delete_prefix(tenant_id, artefact_id)
-        except Exception:  # noqa: BLE001 - the sweep reclaims; the DB erasure already committed
-            log.exception("s3_delete_after_purge_failed")  # the orphan sweep removes the objects
-            failed = True
-        return PurgeResult(tuple(ids), deleted, failed)
+        # An artefact created between the listing and the commit: its objects go too, and a
+        # failure still raises (the event is redelivered, and the audit entry is idempotent).
+        if tender_id is not None:  # a tenant purge already removed the whole tenant prefix
+            known = {a.id for a in first}
+            late = [i for i in ids if i not in known]
+            deleted += await self._delete_objects(tenant_id, tender_id, late)
+        return PurgeResult(tuple(ids), deleted)
+
+    async def _delete_objects(
+        self, tenant_id: UUID, tender_id: UUID | None, artefact_ids: list[UUID]
+    ) -> int:
+        """The S3 prefixes of the scope: the tenant's whole prefix, or one per artefact."""
+        if tender_id is None:
+            return await self.store.delete_prefix(tenant_id)
+        deleted = 0
+        for artefact_id in artefact_ids:
+            deleted += await self.store.delete_prefix(tenant_id, artefact_id)
+        return deleted
 
 
 @dataclass(frozen=True, slots=True)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from uuid import UUID, uuid4
 
+import pytest
 from tests.support_generation import (
     NOW,
     TENANT,
@@ -63,7 +64,7 @@ async def test_tender_purge_audits_each_artefact_then_deletes_then_clears_s3() -
     assert audit.first_break(chain.entries) is None
     # S3 after commit, one prefix per artefact
     assert {x for _, x in store.deleted} == {a.id, b.id}
-    assert (result.s3_deleted, result.s3_failed) == (2, False)
+    assert result.s3_deleted == 2
 
 
 class RecordingCanceller:
@@ -127,17 +128,18 @@ async def test_tenant_purge_covers_free_standing_answers_and_clears_the_tenant_p
     assert store.deleted == [(TENANT, None)]
 
 
-async def test_s3_failure_after_commit_is_reported_not_raised() -> None:
-    """The DB erasure committed; the orphan sweep removes the leftover objects."""
+async def test_s3_failure_raises_before_anything_is_erased_so_the_event_is_redelivered() -> None:
+    """Objects go first: a failed S3 delete leaves the rows, so a redelivery can finish the job."""
     uc, repo, chain, _ = purge_uc([make_artefact()], FakeStore(fail_delete=True))
-    result = await uc.execute(
-        tenant_id=TENANT,
-        tender_id=TENDER,
-        event_id=uuid4(),
-        service_account_id=SERVICE_ACCOUNT,
-        reason="tender_purged",
-    )
-    assert result.s3_failed and repo.artefacts == [] and len(chain.entries) == 1
+    with pytest.raises(RuntimeError, match="s3 down"):
+        await uc.execute(
+            tenant_id=TENANT,
+            tender_id=TENDER,
+            event_id=uuid4(),
+            service_account_id=SERVICE_ACCOUNT,
+            reason="tender_purged",
+        )
+    assert len(repo.artefacts) == 1 and chain.entries == []
 
 
 async def test_purge_is_idempotent_for_a_redelivered_event() -> None:

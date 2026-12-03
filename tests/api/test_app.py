@@ -121,6 +121,39 @@ def test_unknown_residency_is_strict(client: TestClient) -> None:
     assert r.json()["residency"] == "strict"
 
 
+def test_repeated_residency_header_is_strict_not_standard(client: TestClient) -> None:
+    """A client-added second x-residency-mode must not weaken the tenant to standard."""
+    r = client.get(
+        "/probe/public",
+        headers=[
+            ("x-tenant-id", TENANT),
+            ("x-user-id", USER),
+            ("x-residency-mode", "strict"),
+            ("x-residency-mode", "standard"),
+        ],
+    )
+    assert r.json()["residency"] == "strict"
+
+
+def test_repeated_departments_grant_nothing_and_repeated_flags_only_restrict(
+    client: TestClient,
+) -> None:
+    """A second x-departments adds nothing; a second flag header cannot lift read_only."""
+    r = client.get(
+        "/probe/public",
+        headers=[
+            ("x-tenant-id", TENANT),
+            ("x-user-id", USER),
+            ("x-departments", f"{DEPT}:approver"),
+            ("x-departments", f"{DEPT}:viewer"),
+            ("x-feature-flags", "read_only"),
+            ("x-feature-flags", "beta"),
+        ],
+    )
+    assert r.json()["departments"] == []
+    assert (r.json()["flags"], r.json()["read_only"]) == (["beta", "read_only"], True)
+
+
 def test_repeated_plan_header_is_ambiguous_and_dropped(client: TestClient) -> None:
     """A repeated single-value header resolves as absent."""
     r = client.get("/probe/extra", headers=[("x-plan", "pro"), ("x-plan", "starter")])

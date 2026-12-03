@@ -86,6 +86,24 @@ def _single(headers: Headers, name: str) -> str | None:
     return values[0].strip() or None if len(values) == 1 else None
 
 
+def _joined_unless_repeated(headers: Headers, name: str) -> str:
+    """The header's value; empty when it is repeated (ambiguous), so it grants nothing.
+
+    A department widens what a caller may do, and a client-added second header must not add to the
+    gateway's. Repeated means ambiguous means no grant. Feature flags are the opposite: the only
+    one acted on (``read_only``) restricts, so repeats are merged and can only restrict further.
+    """
+    values = headers.getlist(name)
+    return values[0] if len(values) == 1 else ""
+
+
+def _residency(headers: Headers) -> ResidencyMode:
+    """``strict`` when repeated: an ambiguous residency must not weaken to standard."""
+    if len(headers.getlist(RESIDENCY_MODE_HEADER)) > 1:
+        return ResidencyMode.STRICT
+    return parse_residency_mode(_single(headers, RESIDENCY_MODE_HEADER))
+
+
 class ExtraIdentityMiddleware:
     """Parses the four extra identity headers into the request-scoped carrier."""
 
@@ -99,10 +117,10 @@ class ExtraIdentityMiddleware:
             return
         headers = Headers(scope=scope)
         extra = ExtraIdentity(
-            departments=parse_departments(",".join(headers.getlist(DEPARTMENTS_HEADER))),
+            departments=parse_departments(_joined_unless_repeated(headers, DEPARTMENTS_HEADER)),
             plan=_single(headers, PLAN_HEADER),
             feature_flags=parse_feature_flags(",".join(headers.getlist(FEATURE_FLAGS_HEADER))),
-            residency_mode=parse_residency_mode(_single(headers, RESIDENCY_MODE_HEADER)),
+            residency_mode=_residency(headers),
         )
         token = _extra_identity.set(extra)
         try:

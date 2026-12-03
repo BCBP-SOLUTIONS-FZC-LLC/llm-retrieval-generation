@@ -315,7 +315,7 @@ async def test_tender_purge_deletes_the_tenders_tree_and_nothing_else(db: Db) ->
         survivor_ok = await db.app_tx.run_in_tx(
             lambda c: c.fetchval("SELECT count(*) FROM artefacts WHERE id = $1", survivor.artefact)
         )
-    assert result.artefact_ids == (doomed.artefact,) and not result.s3_failed
+    assert result.artefact_ids == (doomed.artefact,)
     assert store.deleted == [(A, doomed.artefact)]
     # two identical graphs (plus the R-1 set) before; only the survivor's graph after
     expected = {t: before[t] // 2 for t in COUNTED}

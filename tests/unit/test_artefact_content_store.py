@@ -74,6 +74,16 @@ async def test_put_without_kms_and_with_kms_context() -> None:
 
 
 @pytest.mark.asyncio
+async def test_delete_prefix_raises_when_s3_reports_a_per_key_error() -> None:
+    """Quiet mode puts failures in the body: a purge must not count them as deleted."""
+    client = MagicMock()
+    client.get_paginator.return_value.paginate.return_value = [{"Contents": [{"Key": "k1"}]}]
+    client.delete_objects.return_value = {"Errors": [{"Key": "k1", "Code": "AccessDenied"}]}
+    with pytest.raises(DomainError):
+        await _store(client).delete_prefix(TENANT, ARTEFACT)
+
+
+@pytest.mark.asyncio
 async def test_delete_prefix_batches_and_counts() -> None:
     """Pages are deleted in batches of 1000; the count is the objects removed."""
     client = MagicMock()
