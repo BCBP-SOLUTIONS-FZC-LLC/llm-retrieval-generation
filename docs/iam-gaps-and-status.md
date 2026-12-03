@@ -12,10 +12,10 @@ IAM's note to the workers admits the workers only and asks for our namespace, la
 | Item | Value |
 | --- | --- |
 | Caller identity | `llm-system`, on all three routes, and nothing else |
-| Namespace | `tender-app` (shared with the Tender Service, so admit by ServiceAccount and pod label, never by namespace) |
+| Namespace | **UNVERIFIED (3 Dec 2026): `tender-app` is withdrawn; Platform assigns the namespace (Tender TND-Q66).** Earlier text said `tender-app` (shared with the Tender Service, so admit by ServiceAccount and pod label, never by namespace) |
 | ServiceAccount | `llm-retrieval-generation` |
 | Pod label | `app.kubernetes.io/name: llm-retrieval-generation` (API pods only; our migration and sweep jobs share the ServiceAccount and must not be admitted) |
-| Istio principal (staging, production) | `cluster.local/ns/tender-app/sa/llm-retrieval-generation` |
+| Istio principal (staging, production) | **UNVERIFIED:** `cluster.local/ns/<namespace>/sa/llm-retrieval-generation`, namespace pending Platform (was `tender-app`) |
 | Egress | TCP 8080 to `iam-org-membership`, `iam-tender-acl`, `iam-user-profile` in namespace `iam` |
 
 **Do:** add this identity to the Org & Membership, Tender ACL and User Profile charts, and replace the User Profile placeholder (`rag-generation` in namespace `ai`, `values.yaml:366-369`).

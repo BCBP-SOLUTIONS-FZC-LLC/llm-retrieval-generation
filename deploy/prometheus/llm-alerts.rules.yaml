@@ -112,7 +112,7 @@ groups:
       # quiet async runs, zombie runs): a CronJob Job that fails. ASSUMES kube-state-metrics is
       # installed on the platform; it cannot tell exit 2 from exit 1. Severity proposed, not the LLD's.
       - alert: LLMSweepJobFailed
-        expr: sum by (job_name) (kube_job_status_failed{namespace="tender-app",job_name=~".*retrieval-generation-.*"}) > 0
+        expr: sum by (job_name) (kube_job_status_failed{job_name=~".*retrieval-generation-.*"}) > 0
         labels:
           severity: sev2
         annotations:
@@ -157,7 +157,7 @@ groups:
       # LLD 16.4: a sweep's last successful run older than twice its interval, SEV-3. Interval = the
       # chart's PROPOSED cron schedule (deploy/helm/values.yaml `cronjobs`); the numbers below are twice
       # it, in seconds, and must be kept in step with the chart. ASSUMES kube-state-metrics (as
-      # LLMSweepJobFailed) and the namespace `tender-app`. A CronJob that never succeeded has no series
+      # LLMSweepJobFailed). A CronJob that never succeeded has no series
       # and is not seen here; a suspended one stays stale and fires. All 13 sweeps have a CronJob.
       #   600   stalled-generations (*/5)         1200  stalled-promotions (*/10)
       #   1800  quiet-async-runs, tenant-purge (*/15)   3600  orphan-artefacts (*/30)
@@ -166,12 +166,12 @@ groups:
       #          audit-chain (daily)
       - alert: LLMSweepStale
         expr: |
-          (time() - kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob=~"llm-retrieval-generation-(stalled-generations)"} > 600)
-          or (time() - kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob=~"llm-retrieval-generation-(stalled-promotions)"} > 1200)
-          or (time() - kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob=~"llm-retrieval-generation-(quiet-async-runs|tenant-purge)"} > 1800)
-          or (time() - kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob=~"llm-retrieval-generation-(orphan-artefacts)"} > 3600)
-          or (time() - kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob=~"llm-retrieval-generation-(zombie-runs|idempotency-keys)"} > 7200)
-          or (time() - kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob=~"llm-retrieval-generation-(orphan-objects|retrieval-sets|graph-checkpoints|outbox|processed-events|audit-chain)"} > 172800)
+          (time() - kube_cronjob_status_last_successful_time{cronjob=~"llm-retrieval-generation-(stalled-generations)"} > 600)
+          or (time() - kube_cronjob_status_last_successful_time{cronjob=~"llm-retrieval-generation-(stalled-promotions)"} > 1200)
+          or (time() - kube_cronjob_status_last_successful_time{cronjob=~"llm-retrieval-generation-(quiet-async-runs|tenant-purge)"} > 1800)
+          or (time() - kube_cronjob_status_last_successful_time{cronjob=~"llm-retrieval-generation-(orphan-artefacts)"} > 3600)
+          or (time() - kube_cronjob_status_last_successful_time{cronjob=~"llm-retrieval-generation-(zombie-runs|idempotency-keys)"} > 7200)
+          or (time() - kube_cronjob_status_last_successful_time{cronjob=~"llm-retrieval-generation-(orphan-objects|retrieval-sets|graph-checkpoints|outbox|processed-events|audit-chain)"} > 172800)
         labels:
           severity: sev3
         annotations:
