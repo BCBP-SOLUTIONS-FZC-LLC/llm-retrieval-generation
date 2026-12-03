@@ -1,0 +1,11 @@
+{
+ "id": "01a2374f-24ab-7cbd-abc7-ab0582883cfb",
+ "type": "TenantQuotaRestored",
+ "source": "commercial-usage-metering",
+ "specversion": "1",
+ "tenant_id": "aaaaaaaa-0000-4000-8000-000000000001",
+ "subject": "aaaaaaaa-0000-4000-8000-000000000001",
+ "dataschema": "ada5431d-4d1a-55b4-b7b1-d0e5be79680d",
+ "time": "2026-12-03T09:00:00Z",
+ "data": "AwCtpUMdTRpVtLex0OW+eWgNeyJ0ZW5hbnRfaWQiOiJhYWFhYWFhYS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJyZXNvdXJjZSI6ImxsbV90b2tlbnMiLCJsaW1pdCI6MjAwMCwicGVyaW9kX3N0YXJ0IjoiMjAyNi0xMS0wMVQwMDowMDowMFoiLCJjYXVzZSI6ImxpbWl0X3JhaXNlZCIsImVudGl0bGVtZW50X3ZlcnNpb24iOjQ0LCJkZXRhaWwiOm51bGx9"
+}

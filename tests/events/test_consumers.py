@@ -3,12 +3,16 @@ redelivery, unknown types, poison -> DLQ."""
 
 from __future__ import annotations
 
+import base64
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from eventcommon.codec import GlueDecodeCodec
 from eventcommon.mock import MockConsumer, MockDLQPublisher
 from pgcommon import guc_set_from_context
 from tests.support_corpus import OTHER_TENANT, TENANT, TENDER
@@ -837,6 +841,22 @@ async def test_tokens_restored_resumes_in_batches_and_a_repeat_resumes_nothing_t
     assert bench.runs.pages == 3  # 2 + 2 + 1
     await rig.send(env)
     assert len(bench.runs.resumed) == 5
+
+
+async def test_a_glue_framed_usage_and_metering_envelope_decodes_and_resumes() -> None:
+    """Usage & Metering's sample (``tenant_quota_restored_glue_envelope.json``, pinned by their
+    ``TestQuotaRestoredGlueEnvelope_Sample``): ``data`` is base64 of a Glue-framed JSON payload and
+    ``dataschema`` is set, so ``usage-rag-q`` needs ``GlueDecodeCodec`` (runtime ``glue=True``)."""
+    sample = json.loads(Path("tests/data/tenant_quota_restored_glue_envelope.json").read_text())
+    assert sample["type"] == c.TENANT_QUOTA_RESTORED and sample["dataschema"]
+    decoded = await GlueDecodeCodec().decode(sample["dataschema"], base64.b64decode(sample["data"]))
+    payload = json.loads(decoded)
+    assert payload["resource"] == "llm_tokens" and payload["cause"] == "limit_raised"
+    bench = Bench()
+    bench.runs.runs = suspended(2)
+    rig = Rig(bench, h.quota_resume)
+    await rig.send(envelope(c.TENANT_QUOTA_RESTORED, payload, tenant=sample["tenant_id"]))
+    assert len(bench.runs.resumed) == 2
 
 
 async def test_limit_raised_cause_resumes_like_any_other_cause() -> None:
