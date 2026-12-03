@@ -1,6 +1,6 @@
 """Outbox -> real relay -> floci SNS -> floci SQS -> real consumer -> ledger, end to end.
 
-What is real: a Postgres 18 (testcontainers, or ``RAG_TEST_PG_DSN_BASE``) migrated by
+What is real: a Postgres 19 (testcontainers, or ``RAG_TEST_PG_DSN_BASE``) migrated by
 ``migrate_all`` and used through the service's own pools and ``PgTransactionRunner``;
 ``OutboxEventPublisher``; ``start_relays`` (eventcommon ``Runner`` + ``SNSPublisher`` +
 ``RoutingPublisher``); floci's SNS topics from ``scripts/init-floci.sh`` and a throwaway SQS queue
@@ -98,7 +98,7 @@ def pg_base() -> Iterator[str]:
     from testcontainers.postgres import PostgresContainer
 
     try:
-        container = PostgresContainer("postgres:18", username="test", password="test")
+        container = PostgresContainer("postgres:19-alpine", username="test", password="test")
         container.start()
     except Exception as exc:  # no Docker daemon
         pytest.skip(f"Docker unavailable: {exc}")

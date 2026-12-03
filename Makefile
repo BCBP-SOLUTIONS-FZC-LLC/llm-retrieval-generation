@@ -150,10 +150,10 @@ docker-build:
 .PHONY: trivy
 trivy: docker-build
 	@if command -v trivy >/dev/null 2>&1; then \
-	  trivy image --ignore-unfixed --vuln-type os,library --severity CRITICAL,HIGH --exit-code 1 retrieval-generation:dev; \
+	  trivy image --ignorefile .trivyignore --ignore-unfixed --vuln-type os,library --severity CRITICAL,HIGH --exit-code 1 retrieval-generation:dev; \
 	 else \
-	  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $$HOME/.cache/trivy:/root/.cache/ "$(TRIVY_IMAGE)" \
-	    image --ignore-unfixed --vuln-type os,library --severity CRITICAL,HIGH --exit-code 1 retrieval-generation:dev; \
+	  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $$HOME/.cache/trivy:/root/.cache/ -v "$$PWD/.trivyignore:/.trivyignore:ro" "$(TRIVY_IMAGE)" \
+	    image --ignorefile /.trivyignore --ignore-unfixed --vuln-type os,library --severity CRITICAL,HIGH --exit-code 1 retrieval-generation:dev; \
 	 fi
 
 # pin-base-images: fetch and pin the current SHA digests for the Dockerfile base images. Writes the
@@ -161,7 +161,7 @@ trivy: docker-build
 .PHONY: pin-base-images
 pin-base-images:
 	@set -e; \
-	 for img in python:3.15.2-slim-bookworm ghcr.io/astral-sh/uv:0.13.6; do \
+	 for img in python:3.15.2-slim-trixie ghcr.io/astral-sh/uv:0.13.12; do \
 	   d=$$(docker buildx imagetools inspect $$img --format '{{.Manifest.Digest}}'); \
 	   sed -i.bak -E "s|$$img(@sha256:[0-9a-f]+)?|$$img@$$d|" Dockerfile && rm -f Dockerfile.bak; \
 	   echo "$$img $$d"; \

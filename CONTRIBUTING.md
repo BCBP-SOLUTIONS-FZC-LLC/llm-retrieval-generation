@@ -5,7 +5,7 @@ This is an internal LLM-subsystem microservice for the XpertPMS platform. This g
 ## Prerequisites
 
 - Python 3.15+ (matches `requires-python`; ruff and mypy target 3.15). `make setup` lets `uv` fetch it (macOS currently gets 3.15.0; CI and the image run 3.15.2). `asyncpg` 0.31 (held below 0.32 by `pgcommon` 0.4.1) has no 3.15 wheel, so it compiles on install: you need a C compiler (Xcode command line tools on macOS)
-- Docker (required for the compose stack and for the integration and e2e tests, which start `postgres:18` through `testcontainers`)
+- Docker (required for the compose stack and for the integration and e2e tests, which start `postgres:19-alpine` through `testcontainers`)
 - `make`. `uv` (pinned `0.13.1`) is installed into `.venv` by `make setup` if it is not on your `PATH` — no separate install needed
 - Access to the private BCBP packages `platform-fastapicommon`, `pgcommon` and `eventcommon`. Locally they come from the index your `uv` is configured for; in CI the `CI_REPO_READ_TOKEN` secret provides it (`PY_PRIVATE_INDEX_URL` is not used)
 
@@ -81,7 +81,7 @@ Each layer holds one subpackage per LLD module (`corpus`, `retrieval`, `generati
 2. Open with `SET ROLE rag_owner;` and finish with `RESET ROLE;` so every object is owned by `rag_owner`, which `FORCE ROW LEVEL SECURITY` then binds.
 3. A new tenant table gets `tenant_id`, the uniform `tenant_isolation` policy, `ENABLE` **and** `FORCE ROW LEVEL SECURITY`, and per-table grants for the roles that need them (`rag_app`, `rag_activity`, `rag_sweeper`). Only `processed_events` and the library's `outbox_*` tables are exempt.
 4. **Mutable tables carry `record_version`, `created_at` and `updated_at`, maintained by trigger (LD-103).** Never set `record_version` from application code, and every versioned `UPDATE` includes `WHERE id = $1 AND record_version = $2`. Append-only tables carry neither and use `reject_always`.
-5. Primary keys default to `uuidv7()` (PostgreSQL 18).
+5. Primary keys default to `uuidv7()` (PostgreSQL 18 or later).
 6. **Additive first, destructive later.** Ship column drops and type narrowing in a release after the last read or write of the object, so the previous image still works while a deploy rolls out. A migration that is not safe under the previous image is a MAJOR change ([`VERSIONING.md`](VERSIONING.md)).
 7. Verify with `make docker-up && make migrate`, then `make test-integration`. Add or update the RLS tests in `tests/repository/` for any tenant-scoped table.
 
@@ -113,7 +113,7 @@ The outbox schema is applied **before** the numbered sets (`migrate_all`) becaus
 | Use case | `tests/usecase/` | No | Use cases over the in-memory fakes in `tests/support_*.py`, which emulate the unique indexes and the version trigger |
 | API | `tests/api/` | No | The real app with dependency overrides; routes, status mapping, SSE contract |
 | Events, isolation, architecture | `tests/events/`, `tests/isolation/`, `tests/architecture/` | No | Consumers and relay on fakes; scope isolation; layering and DEP rules |
-| Repository / migrations | `tests/repository/`, `tests/integration/` (`-m integration`) | Yes | Real Postgres 18 via testcontainers; RLS, triggers, grants, concurrency |
+| Repository / migrations | `tests/repository/`, `tests/integration/` (`-m integration`) | Yes | Real Postgres 19 via testcontainers; RLS, triggers, grants, concurrency |
 | E2E | `tests/e2e/` (`-m e2e`) | Yes | Real app over real RLS Postgres, non-superuser login in `rag_app`: flows, security, error shape, infra |
 
 `make test` runs everything that needs no Docker. Integration and e2e tests are opt-in by marker and skip cleanly when Docker is unavailable; set `RAG_TEST_PG_DSN_BASE` to point them at an existing Postgres instead.
@@ -135,7 +135,7 @@ Do not weaken or delete these without a design discussion:
 
 ### Testcontainers note
 
-Integration and e2e tests start `postgres:18` with testcontainers. On macOS Docker Desktop the Makefile points `DOCKER_HOST` at the user socket. In CI the Ryuk reaper is disabled for the e2e step (`TESTCONTAINERS_RYUK_DISABLED`).
+Integration and e2e tests start `postgres:19-alpine` with testcontainers. On macOS Docker Desktop the Makefile points `DOCKER_HOST` at the user socket. In CI the Ryuk reaper is disabled for the e2e step (`TESTCONTAINERS_RYUK_DISABLED`).
 
 ### PgBouncer and RLS note
 

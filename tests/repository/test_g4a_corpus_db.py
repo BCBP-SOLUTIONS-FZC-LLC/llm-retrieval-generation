@@ -1,4 +1,4 @@
-"""G4a on a real Postgres 18: locks, concurrency, the updated_at clock, the sweeper's grants."""
+"""G4a on a real Postgres 19: locks, concurrency, the updated_at clock, the sweeper's grants."""
 
 from __future__ import annotations
 
@@ -56,7 +56,7 @@ MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
 
 @pytest.fixture(scope="module")
 def dsn_base() -> Iterator[str]:
-    """A throwaway Postgres 18 (or ``RAG_TEST_PG_DSN_BASE``); skips without Docker."""
+    """A throwaway Postgres 19 (or ``RAG_TEST_PG_DSN_BASE``); skips without Docker."""
     external = os.environ.get("RAG_TEST_PG_DSN_BASE")
     if external:
         yield external
@@ -65,7 +65,7 @@ def dsn_base() -> Iterator[str]:
     from testcontainers.postgres import PostgresContainer
 
     try:
-        container = PostgresContainer("postgres:18", username="test", password="test")
+        container = PostgresContainer("postgres:19-alpine", username="test", password="test")
         container.start()
     except Exception as exc:  # no Docker daemon
         pytest.skip(f"Docker unavailable: {exc}")

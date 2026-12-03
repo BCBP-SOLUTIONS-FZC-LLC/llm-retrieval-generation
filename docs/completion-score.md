@@ -38,7 +38,7 @@ Universe: 11 components. A component counts when a test in the repository runs a
 
 | Component | Now | Test | Can be added from the repository? |
 |---|---|---|---|
-| Postgres 18 | yes | `tests/e2e`, `tests/integration/test_migrations.py` | already |
+| Postgres 19 | yes | `tests/e2e`, `tests/integration/test_migrations.py` | already |
 | Qdrant | yes | `tests/integration/test_qdrant_scope.py` and others | already |
 | Valkey | yes (tenant eviction only) | `tests/integration/test_valkey_tenant_eviction.py` | already |
 | Temporal | yes (the client adapter only) | `tests/integration/test_temporal_real_server.py` | already |
