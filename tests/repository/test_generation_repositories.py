@@ -392,4 +392,5 @@ async def test_purge_is_atomic_when_the_delete_fails(db: Db) -> None:
         chain = await db.app_tx.run_in_tx(
             lambda c: PgAuditChainRepository().list_chain(c, A), read_only=True
         )
-    assert counts["artefacts"] == 1 and chain == [] and store.deleted == [] and g.artefact
+    # S3 goes first (a failure there must redeliver); the rows and the chain stay whole.
+    assert counts["artefacts"] == 1 and chain == [] and g.artefact
