@@ -143,9 +143,9 @@ schemas/events/                   JSON Schemas derived from the event contracts
 
 | Library | Used for |
 |---|---|
-| `platform-fastapicommon` 0.4.x | App factory, RFC 9457 errors, RBAC dependencies, tracing, logging, metrics registry |
+| `platform-fastapicommon` 0.8.x | App factory, RFC 9457 errors, RBAC dependencies, tracing, logging, metrics registry |
 | `pgcommon` 0.4.x | asyncpg pool, tenant GUC provider for RLS, `run_in_tx`, migration runner |
-| `eventcommon` 0.4.x | Envelope, transactional outbox and relay, SQS consumer, DLQ forwarding, inbox ledger |
+| `eventcommon` 0.6.x | Envelope, transactional outbox and relay, SQS consumer, DLQ forwarding, inbox ledger |
 
 ---
 
