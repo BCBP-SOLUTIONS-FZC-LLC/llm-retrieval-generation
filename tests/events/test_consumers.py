@@ -590,6 +590,17 @@ async def test_working_and_shared_departments_are_stored_apart() -> None:
     assert rig.dlq.sent == []
 
 
+async def test_chain_seq_from_tender_v015_is_tolerated_and_version_still_decides() -> None:
+    """Tender HLD v0.15 adds ``chain_seq``: additive, ``version`` stays the ordering key."""
+    bench = Bench()
+    rig = Rig(bench, h.tender_lifecycle)
+    env = departments_env(4, (D1, "working"))
+    env.data["chain_seq"] = 99
+    await rig.send(env)
+    assert held(bench) == (4, (D1,))
+    assert rig.dlq.sent == []
+
+
 async def test_the_highest_version_wins_and_an_older_or_equal_one_changes_nothing() -> None:
     bench = Bench()
     rig = Rig(bench, h.tender_lifecycle)

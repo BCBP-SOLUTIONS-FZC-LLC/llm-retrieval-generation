@@ -7,6 +7,7 @@ from rag.application.generation.dtos import (
     ChunkDTO,
     CitationDTO,
     CompletenessDetailDTO,
+    DocumentVersionRefDTO,
     EligibilityDTO,
     GroundednessDTO,
     PurgeDTO,
@@ -106,6 +107,9 @@ def _section_dto(detail: VersionSectionDetail) -> VersionSectionDTO:
                     tier_decided=k.tier_decided,
                 )
                 for k in sorted(detail.claims, key=lambda k: k.claim_ordinal)
+            ],
+            cited_document_versions=[
+                DocumentVersionRefDTO(d, v) for d, v in detail.cited_document_versions
             ],
         ),
         completeness_detail=None

@@ -107,6 +107,28 @@ async def test_read_repository_round_trips_the_seeded_graph(db: Db) -> None:
     assert missing is None
 
 
+async def test_version_detail_names_the_document_versions_the_claims_cite(db: Db) -> None:
+    """Tender LLM-6: the cited chunk ids, and the corrections, resolve to document versions."""
+    g = await seeded(db, A, TENDER_1)
+
+    async def cite(c: asyncpg.Connection) -> None:
+        await c.execute(
+            "UPDATE claim_verifications SET cited_chunk_ids = $2, corrected_chunk_ids = $3 "
+            "WHERE report_id = $1 AND claim_ordinal = 2",
+            g.report,
+            [f"{g.document}:1", "not-in-the-set:9"],
+            [f"{g.document}:2"],
+        )
+
+    repo = PgArtefactReadRepository()
+    with as_tenant(A):
+        await db.app_tx.run_in_tx(cite)
+        detail = await db.app_tx.run_in_tx(lambda c: repo.get_version_detail(c, g.artefact, 1))
+    assert detail
+    # Two chunks of one document version collapse to one entry; an id outside the set is dropped.
+    assert detail.sections[0].cited_document_versions == ((g.document, 1),)
+
+
 async def test_reads_are_tenant_scoped_by_rls(db: Db) -> None:
     """Possessing another tenant's id yields nothing at all."""
     g = await seeded(db, A, TENDER_1)

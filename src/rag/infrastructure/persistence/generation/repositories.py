@@ -147,9 +147,37 @@ class PgArtefactReadRepository:
             [g.id for g in reports.values()],
         ):
             claims.setdefault(r["report_id"], []).append(rows.claim(r))
+        wanted: dict[UUID, set[str]] = {}
+        for sv_id, report in ((i, reports.get(i)) for i in sv_ids):
+            if report is None or versions[sv_id].retrieval_set_id is None:
+                continue
+            ids = wanted.setdefault(versions[sv_id].retrieval_set_id, set())
+            for k in claims.get(report.id, ()):
+                ids.update(k.cited_chunk_ids)
+                ids.update(k.corrected_chunk_ids or ())
+        located: dict[tuple[UUID, str], tuple[UUID, int]] = {}
+        all_ids = sorted({i for ids in wanted.values() for i in ids})
+        if all_ids:
+            for r in await tx.fetch(
+                "SELECT retrieval_set_id, chunk_id, document_id, document_version "
+                "FROM retrieval_set_chunks "
+                "WHERE retrieval_set_id = ANY($1) AND chunk_id = ANY($2)",
+                list(wanted),
+                all_ids,
+            ):
+                located[(r["retrieval_set_id"], r["chunk_id"])] = (
+                    r["document_id"],
+                    r["document_version"],
+                )
         details: list[VersionSectionDetail] = []
         for m in members:
             report = reports.get(m["sv_id"])
+            rs_id = versions[m["sv_id"]].retrieval_set_id
+            cited_docs = tuple(
+                sorted(
+                    {located[(rs_id, i)] for i in wanted.get(rs_id, ()) if (rs_id, i) in located}
+                )
+            )
             details.append(
                 VersionSectionDetail(
                     section=sections[m["s_id"]],
@@ -157,6 +185,7 @@ class PgArtefactReadRepository:
                     groundedness=report,
                     claims=tuple(claims.get(report.id, ())) if report else (),
                     completeness=checks.get(m["sv_id"]),
+                    cited_document_versions=cited_docs,
                 )
             )
         return VersionDetail(version, tuple(details))

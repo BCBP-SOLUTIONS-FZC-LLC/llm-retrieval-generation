@@ -80,6 +80,13 @@ class Citation(Out):
     tier_decided: int
 
 
+class DocumentVersionRef(Out):
+    """A document version a section cites."""
+
+    document_id: UUID
+    document_version: int
+
+
 class Groundedness(Out):
     """Per-section groundedness."""
 
@@ -89,6 +96,7 @@ class Groundedness(Out):
     gaps: int
     tiers_run: list[int]
     claims: list[Citation]
+    cited_document_versions: list[DocumentVersionRef] = []
 
 
 class CompletenessDetail(Out):
