@@ -150,10 +150,10 @@ docker-build:
 .PHONY: trivy
 trivy: docker-build
 	@if command -v trivy >/dev/null 2>&1; then \
-	  trivy image --ignore-unfixed --vuln-type os,library --severity CRITICAL,HIGH --exit-code 1 retrieval-generation:dev; \
+	  trivy image --ignorefile .trivyignore --ignore-unfixed --vuln-type os,library --severity CRITICAL,HIGH --exit-code 1 retrieval-generation:dev; \
 	 else \
-	  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $$HOME/.cache/trivy:/root/.cache/ "$(TRIVY_IMAGE)" \
-	    image --ignore-unfixed --vuln-type os,library --severity CRITICAL,HIGH --exit-code 1 retrieval-generation:dev; \
+	  docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v $$HOME/.cache/trivy:/root/.cache/ -v "$$PWD/.trivyignore:/.trivyignore:ro" "$(TRIVY_IMAGE)" \
+	    image --ignorefile /.trivyignore --ignore-unfixed --vuln-type os,library --severity CRITICAL,HIGH --exit-code 1 retrieval-generation:dev; \
 	 fi
 
 # pin-base-images: fetch and pin the current SHA digests for the Dockerfile base images. Writes the

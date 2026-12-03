@@ -1,0 +1,10 @@
+# Accepted findings for the image CVE gate (`make trivy`, release.yml). Each line needs a reason and
+# an expiry, so it is reviewed again instead of living forever. Format: `<id> exp:<date>`.
+
+# aws-smithy-json 0.62.3 (fixed in 0.62.7), listed in temporalio 1.37.0's vendored
+# `bridge/sdk-core/Cargo.lock` (new in 1.37.0, the latest release; 1.35.0 shipped no such file).
+# Accepted because: it is a Rust crate inside Temporal's compiled core bridge; this service never
+# parses attacker-supplied AWS JSON through it (the Temporal client talks gRPC to our own cluster),
+# and Python-level `boto3`/`aioboto3` do not use it. Not verified whether the compiled bridge links
+# the crate at all. Remove this entry when temporalio releases a build that updates the crate.
+CVE-2026-18140 exp:2027-01-31

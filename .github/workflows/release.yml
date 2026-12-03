@@ -121,6 +121,7 @@ jobs:
           vuln-type: os,library
           severity: CRITICAL,HIGH
           exit-code: '1'
+          trivyignores: .trivyignore
           cache-dir: /tmp/trivy-cache
 
       - name: Upload Trivy results to GitHub Security
