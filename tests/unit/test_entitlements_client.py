@@ -56,10 +56,8 @@ async def test_it_reads_the_feature_flags_of_the_tenants_entitlements() -> None:
 
 async def test_an_empty_array_is_an_answer_and_a_404_is_no_grant() -> None:
     assert await Server(ok({"feature_flags": []})).reader().feature_flags(TENANT) == frozenset()
-    assert (
-        await Server(httpx.Response(404, json={"code": "NOT_FOUND"})).reader().feature_flags(TENANT)
-        is None
-    )
+    no_grant = httpx.Response(404, json={"errorCode": "NOT_FOUND"})
+    assert await Server(no_grant).reader().feature_flags(TENANT) is None
 
 
 # --- what is sent: the tenant, the request's ids, and no user ------------------------------------
@@ -107,7 +105,8 @@ async def test_the_users_context_is_restored_after_the_call() -> None:
 @pytest.mark.parametrize(
     "response",
     [
-        httpx.Response(404, json={"code": "ROUTE_NOT_FOUND"}),  # a wrong path or base URL
+        httpx.Response(404, json={"errorCode": "ROUTE_NOT_FOUND"}),  # a wrong path or base URL
+        httpx.Response(404, json={"code": "NOT_FOUND"}),  # the old, wrong field name
         httpx.Response(404),  # no body
         httpx.Response(404, text="<html>not found</html>"),  # not JSON
         httpx.Response(404, json=["NOT_FOUND"]),  # not an object
