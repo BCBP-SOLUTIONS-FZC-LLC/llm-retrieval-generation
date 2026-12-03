@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -428,3 +429,58 @@ async def test_a_tenant_with_only_the_seeded_reference_searches_but_cannot_answe
             await r.resolve(principal("member"), ScopeRequest(), required=level)
     with pytest.raises(ScopeNotFound):
         await r.resolve(principal("member"), ScopeRequest(tender_id=row("tender").tender_id))
+
+
+# --- the cache entry's MAC: the token's own hash is unkeyed, so a cache writer could forge it ---
+KEY = b"scope-cache-key"
+
+
+def keyed(rows: list[Any], cache: DictCache, key: bytes | None = KEY) -> Any:
+    r, store = resolver(rows, cache=cache)
+    r.cache_hmac_key = key
+    return r, store
+
+
+async def test_a_keyed_entry_is_served_and_carries_a_mac() -> None:
+    cache = DictCache()
+    r, store = keyed([row("tender"), row("tenant")], cache)
+    first = await r.resolve(principal("member"), ScopeRequest())
+    assert await r.resolve(principal("member"), ScopeRequest()) == first
+    assert store.calls == 1  # the second read came from the cache
+    (entry,) = cache.data.values()
+    assert entry.count("|") >= 2  # version | mac | body
+
+
+async def test_a_forged_body_with_a_recomputed_hash_is_a_miss() -> None:
+    """Anyone who can write the cache can recompute SHA-256; without the key the MAC is wrong."""
+    cache = DictCache()
+    r, store = keyed([row("tender"), row("tenant")], cache)
+    await r.resolve(principal("member"), ScopeRequest())
+    (key,) = cache.data
+    version, mac, body = cache.data[key].split("|", 2)
+    doc = json.loads(body)
+    doc["clamped"] = not doc["clamped"]  # any change; the token hash may be recomputed freely
+    cache.data[key] = f"{version}|{mac}|{json.dumps(doc)}"
+    await r.resolve(principal("member"), ScopeRequest())
+    assert store.calls == 2  # the tampered entry was not trusted
+
+
+async def test_an_entry_without_a_mac_is_a_miss_when_a_key_is_set() -> None:
+    """A writer that knows the format but not the key cannot plant an entry."""
+    cache = DictCache()
+    r, store = keyed([row("tender"), row("tenant")], cache, key=None)
+    await r.resolve(principal("member"), ScopeRequest())  # stored with no MAC
+    r.cache_hmac_key = KEY
+    await r.resolve(principal("member"), ScopeRequest())
+    assert store.calls == 2
+
+
+def test_the_mac_covers_the_cache_key_the_version_and_the_body() -> None:
+    """So a valid entry cannot be copied to another principal's key, or to a newer version."""
+    from rag.corpusscope.resolver import _mac
+
+    base = _mac(KEY, "k", "v", "b")
+    assert base == _mac(KEY, "k", "v", "b")
+    varied = {_mac(KEY, "k2", "v", "b"), _mac(KEY, "k", "v2", "b"), _mac(KEY, "k", "v", "b2")}
+    assert len(varied | {base}) == 4
+    assert _mac(b"other-key", "k", "v", "b") != base

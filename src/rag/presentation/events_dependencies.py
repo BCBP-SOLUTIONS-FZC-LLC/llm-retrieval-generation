@@ -119,7 +119,11 @@ async def start_event_workers(app: FastAPI) -> Callable[[], Awaitable[None]]:
     relays = start_relays(
         settings, {"generation": container.generation_pool, "corpus": container.corpus_pool}
     )
-    valkey: Redis = Redis.from_url(settings.valkey_url)
+    valkey: Redis = Redis.from_url(
+        settings.valkey_url,
+        socket_timeout=settings.valkey_timeout_ms / 1000,
+        socket_connect_timeout=settings.valkey_timeout_ms / 1000,
+    )
     consumers = start_consumers(
         settings, build_consumer_services(settings, container, valkey), container.generation_pool
     )

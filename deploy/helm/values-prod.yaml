@@ -6,6 +6,14 @@ env:
 networkPolicy:
   enabled: true
 
+# Production runs with ENABLE_METRICS=true, so it must be scraped and its alerts must exist: without
+# these two the service serves /metrics to nobody and none of LLD 16.4's alerts can fire. They need
+# the Prometheus Operator CRDs; an install on a cluster without them fails, which is intended.
+serviceMonitor:
+  enabled: true
+prometheusRule:
+  enabled: true
+
 # LLD 18: minimum 3 replicas across AZs, ceiling 12 (the base values say the same; stated here so a
 # change to the base cannot silently lower production).
 replicaCount: 3

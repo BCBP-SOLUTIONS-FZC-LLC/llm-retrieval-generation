@@ -60,6 +60,10 @@ spec:
             - name: OUTBOX_APPLY_SCHEMA_ON_STARTUP
               value: {{ (not .Values.migrations.job.enabled) | quote }}
             {{- include "llm-retrieval-generation.env" . | nindent 12 }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", {{ .Values.preStopSleepSeconds | quote }}]
           startupProbe:
             {{- toYaml .Values.startupProbe | nindent 12 }}
           livenessProbe:

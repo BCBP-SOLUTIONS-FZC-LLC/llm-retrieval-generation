@@ -30,6 +30,9 @@ class ConfigError(RuntimeError):
 
 
 LOCAL_ENVIRONMENTS = ("local", "dev", "test")
+# The environments the chart deploys (`APP_ENV`). Only these get the required-settings check: an
+# unset `APP_ENV` is the library's empty default, which every unit test builds on.
+DEPLOYED_ENVIRONMENTS = ("staging", "prod", "production")
 """Environments where the migration DSN may fall back to the application DSN."""
 
 
@@ -227,6 +230,10 @@ class Settings(PlatformSettings):
     # the unsalted hash of tenant and principal (a deployment that sets none is no worse than
     # before); set, the hash is a keyed HMAC, so a cohort can still be counted but a principal
     # cannot be re-identified from the table alone. Never log it.
+    # Keys a MAC on every scope-cache entry: without it, anyone who can write to Valkey can forge a
+    # scope (the token's own hash is an unkeyed SHA-256). Empty only for local runs; required when
+    # deployed.
+    scope_cache_hmac_key: SecretStr = SecretStr("")
     principal_hash_salt: SecretStr = SecretStr("")  # a secret (QR-3): never shown in a repr or dump
     # Completion-pass settings (rev 2.179), each a design default and not an LLD §17 variable.
     # #5: the Valkey socket connect and read timeout, so a hung cache is a miss in milliseconds, not
@@ -297,6 +304,41 @@ class Settings(PlatformSettings):
             raise ValueError("must be a postgresql:// DSN (or empty where it is optional)")
         return value
 
+    def _missing_when_deployed(self) -> list[str]:
+        """What a staging or production process must have, so a missing key stops the start.
+
+        Left optional, each of these fails silently: an unset queue URL skips that consumer (a
+        freeze, a purge or a revocation is never consumed), no Temporal address makes every async
+        route answer 503, and no KMS key drops the object encryption context.
+        """
+        queues = {
+            "DOCUMENT_QUEUE_URL": self.document_queue_url,
+            "DOMAINPROFILE_QUEUE_URL": self.domainprofile_queue_url,
+            "IAM_MEMBERSHIP_QUEUE_URL": self.iam_membership_queue_url,
+            "TENDER_QUEUE_URL": self.tender_queue_url,
+            "USAGE_QUEUE_URL": self.usage_queue_url,
+        }
+        required = {
+            "TEMPORAL_ADDRESS": self.temporal_address,
+            "S3_KMS_KEY_ID": self.s3_kms_key_id,
+            "QDRANT_API_KEY": self.qdrant_api_key,
+            "PRINCIPAL_HASH_SALT": self.principal_hash_salt.get_secret_value(),
+            "SCOPE_CACHE_HMAC_KEY": self.scope_cache_hmac_key.get_secret_value(),
+        }
+        problems = [
+            f"{name} is required in {self.environment!r}" for name, v in required.items() if not v
+        ]
+        if not self.events_enabled:
+            problems.append(f"EVENTS_ENABLED must be true in {self.environment!r}")
+        problems.extend(
+            f"{name} is required in {self.environment!r}" for name, v in queues.items() if not v
+        )
+        defaults = type(self).model_fields
+        for name in ("gateway_base_url", "tender_base_url", "iam_base_url"):
+            if getattr(self, name) == defaults[name].default:
+                problems.append(f"{name.upper()} still has its placeholder default")
+        return problems
+
     @model_validator(mode="after")
     def _consistent(self) -> Self:
         problems: list[str] = []
@@ -318,6 +360,8 @@ class Settings(PlatformSettings):
             )
         if self.events_enabled and not (self.generation_topic_arn and self.index_topic_arn):
             problems.append("EVENTS_ENABLED requires GENERATION_TOPIC_ARN and INDEX_TOPIC_ARN")
+        if self.environment in DEPLOYED_ENVIRONMENTS:
+            problems.extend(self._missing_when_deployed())
         if problems:
             raise ValueError("; ".join(problems))
         return self

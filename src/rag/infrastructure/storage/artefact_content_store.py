@@ -255,8 +255,12 @@ class S3ArtefactContentStore:
             keys = [{"Key": o["Key"]} for o in page.get("Contents", [])]
             for start in range(0, len(keys), _DELETE_BATCH):
                 batch = keys[start : start + _DELETE_BATCH]
-                self._s3.delete_objects(
+                response = self._s3.delete_objects(
                     Bucket=self._bucket, Delete={"Objects": batch, "Quiet": True}
                 )
+                errors = response.get("Errors", ()) if isinstance(response, dict) else ()
+                if errors:  # Quiet mode reports per-key failures in the body, not as an exception
+                    log.warning("prefix_object_delete_failed", objects=len(errors))
+                    raise _unavailable()
                 deleted += len(batch)
         return deleted

@@ -6,7 +6,7 @@ metadata:
   labels:
     {{- include "llm-retrieval-generation.labels" . | nindent 4 }}
 spec:
-  minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
+  maxUnavailable: {{ .Values.podDisruptionBudget.maxUnavailable }}
   selector:
     matchLabels:
       {{- include "llm-retrieval-generation.selectorLabels" . | nindent 6 }}
