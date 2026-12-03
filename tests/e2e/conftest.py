@@ -1,4 +1,4 @@
-"""E2E harness: the real app (`create_app` + lifespan + real pools) over a real Postgres 18.
+"""E2E harness: the real app (`create_app` + lifespan + real pools) over a real Postgres 19.
 
 One throwaway Postgres container per session, a fresh pair of databases per test, both fully
 migrated by the service's own ``migrate_all``. The app's pools log in as a non-superuser
@@ -70,7 +70,7 @@ def pg_base() -> Iterator[str]:
     from testcontainers.postgres import PostgresContainer
 
     try:
-        container = PostgresContainer("postgres:18", username="test", password="test")
+        container = PostgresContainer("postgres:19-alpine", username="test", password="test")
         container.start()
     except Exception as exc:  # no Docker daemon
         pytest.skip(f"Docker unavailable: {exc}")

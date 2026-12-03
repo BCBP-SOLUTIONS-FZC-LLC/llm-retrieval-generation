@@ -222,7 +222,7 @@ def generate() -> tuple[str, dict[str, Schema]]:
     else:
         from testcontainers.postgres import PostgresContainer
 
-        with PostgresContainer("postgres:18", username="test", password="test") as pg:
+        with PostgresContainer("postgres:19-alpine", username="test", password="test") as pg:
             base = (
                 f"postgresql://test:test@{pg.get_container_host_ip()}:{pg.get_exposed_port(5432)}"
             )

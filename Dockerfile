@@ -3,9 +3,9 @@
 # Current digests are tracked in .docker-digests; CI (validate-quality.yml,
 # "Dockerfile base image digest check") fails when the two disagree: a bump to
 # one (e.g. a Dependabot PR) must update the other.
-FROM ghcr.io/astral-sh/uv:0.13.6@sha256:af22a52f5eafef3d78e551599d405c02df61919d18028f0cea8eda93bc9986d0 AS uv
+FROM ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb AS uv
 
-FROM python:3.15.2-slim-bookworm@sha256:4e03260adeeebafccd084f3584e6b84823aba5651cfb53ef8a078ed441ddf9cd AS builder
+FROM python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS builder
 
 COPY --from=uv /uv /usr/local/bin/uv
 
@@ -34,20 +34,17 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --locked --no-dev
 
-FROM python:3.15.2-slim-bookworm@sha256:4e03260adeeebafccd084f3584e6b84823aba5651cfb53ef8a078ed441ddf9cd
+FROM python:3.15.2-slim-trixie@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
 ARG BUILD_VERSION=dev
 
 # Nothing installs at runtime: drop pip, whose vendored urllib3 and msgpack the CVE scan flags.
 RUN python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.15/site-packages/pip*
 
-# The pinned base ships apt 2.6.1 (CVE-2026-109518, fixed in 2.6.2), libpam 1.5.2-6+deb12u2
-# (CVE-2025-6020, fixed in deb12u3), zlib 1:1.2.13.dfsg-1 (CVE-2026-85091, fixed in
-# 1:1.2.13.dfsg-1+deb12u1) and zstd 1.5.4+dfsg2-5 (CVE-2026-124851, fixed in +deb12u1), which the
-# CVE scan flags: upgrade only those until the base image is republished, then drop this layer.
+# The pinned trixie base ships libzstd1 1.5.7+dfsg-1 (CVE-2026-124851, fixed in +deb13u1), which the
+# CVE scan flags: upgrade only that until the base image is republished, then drop this layer.
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends --only-upgrade apt libapt-pkg6.0 \
-        libpam0g libpam-modules libpam-modules-bin libpam-runtime zlib1g libzstd1 && \
+    apt-get install -y --no-install-recommends --only-upgrade libzstd1 && \
     rm -rf /var/lib/apt/lists/*
 ENV BUILD_VERSION=${BUILD_VERSION} \
     PATH="/app/.venv/bin:$PATH" \

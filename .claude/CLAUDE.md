@@ -67,7 +67,7 @@ make clean
 
 Single test: `.venv/bin/python -m pytest tests/unit/test_config.py::test_env_overrides_by_upper_case_name -q`. Integration and e2e tests are opt-in by marker (`-m integration`, `-m e2e`); the default `pytest` run excludes both.
 
-**Testcontainers note:** integration and e2e tests start `postgres:18`. Docker must be running; set `RAG_TEST_PG_DSN_BASE` to use an existing server. Superusers bypass RLS even with `FORCE`, so isolation tests log in as a non-superuser in `rag_app`.
+**Testcontainers note:** integration and e2e tests start `postgres:19-alpine`. Docker must be running; set `RAG_TEST_PG_DSN_BASE` to use an existing server. Superusers bypass RLS even with `FORCE`, so isolation tests log in as a non-superuser in `rag_app`.
 
 ## Architecture
 

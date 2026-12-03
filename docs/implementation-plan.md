@@ -31,7 +31,7 @@ Two Postgres instances: `llm_corpus` (collections, grants, index_generations, re
   `fastapicommon.propagation.create_platform_http_client`.
 - `iam-org-membership` is a Go service; its **layering, error taxonomy, outbox/inbox usage, RLS conventions, test pyramid** are the
   reference. Python mechanics come from the three shared libs' `__all__` surfaces and examples.
-- Postgres 18 (`uuidv7()`); integration tests use testcontainers `postgres:18` and are skipped when Docker is unavailable.
+- Postgres 19 (`uuidv7()`, native since 18); integration tests use testcontainers `postgres:19-alpine` and are skipped when Docker is unavailable.
 - Layers (user-mandated) x modules (LLD): each layer holds module subpackages. DEP-1..5 enforced by `tests/architecture/test_dependency_rules.py` (ast walk).
 
 ### Package layout (Phase 2)

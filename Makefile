@@ -161,7 +161,7 @@ trivy: docker-build
 .PHONY: pin-base-images
 pin-base-images:
 	@set -e; \
-	 for img in python:3.15.2-slim-bookworm ghcr.io/astral-sh/uv:0.13.6; do \
+	 for img in python:3.15.2-slim-trixie ghcr.io/astral-sh/uv:0.13.12; do \
 	   d=$$(docker buildx imagetools inspect $$img --format '{{.Manifest.Digest}}'); \
 	   sed -i.bak -E "s|$$img(@sha256:[0-9a-f]+)?|$$img@$$d|" Dockerfile && rm -f Dockerfile.bak; \
 	   echo "$$img $$d"; \

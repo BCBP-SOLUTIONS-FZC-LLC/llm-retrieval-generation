@@ -4,7 +4,7 @@
 name: ${COMPOSE_PROJECT_NAME:-usage-feed}
 services:
   collector:
-    image: otel/opentelemetry-collector-contrib:0.110.0
+    image: otel/opentelemetry-collector-contrib:0.166.0
     command: ["--config=/etc/otelcol/collector.yaml"]
     # the image's user cannot write a fresh named volume; the queue directory must be writable
     user: "0:0"

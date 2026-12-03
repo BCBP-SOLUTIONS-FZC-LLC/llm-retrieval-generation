@@ -1,4 +1,4 @@
-"""Corpus repositories, triggers and RLS against a real Postgres 18 (testcontainers).
+"""Corpus repositories, triggers and RLS against a real Postgres 19 (testcontainers).
 
 Needs Docker; skipped otherwise. Statements run as ``rag_app`` with ``app.tenant_id`` bound
 for the transaction, exactly as the service's pool does, so RLS and the role-keyed trigger
@@ -64,7 +64,7 @@ REPOS = CorpusRepositories(
 
 @pytest.fixture(scope="module")
 def dsn_base() -> str:
-    """A throwaway Postgres 18; skips the module when Docker is unavailable.
+    """A throwaway Postgres 19; skips the module when Docker is unavailable.
 
     ``RAG_TEST_PG_DSN_BASE`` points the tests at an existing server instead (as the generation
     repository tests allow).
@@ -77,7 +77,7 @@ def dsn_base() -> str:
     from testcontainers.postgres import PostgresContainer
 
     try:
-        container = PostgresContainer("postgres:18", username="test", password="test")
+        container = PostgresContainer("postgres:19-alpine", username="test", password="test")
         container.start()
     except Exception as exc:  # no Docker daemon
         pytest.skip(f"Docker unavailable: {exc}")
