@@ -104,6 +104,23 @@ async def test_the_users_context_is_restored_after_the_call() -> None:
 
 
 # --- the answers ---------------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(404, json={"code": "ROUTE_NOT_FOUND"}),  # a wrong path or base URL
+        httpx.Response(404),  # no body
+        httpx.Response(404, text="<html>not found</html>"),  # not JSON
+        httpx.Response(404, json=["NOT_FOUND"]),  # not an object
+    ],
+)
+async def test_a_404_that_is_not_not_found_is_a_refusal_not_no_grant(
+    response: httpx.Response,
+) -> None:
+    with pytest.raises(EntitlementsRefused) as caught:
+        await Server(response).reader().feature_flags(TENANT)
+    assert caught.value.status == 404
+
+
 @pytest.mark.parametrize("status", [401, 403, 400, 405, 410, 422])
 async def test_a_4xx_but_404_is_a_refusal_of_this_caller(status: int) -> None:
     with pytest.raises(EntitlementsRefused) as caught:
