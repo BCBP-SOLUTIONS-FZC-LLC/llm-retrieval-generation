@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -61,6 +62,11 @@ MAX_LIVE_PROJECTIONS = 32
 that a projection is dropped, never queued, so it cannot degrade the authoritative scope read."""
 
 
+def _mac(key: bytes, cache_key: str, version: str, body: str) -> str:
+    """HMAC-SHA256 over the entry's key, version and body: it binds the token to where it lives."""
+    return hmac.new(key, f"{cache_key}\n{version}\n{body}".encode(), hashlib.sha256).hexdigest()
+
+
 def _digest(*parts: str) -> str:
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:16]
 
@@ -88,6 +94,10 @@ class ScopeResolver:
     weights: dict[str, Decimal] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
     clock: Callable[[], datetime] = lambda: datetime.now(UTC)
     projector: GrantProjector | None = None
+    cache_hmac_key: bytes | None = None
+    """Keys a MAC on every cache entry. ``token.resolution_hash`` is a plain SHA-256, so anyone who
+    can write to the cache can recompute it and forge a scope; the MAC needs this key, which the
+    cache never holds. ``None`` (local runs) stores and accepts an entry with no MAC."""
     _projections: set[asyncio.Task[None]] = field(default_factory=set, repr=False)
     _writes: asyncio.Semaphore = field(
         default_factory=lambda: asyncio.Semaphore(MAX_PROJECTION_WRITES), repr=False
@@ -153,9 +163,15 @@ class ScopeResolver:
         if raw is None or version is None:
             return None, version
         try:
-            stored, _, body = raw.partition(_VERSION_SEP)
+            stored, _, rest = raw.partition(_VERSION_SEP)
             if stored != version:  # a collection write since this entry was made
                 return None, version
+            body = rest
+            if self.cache_hmac_key is not None:
+                mac, _, body = rest.partition(_VERSION_SEP)
+                expected = _mac(self.cache_hmac_key, self._key(principal, request), version, body)
+                if not hmac.compare_digest(mac, expected):  # forged, or moved from another key
+                    return None, version
             token = ScopeToken.from_json(body)
         except Exception:  # a corrupt entry is a miss (§11.4)
             return None, version
@@ -175,12 +191,13 @@ class ScopeResolver:
     ) -> None:
         if self.cache is None or version is None:  # nothing can vouch for the entry: do not store
             return
+        key, body = self._key(principal, request), token.to_json()
+        entry = f"{version}{_VERSION_SEP}{body}"
+        if self.cache_hmac_key is not None:
+            mac = _mac(self.cache_hmac_key, key, version, body)
+            entry = f"{version}{_VERSION_SEP}{mac}{_VERSION_SEP}{body}"
         try:
-            await self.cache.set(
-                self._key(principal, request),
-                f"{version}{_VERSION_SEP}{token.to_json()}",
-                self.cache_ttl_seconds,
-            )
+            await self.cache.set(key, entry, self.cache_ttl_seconds)
         except Exception:  # noqa: S110 - cache write is best effort
             pass
 

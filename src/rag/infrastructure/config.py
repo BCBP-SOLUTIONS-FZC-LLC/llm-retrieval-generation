@@ -230,6 +230,10 @@ class Settings(PlatformSettings):
     # the unsalted hash of tenant and principal (a deployment that sets none is no worse than
     # before); set, the hash is a keyed HMAC, so a cohort can still be counted but a principal
     # cannot be re-identified from the table alone. Never log it.
+    # Keys a MAC on every scope-cache entry: without it, anyone who can write to Valkey can forge a
+    # scope (the token's own hash is an unkeyed SHA-256). Empty only for local runs; required when
+    # deployed.
+    scope_cache_hmac_key: SecretStr = SecretStr("")
     principal_hash_salt: SecretStr = SecretStr("")  # a secret (QR-3): never shown in a repr or dump
     # Completion-pass settings (rev 2.179), each a design default and not an LLD §17 variable.
     # #5: the Valkey socket connect and read timeout, so a hung cache is a miss in milliseconds, not
@@ -319,6 +323,7 @@ class Settings(PlatformSettings):
             "S3_KMS_KEY_ID": self.s3_kms_key_id,
             "QDRANT_API_KEY": self.qdrant_api_key,
             "PRINCIPAL_HASH_SALT": self.principal_hash_salt.get_secret_value(),
+            "SCOPE_CACHE_HMAC_KEY": self.scope_cache_hmac_key.get_secret_value(),
         }
         problems = [
             f"{name} is required in {self.environment!r}" for name, v in required.items() if not v

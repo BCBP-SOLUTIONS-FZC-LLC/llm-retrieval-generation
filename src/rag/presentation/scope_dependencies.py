@@ -62,6 +62,7 @@ def build_scope_services(
         cache_ttl_seconds=settings.scope_cache_ttl_seconds,
         store_timeout_seconds=settings.grant_read_timeout_ms / 1000,
         projector=PgGrantProjector(corpus_tx) if project_grants else None,
+        cache_hmac_key=(settings.scope_cache_hmac_key.get_secret_value().encode() or None),
     )
     reader = (
         QdrantScopedReader.connect(settings.qdrant_url, settings.qdrant_api_key or None)

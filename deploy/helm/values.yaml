@@ -101,7 +101,7 @@ env:
   # Empty keeps async routes answering 503 WORKFLOW_ENGINE_UNAVAILABLE: the Worker Pool owns the
   # workflow code and the engine address. REQUIRED when APP_ENV is staging or prod: the service
   # refuses to start without it (config.py, `_missing_when_deployed`), as it does without
-  # S3_KMS_KEY_ID, QDRANT_API_KEY, PRINCIPAL_HASH_SALT, EVENTS_ENABLED=true, the five inbound
+  # S3_KMS_KEY_ID, QDRANT_API_KEY, PRINCIPAL_HASH_SALT, SCOPE_CACHE_HMAC_KEY, EVENTS_ENABLED=true, the five inbound
   # queue URLs and non-placeholder GATEWAY, TENDER and IAM base URLs.
   TEMPORAL_ADDRESS: ""
   TEMPORAL_NAMESPACE: "llm-generation"
@@ -134,7 +134,8 @@ envFromSecretOptional:
   - TENDER_QUEUE_URL
   - USAGE_QUEUE_URL
   - STREAM_QUEUE_URL                 # LD-110, optional: with STREAM_BASE_URL, the forwarder
-  - PRINCIPAL_HASH_SALT              # QR-3, optional: keys the principal hash of the refinement tables
+  - PRINCIPAL_HASH_SALT              # QR-3: keys the principal hash of the refinement tables; required when staging or prod
+  - SCOPE_CACHE_HMAC_KEY             # keys a MAC on every scope-cache entry; required when staging or prod
 
 # existingSecret (preferred in production): a pre-provisioned Secret whose keys match the two lists
 # above. When set, the chart creates no Secret and secretValues is ignored.
@@ -163,6 +164,7 @@ secretValues:
   USAGE_QUEUE_URL: ""
   STREAM_QUEUE_URL: ""
   PRINCIPAL_HASH_SALT: ""
+  SCOPE_CACHE_HMAC_KEY: ""
 
 # Shutdown order: stop accepting, drain the generation producers (bounded by REQUEST_TIMEOUT_SECONDS,
 # 120 s), stop the relays and consumers (OUTBOX_DRAIN_TIMEOUT 30 s in parallel), close the pools.

@@ -31,6 +31,11 @@ def test_a_missing_required_setting_stops_the_start(missing: str) -> None:
         Settings(**{**PRODUCTION, missing: ""})
 
 
+def test_an_empty_scope_cache_key_stops_the_start() -> None:
+    with pytest.raises(ValidationError, match="SCOPE_CACHE_HMAC_KEY"):
+        Settings(**{**PRODUCTION, "scope_cache_hmac_key": SecretStr("")})
+
+
 def test_an_empty_salt_stops_the_start() -> None:
     with pytest.raises(ValidationError, match="PRINCIPAL_HASH_SALT"):
         Settings(**{**PRODUCTION, "principal_hash_salt": SecretStr("")})

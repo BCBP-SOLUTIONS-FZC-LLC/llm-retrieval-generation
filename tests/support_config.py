@@ -20,6 +20,7 @@ PRODUCTION: dict[str, Any] = {
     "s3_kms_key_id": "alias/rag",
     "qdrant_api_key": "k",
     "principal_hash_salt": SecretStr("salt"),
+    "scope_cache_hmac_key": SecretStr("scope-key"),
     "gateway_base_url": "http://gateway.llm:1975",
     "tender_base_url": "http://tender.tender:8080",
     "iam_base_url": "http://iam.iam:8080",
