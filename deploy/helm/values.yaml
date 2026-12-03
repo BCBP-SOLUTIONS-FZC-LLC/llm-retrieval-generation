@@ -99,7 +99,10 @@ env:
   # `llm-retrieval-generation` for the gateway's mesh policy (PL-11): until then it answers 403.
   STREAM_BASE_URL: ""
   # Empty keeps async routes answering 503 WORKFLOW_ENGINE_UNAVAILABLE: the Worker Pool owns the
-  # workflow code and the engine address.
+  # workflow code and the engine address. REQUIRED when APP_ENV is staging or prod: the service
+  # refuses to start without it (config.py, `_missing_when_deployed`), as it does without
+  # S3_KMS_KEY_ID, QDRANT_API_KEY, PRINCIPAL_HASH_SALT, EVENTS_ENABLED=true, the five inbound
+  # queue URLs and non-placeholder GATEWAY, TENDER and IAM base URLs.
   TEMPORAL_ADDRESS: ""
   TEMPORAL_NAMESPACE: "llm-generation"
 

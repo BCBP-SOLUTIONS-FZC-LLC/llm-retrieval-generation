@@ -11,6 +11,7 @@ from temporalio.client import WorkflowExecutionStatus
 from temporalio.common import WorkflowIDConflictPolicy, WorkflowIDReusePolicy
 from temporalio.exceptions import WorkflowAlreadyStartedError
 from temporalio.service import RPCError, RPCStatusCode
+from tests.support_config import PRODUCTION
 from tests.support_workflows import FakeWorkflows, engine_down
 
 from rag.application.workflows.bridges import OrphanRestarter, WorkflowCanceller
@@ -282,12 +283,11 @@ def test_a_certificate_without_its_key_or_the_reverse_is_refused() -> None:
 
 def test_outside_local_environments_the_namespace_must_be_named() -> None:
     with pytest.raises(ConfigError, match="TEMPORAL_NAMESPACE"):
-        build_workflow_client(Settings(temporal_address="t:7233", environment="prod"))
-    named = Settings(
-        temporal_address="t:7233", environment="prod", temporal_namespace="llm-generation-prod"
-    )
+        build_workflow_client(Settings(**PRODUCTION))
+    named = Settings(**PRODUCTION, temporal_namespace="llm-generation-prod")
     assert build_workflow_client(named).available
-    unwired = Settings(temporal_address="", environment="prod")  # no engine: nothing to name
+    # no engine configured: nothing to name (production now requires an address, so this is dev)
+    unwired = Settings(temporal_address="", environment="dev")
     assert build_workflow_client(unwired).available is False
 
 
@@ -296,7 +296,10 @@ def test_the_namespace_set_through_the_environment_passes_the_production_check(
 ) -> None:
     """Production sets it with ``TEMPORAL_NAMESPACE`` (Helm), not a keyword: that must count."""
     monkeypatch.setenv("APP_ENV", "prod")
-    monkeypatch.setenv("TEMPORAL_ADDRESS", "t:7233")
+    for key, value in PRODUCTION.items():
+        if key != "environment":
+            text = value.get_secret_value() if hasattr(value, "get_secret_value") else str(value)
+            monkeypatch.setenv(key.upper(), text)
     with pytest.raises(ConfigError, match="TEMPORAL_NAMESPACE"):
         build_workflow_client(Settings())
     monkeypatch.setenv("TEMPORAL_NAMESPACE", "llm-generation-prod")
