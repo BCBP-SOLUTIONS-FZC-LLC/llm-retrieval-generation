@@ -167,7 +167,7 @@ Both should match a `v[0-9]*.[0-9]*.[0-9]*-*` tag trigger and produce a signed, 
 
 | retrieval-generation | Python (`pyproject.toml`) | Shared platform libraries (`uv.lock`) | PostgreSQL | `platform-schemagov` |
 |---|---|---|---|---|
-| Unreleased (`main`) | `>=3.15` (ruff and mypy target 3.15; the image runs 3.15.2) | `platform-fastapicommon` 0.8.0, `pgcommon` 0.4.1, `eventcommon` 0.6.0 (constraints `>=0.8,<0.9` and `>=0.6,<0.7`) | 18 (`uuidv7()`; tests run `postgres:18`) | `0.4` (`SCHEMA_GOV_IMAGE` in the Makefile) |
+| Unreleased (`main`) | `>=3.15` (ruff and mypy target 3.15; the image runs 3.15.2) | `platform-fastapicommon` 0.8.0, `pgcommon` 0.4.1, `eventcommon` 0.6.0 (constraints `>=0.8,<0.9`, `>=0.4.1,<0.5`, `>=0.6,<0.7`) | 19 (`uuidv7()`; tests run `postgres:19-alpine`) | `0.4` (`SCHEMA_GOV_IMAGE` in the Makefile) |
 
 Other pinned tooling: `uv` 0.13.1 (Makefile and CI), `temporalio>=1.7`, `qdrant-client>=1.9`, `redis>=5.0`, `boto3>=1.40.61`. None of the platform libraries is re-exported — a consumer of this *service* never needs them as a dependency. Callers depend on the HTTP/event contract, not on any Python package here.
 
