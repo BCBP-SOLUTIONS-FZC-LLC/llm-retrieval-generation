@@ -1,15 +1,18 @@
 """ENT-I1 client: ``GET /api/v1/internal/tenants/{id}/entitlements`` (Entitlements LLD rev 1.39).
 
 The caller is this service's mesh identity, not a user: Entitlements admits the ServiceAccount
-``llm-retrieval-generation`` in ``tender-app`` to this one route and refuses every other, and it
+``llm-retrieval-generation`` (namespace unverified: ``llm-rag`` is proposed, pending Platform,
+PL-11) to this one route and refuses every other, and it
 reads no ``x-user-id`` or ``x-tenant-roles``. The call therefore carries ``x-tenant-id`` and the
 request's ids and trace, and no user identity, whatever request it is made inside. The scope that
 guarantees it is bound around the one send, like ``as_llm_system``.
 
-Answers, as Entitlements states them (their note of 30 November 2026, assumed until their own
-document is held): ``200`` with ``feature_flags``, always an array; ``404 NOT_FOUND`` where they
-hold no entitlements for the tenant; ``401``/``403`` where our admission is wrong. Nothing here
-retries: the caller has a 60 second cache and a fallback, and a start must not wait on this.
+Answers (Entitlements LLD §5.4 and their note of 3 December 2026): ``200`` with ``feature_flags``,
+always an array; ``404`` whose ``errorCode`` is ``NOT_FOUND`` (an RFC 9457 problem) where they hold
+no entitlements for the tenant; any other 404, such as ``ROUTE_NOT_FOUND`` for a wrong path or base
+URL, is a refusal; ``401``/``403`` where our admission is wrong. Both codes are stable in their
+LLD. Nothing here retries: the caller has a 60 second cache and a fallback, and a start must not
+wait on this.
 """
 
 from __future__ import annotations
@@ -26,6 +29,7 @@ from fastapicommon.context import (
     get_request_context_or_none,
     request_context_scope,
 )
+from fastapicommon.problem import parse_problem
 from fastapicommon.propagation import create_platform_http_client
 
 from rag.application.workflows.entitlements import EntitlementsRefused, EntitlementsUnavailable
@@ -74,7 +78,9 @@ class HttpEntitlementsReader:
             raise EntitlementsUnavailable(type(exc).__name__) from exc
         status = response.status_code
         if status == 404:
-            return None
+            if _is_no_grant(response):
+                return None
+            raise EntitlementsRefused(status)  # a wrong path or base URL, not an answer
         if status != 200:
             if is_refusal(status):  # a 4xx: our admission, route or headers are wrong
                 raise EntitlementsRefused(status)
@@ -87,6 +93,15 @@ class HttpEntitlementsReader:
                 base_url=self._base_url, timeout=self._timeout, transport=self._transport
             ) as client:
                 return await client.get(ENT_I1_PATH.format(tenant=tenant_id))
+
+
+def _is_no_grant(response: httpx.Response) -> bool:
+    """A 404 is "no grant" only when its problem ``errorCode`` is ``NOT_FOUND``; else no answer."""
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and parse_problem(body, 404).error_code == "NOT_FOUND"
 
 
 def _flags(response: httpx.Response) -> frozenset[str]:

@@ -502,6 +502,21 @@ components:
       - missed_items
       title: CompletenessDetail
       type: object
+    DocumentVersionRef:
+      description: A document version a section cites.
+      properties:
+        document_id:
+          format: uuid
+          title: Document Id
+          type: string
+        document_version:
+          title: Document Version
+          type: integer
+      required:
+      - document_id
+      - document_version
+      title: DocumentVersionRef
+      type: object
     DraftRequest:
       description: R-3 body. ``tender_id`` is required; ``tender_section_ref`` is opaque (ART-4).
       properties:
@@ -950,6 +965,12 @@ components:
     Groundedness:
       description: Per-section groundedness.
       properties:
+        cited_document_versions:
+          default: []
+          items:
+            $ref: '#/components/schemas/DocumentVersionRef'
+          title: Cited Document Versions
+          type: array
         claims:
           items:
             $ref: '#/components/schemas/Citation'

@@ -23,10 +23,10 @@ One point first, because it affects item 1. The changes your response cites (#78
 | Item | Value |
 |---|---|
 | Caller identity | `llm-system`, on all three routes, and nothing else |
-| Namespace | `tender-app` (shared with the Tender Service, so the namespace alone does not identify our API) |
+| Namespace | **UNVERIFIED (3 Dec 2026): `tender-app` is withdrawn; Platform assigns the namespace (Tender TND-Q66).** Earlier text said `tender-app` (shared with the Tender Service, so the namespace alone does not identify our API) |
 | ServiceAccount | `llm-retrieval-generation` |
 | Pod label | `app.kubernetes.io/name: llm-retrieval-generation` (API pods only; our migration and sweep jobs use the same ServiceAccount but do not carry the label, and must not be admitted) |
-| Istio principal | `cluster.local/ns/tender-app/sa/llm-retrieval-generation` |
+| Istio principal | **UNVERIFIED:** `cluster.local/ns/<namespace>/sa/llm-retrieval-generation`, namespace pending Platform (was `tender-app`) |
 | Egress | TCP 8080 to `iam-org-membership`, `iam-tender-acl`, `iam-user-profile` in namespace `iam` |
 
 **What we need to happen**

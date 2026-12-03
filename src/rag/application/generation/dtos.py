@@ -79,6 +79,14 @@ class CitationDTO:
 
 
 @dataclass(frozen=True, slots=True)
+class DocumentVersionRefDTO:
+    """A document version a section cites (Tender LLM-6)."""
+
+    document_id: UUID
+    document_version: int
+
+
+@dataclass(frozen=True, slots=True)
 class GroundednessDTO:
     """Per-section groundedness (A-3)."""
 
@@ -88,6 +96,7 @@ class GroundednessDTO:
     gaps: int
     tiers_run: list[int]
     claims: list[CitationDTO]
+    cited_document_versions: list[DocumentVersionRefDTO] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)

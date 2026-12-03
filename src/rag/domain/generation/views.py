@@ -33,6 +33,8 @@ class VersionSectionDetail:
     groundedness: GroundednessReport | None
     claims: tuple[ClaimVerification, ...]
     completeness: CompletenessCheck | None
+    # (document_id, document_version) of every chunk a claim cites or is corrected to, sorted.
+    cited_document_versions: tuple[tuple[UUID, int], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

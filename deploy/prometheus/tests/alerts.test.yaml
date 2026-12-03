@@ -252,7 +252,7 @@ tests:
   - name: failed sweep job fires
     interval: 1m
     input_series:
-      - series: 'kube_job_status_failed{namespace="tender-app",job_name="llm-retrieval-generation-audit-chain-29000"}'
+      - series: 'kube_job_status_failed{job_name="llm-retrieval-generation-audit-chain-29000"}'
         values: "0 1 1"
     alert_rule_test:
       - eval_time: 2m
@@ -265,7 +265,7 @@ tests:
   - name: succeeded sweep job is silent
     interval: 1m
     input_series:
-      - series: 'kube_job_status_failed{namespace="tender-app",job_name="llm-retrieval-generation-audit-chain-29000"}'
+      - series: 'kube_job_status_failed{job_name="llm-retrieval-generation-audit-chain-29000"}'
         values: "0 0 0"
     alert_rule_test:
       - eval_time: 2m
@@ -351,28 +351,28 @@ tests:
     interval: 1m
     input_series:
       # last success at t=0 and never again: at 20 m it is 1200 s old (> 600 s); the daily one is not
-      - series: 'kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob="llm-retrieval-generation-stalled-generations"}'
+      - series: 'kube_cronjob_status_last_successful_time{cronjob="llm-retrieval-generation-stalled-generations"}'
         values: "0x30"
-      - series: 'kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob="llm-retrieval-generation-audit-chain"}'
+      - series: 'kube_cronjob_status_last_successful_time{cronjob="llm-retrieval-generation-audit-chain"}'
         values: "0x30"
     alert_rule_test:
       - eval_time: 20m
         alertname: LLMSweepStale
         exp_alerts:
-          - exp_labels: {severity: sev3, namespace: tender-app, cronjob: llm-retrieval-generation-stalled-generations}
+          - exp_labels: {severity: sev3, cronjob: llm-retrieval-generation-stalled-generations}
             exp_annotations:
               summary: "CronJob llm-retrieval-generation-stalled-generations has not succeeded within twice its schedule (an assumption: the chart's proposed cadence)"
               runbook: "docs/observability/runbooks.md#llmsweepstale"
   - name: a daily sweep stale for over 48 hours fires
     interval: 1h
     input_series:
-      - series: 'kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob="llm-retrieval-generation-audit-chain"}'
+      - series: 'kube_cronjob_status_last_successful_time{cronjob="llm-retrieval-generation-audit-chain"}'
         values: "0x60"
     alert_rule_test:
       - eval_time: 49h
         alertname: LLMSweepStale
         exp_alerts:
-          - exp_labels: {severity: sev3, namespace: tender-app, cronjob: llm-retrieval-generation-audit-chain}
+          - exp_labels: {severity: sev3, cronjob: llm-retrieval-generation-audit-chain}
             exp_annotations:
               summary: "CronJob llm-retrieval-generation-audit-chain has not succeeded within twice its schedule (an assumption: the chart's proposed cadence)"
               runbook: "docs/observability/runbooks.md#llmsweepstale"
@@ -382,7 +382,7 @@ tests:
   - name: a sweep that keeps succeeding is silent
     interval: 1m
     input_series:
-      - series: 'kube_cronjob_status_last_successful_time{namespace="tender-app",cronjob="llm-retrieval-generation-stalled-generations"}'
+      - series: 'kube_cronjob_status_last_successful_time{cronjob="llm-retrieval-generation-stalled-generations"}'
         values: "0 0 0 0 0 300 300 300 300 300 600 600 600 600 600 900 900 900 900 900 1200"
     alert_rule_test:
       - eval_time: 20m

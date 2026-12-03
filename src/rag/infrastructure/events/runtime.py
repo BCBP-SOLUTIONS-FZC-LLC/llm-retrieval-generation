@@ -58,7 +58,13 @@ QUEUES = (
         glue=True,
     ),
     QueueSpec("tender-rag-q", "tender_queue_url", c.CONSUMER_TENDER_LIFECYCLE, h.tender_lifecycle),
-    QueueSpec("usage-rag-q", "usage_queue_url", c.CONSUMER_QUOTA_RESUME, h.quota_resume),
+    QueueSpec(
+        "usage-rag-q",
+        "usage_queue_url",
+        c.CONSUMER_QUOTA_RESUME,
+        h.quota_resume,
+        glue=True,  # Usage & Metering frames every usage-events payload in Glue
+    ),
     QueueSpec(
         "llm-generation-stream-q",
         "stream_queue_url",

@@ -45,7 +45,7 @@ def test_a_scope_cannot_be_bound_from_a_string() -> None:
         pass
 
 
-def test_six_queues_with_glue_decoding_on_the_iam_queue_only() -> None:
+def test_six_queues_with_glue_decoding_on_the_iam_and_usage_queues() -> None:
     names = {q.queue: q for q in runtime.QUEUES}
     assert set(names) == {
         "llm-document-rag-q",
@@ -55,7 +55,7 @@ def test_six_queues_with_glue_decoding_on_the_iam_queue_only() -> None:
         "usage-rag-q",
         "llm-generation-stream-q",  # LD-110, the forwarder; off until both its settings are set
     }
-    assert {n for n, q in names.items() if q.glue} == {"membership-rag-q"}
+    assert {n for n, q in names.items() if q.glue} == {"membership-rag-q", "usage-rag-q"}
     assert len({q.consumer for q in runtime.QUEUES}) == 6  # one name each (EVT-6)
 
 
