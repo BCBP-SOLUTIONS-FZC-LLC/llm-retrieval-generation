@@ -33,7 +33,7 @@ def setup():
     arn = sns.create_topic(Name=T)["TopicArn"]
     url = sqs.create_queue(QueueName=Q)["QueueUrl"]
     qarn = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=["QueueArn"])["Attributes"]["QueueArn"]
-    sns.subscribe(TopicArn=arn, Protocol="sqs", Endpoint=qarn, Attributes={"RawMessageDelivery": "false"})
+    sns.subscribe(TopicArn=arn, Protocol="sqs", Endpoint=qarn, Attributes={"RawMessageDelivery": "true"})
     print(arn)
 def drain(out, want, wait):  # append every message body to `out` until `want` new ones or `wait` s idle
     url = sqs.get_queue_url(QueueName=Q)["QueueUrl"]; got = 0; end = time.time() + wait
@@ -75,7 +75,7 @@ cat > "$W/check.py" <<'PYEOF'
 import json, sys
 recs = {}
 for line in open(sys.argv[1]):
-    d = json.loads(json.loads(line)["Message"])["data"]; recs.setdefault(d["call_id"], []).append(d)
+    d = json.loads(line)["data"]; recs.setdefault(d["call_id"], []).append(d)
 bad = 0
 for line in open(sys.argv[2]):
     e = json.loads(line); got = recs.get(e["call_id"], [])
@@ -192,7 +192,7 @@ N=$(drain 6 60); echo "records on queue: $N (expected 6)"
 $PY - "$W/messages.jsonl" <<'PYEOF'
 import json, sys
 for line in open(sys.argv[1]):
-    print(json.dumps(json.loads(json.loads(line)["Message"])["data"], sort_keys=True))
+    print(json.dumps(json.loads(line)["data"], sort_keys=True))
 PYEOF
 
 echo "== B no content"
@@ -243,7 +243,7 @@ echo "== E duplicates"
 drain 100 15 >/dev/null
 $PY - "$W/messages.jsonl" <<'PYEOF'
 import collections, json, sys
-c = collections.Counter(json.loads(json.loads(l)["Message"])["data"]["call_id"] for l in open(sys.argv[1]))
+c = collections.Counter(json.loads(l)["data"]["call_id"] for l in open(sys.argv[1]))
 print("messages", sum(c.values()), "distinct call_ids", len(c), "duplicated", {k: v for k, v in c.items() if v > 1})
 PYEOF
 
