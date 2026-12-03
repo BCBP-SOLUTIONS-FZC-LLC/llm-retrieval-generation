@@ -1,4 +1,4 @@
-"""Fixtures for repository tests against a real Postgres 18 (testcontainers). Needs Docker.
+"""Fixtures for repository tests against a real Postgres 19 (testcontainers). Needs Docker.
 
 Everything is exercised as the non-superuser ``rag_app`` / ``rag_activity`` login roles: a
 superuser bypasses RLS even with ``FORCE``, which would make the isolation tests vacuous.
@@ -26,7 +26,7 @@ PASSWORD = "pw"
 
 @pytest.fixture(scope="module")
 def dsn_base() -> Iterator[str]:
-    """A throwaway Postgres 18; skips the module when Docker is unavailable.
+    """A throwaway Postgres 19; skips the module when Docker is unavailable.
 
     ``RAG_TEST_PG_DSN_BASE`` (``postgresql://user:pw@host:port``, a superuser) points the tests
     at an existing server instead; it must provide ``uuidv7()`` (PG 18 does).
@@ -39,7 +39,7 @@ def dsn_base() -> Iterator[str]:
     from testcontainers.postgres import PostgresContainer
 
     try:
-        container = PostgresContainer("postgres:18", username="test", password="test")
+        container = PostgresContainer("postgres:19-alpine", username="test", password="test")
         container.start()
     except Exception as exc:  # no Docker daemon
         pytest.skip(f"Docker unavailable: {exc}")

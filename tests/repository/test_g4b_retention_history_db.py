@@ -1,4 +1,4 @@
-"""#35 on a real Postgres 18: ``retention_policy_history``, append-only, isolated, rag_app only.
+"""#35 on a real Postgres 19: ``retention_policy_history``, append-only, isolated, rag_app only.
 
 Written as a hostile reader would: a second tenant, a rag_app that tries UPDATE and DELETE, a
 rag_activity that tries INSERT and SELECT, a rolled-back P-6 write, and the trigger reached by a

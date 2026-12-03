@@ -7,7 +7,7 @@
 # 4566/4567, 4500) without colliding.
 services:
   postgres:
-    image: postgres:18
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: rag_admin          # superuser: migrations (DDL) connect as this, direct
       POSTGRES_PASSWORD: devpassword
@@ -50,7 +50,7 @@ services:
       retries: 10
 
   redis:
-    image: valkey/valkey:8-alpine
+    image: valkey/valkey:9.2.1-alpine
     ports:
       - "6381:6379"
     healthcheck:
@@ -60,7 +60,7 @@ services:
       retries: 10
 
   qdrant:
-    image: qdrant/qdrant:v1.14.1
+    image: qdrant/qdrant:v1.20.3
     # Cluster mode: the reader always sends a shard key (LLD 4.10, a custom-sharded collection per
     # tender), which a single-node Qdrant refuses (`400 Shard key not found`). A one-node cluster
     # is enough. Applies when the container is recreated (`make docker-down && make docker-up`).
@@ -76,7 +76,7 @@ services:
   # S3 + SNS + SQS emulator (same one the IAM services use). TEMPORAL_ADDRESS stays unset
   # locally: the async workflow routes answer 503 WORKFLOW_ENGINE_UNAVAILABLE by design.
   floci:
-    image: floci/floci:2.1.0-compat
+    image: floci/floci:2.6.0-compat
     ports:
       - "4568:4566"
     environment:
@@ -98,7 +98,7 @@ services:
 
   # Web console for floci: browse S3 / SNS / SQS at http://localhost:4501 (message counts live).
   floci-ui:
-    image: floci/floci-ui:0.5.0
+    image: floci/floci-ui:0.9.0
     ports:
       - "4501:4500"   # 4500 is the IAM stacks' floci-ui
     environment:
@@ -128,7 +128,7 @@ services:
 
   agent-router:
     profiles: ["gateway"]
-    image: envoyproxy/ai-gateway-cli:v1.2.0
+    image: envoyproxy/ai-gateway-cli:v1.3.0
     command: ["run", "/config/${AIGW_CONFIG:-aigw.yaml}"]   # aigw-ollama.yaml: `make gateway-up-ollama`
     ports:
       - "1975:1975"   # the gateway; point GATEWAY_BASE_URL at http://localhost:1975
@@ -144,7 +144,7 @@ services:
   # CPU only, one model resident at a time so it fits the Docker VM.
   ollama:
     profiles: ["ollama"]
-    image: alpine/ollama:0.12.0
+    image: alpine/ollama:0.40.19
     ports:
       - "11434:11434"
     environment:
@@ -161,7 +161,7 @@ services:
   # one-shot: fetch the three small models into the volume (a no-op once they are there)
   ollama-pull:
     profiles: ["ollama"]
-    image: alpine/ollama:0.12.0
+    image: alpine/ollama:0.40.19
     depends_on:
       ollama:
         condition: service_healthy
@@ -175,7 +175,7 @@ services:
   # config is deploy/model-gateway/aigw-vllm.yaml; Hugging Face downloads land in vllm_cache.
   vllm-embed:
     profiles: ["vllm"]
-    image: vllm/vllm-openai-cpu:v0.32.0
+    image: vllm/vllm-openai-cpu:v0.34.0
     command: ["BAAI/bge-small-en-v1.5", "--port", "8000"]
     shm_size: "512mb"                  # vLLM needs more than the 64 MiB default for its shared-memory queue
     environment:
@@ -192,7 +192,7 @@ services:
 
   vllm-rerank:
     profiles: ["vllm"]
-    image: vllm/vllm-openai-cpu:v0.32.0
+    image: vllm/vllm-openai-cpu:v0.34.0
     command: ["cross-encoder/ms-marco-MiniLM-L-6-v2", "--port", "8000"]
     shm_size: "512mb"                  # vLLM needs more than the 64 MiB default for its shared-memory queue
     environment:
@@ -211,7 +211,7 @@ services:
   # sends goes through Agent Router, so it is the same path our service's client takes.
   open-webui:
     profiles: ["gateway"]
-    image: ghcr.io/open-webui/open-webui:v0.6.43
+    image: ghcr.io/open-webui/open-webui:v0.13.5
     ports:
       - "3000:8080"
     environment:

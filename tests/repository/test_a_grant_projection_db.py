@@ -1,4 +1,4 @@
-"""CG-11 / P-3 against a real Postgres 18: the projector writes as rag_app, under RLS."""
+"""CG-11 / P-3 against a real Postgres 19: the projector writes as rag_app, under RLS."""
 
 # ruff: noqa: F811
 from __future__ import annotations

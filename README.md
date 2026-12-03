@@ -6,7 +6,7 @@ The Retrieval & Generation Service of the LLM subsystem — the **only component
 **Stack:** Python 3.15 · FastAPI · asyncpg (`pgcommon`) · `eventcommon` · `platform-fastapicommon` · deployed as one service plus CronJob sweeps from one image (image pipeline is planned — see [Deployment](#deployment))
 **Design:** the LLD, `docs/lld/llm-lld-retrieval-generation-service.md`; where the LLD and the LLM HLD disagree, the HLD is authoritative. Build status, deviations and the traceability matrix are in [`docs/implementation-plan.md`](docs/implementation-plan.md).
 
-> **Status: pre-release (`v0.x`), never deployed.** All 35 routes are mounted and tested against fakes, a real Postgres 18 and an e2e stack. The Worker Pool, the Model Gateway and the other peer services are not wired, so long-form generation and anything that calls a model cannot run end to end. See [Out of scope](#out-of-scope) and [`VERSIONING.md`](VERSIONING.md).
+> **Status: pre-release (`v0.x`), never deployed.** All 35 routes are mounted and tested against fakes, a real Postgres 19 and an e2e stack. The Worker Pool, the Model Gateway and the other peer services are not wired, so long-form generation and anything that calls a model cannot run end to end. See [Out of scope](#out-of-scope) and [`VERSIONING.md`](VERSIONING.md).
 
 ---
 
@@ -128,7 +128,7 @@ schemas/events/                   JSON Schemas derived from the event contracts
 
 | Store | Use |
 |---|---|
-| PostgreSQL 18 ×2 — `llm_corpus`, `llm_generation` | System of record, behind PgBouncer in **transaction mode** (`PG_BOUNCER_MODE` must be exactly `true`); RLS on every table except `processed_events` and the outbox |
+| PostgreSQL 19 ×2 — `llm_corpus`, `llm_generation` | System of record, behind PgBouncer in **transaction mode** (`PG_BOUNCER_MODE` must be exactly `true`); RLS on every table except `processed_events` and the outbox |
 | Qdrant | Vectors, read through `corpusscope` only |
 | Valkey | Scope, pack, retrieval and placement caches; every key tenant-prefixed; an outage is a miss, never an error |
 | S3 | Section text under `tenants/<tenant>/artefacts/<artefact>/…`, SSE-KMS with the tenant in the encryption context |
@@ -143,9 +143,9 @@ schemas/events/                   JSON Schemas derived from the event contracts
 
 | Library | Used for |
 |---|---|
-| `platform-fastapicommon` 0.4.x | App factory, RFC 9457 errors, RBAC dependencies, tracing, logging, metrics registry |
+| `platform-fastapicommon` 0.8.x | App factory, RFC 9457 errors, RBAC dependencies, tracing, logging, metrics registry |
 | `pgcommon` 0.4.x | asyncpg pool, tenant GUC provider for RLS, `run_in_tx`, migration runner |
-| `eventcommon` 0.4.x | Envelope, transactional outbox and relay, SQS consumer, DLQ forwarding, inbox ledger |
+| `eventcommon` 0.6.x | Envelope, transactional outbox and relay, SQS consumer, DLQ forwarding, inbox ledger |
 
 ---
 
@@ -274,7 +274,7 @@ Troubleshooting: count stays 0 → `EVENTS_ENABLED` is still false or the app wa
 | Group | Where | Needs |
 |---|---|---|
 | Unit, use-case, API, architecture, events, isolation | `tests/unit`, `usecase`, `api`, `architecture`, `events`, `isolation` | Nothing (fakes) |
-| Repository and migration (RLS, triggers, grants) | `tests/repository`, `tests/integration` (`-m integration`) | Docker (`postgres:18` via testcontainers) or `RAG_TEST_PG_DSN_BASE` |
+| Repository and migration (RLS, triggers, grants) | `tests/repository`, `tests/integration` (`-m integration`) | Docker (`postgres:19-alpine` via testcontainers) or `RAG_TEST_PG_DSN_BASE` |
 | End to end | `tests/e2e` (`-m e2e`) | Docker; real app, real RLS Postgres, non-superuser login in `rag_app` |
 
 ### Canonical tests (do not break)
