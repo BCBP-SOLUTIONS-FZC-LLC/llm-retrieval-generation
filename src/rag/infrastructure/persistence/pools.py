@@ -22,6 +22,7 @@ from pgcommon import (
     with_guc_set,
 )
 
+from rag.domain.corpus.collection import PLATFORM
 from rag.infrastructure.config import Settings
 
 log = get_logger(__name__)
@@ -121,10 +122,14 @@ def bind_tenant_scope(tenant_id: UUID) -> Iterator[None]:
     """Bind ``tenant_id`` for every pool query in the block (RLS, §4.8.1), outside a request.
 
     Consumers bind the validated envelope tenant, sweeps the tenant they iterate. Nothing here
-    trusts the caller: a ``UUID`` is required, so ``'system'`` (SYSTEM_TENANT_ID) cannot get in.
+    trusts the caller: a ``UUID`` is required, so ``'system'`` (SYSTEM_TENANT_ID) cannot get in,
+    and the PLATFORM sentinel is refused: the shared reference rows belong to it, ``tenant_write``
+    admits the bound tenant, so an event or workflow input naming it would otherwise act on them.
     """
     if not isinstance(tenant_id, UUID):
         raise TypeError(f"tenant_id must be a UUID, got {type(tenant_id).__name__}")
+    if tenant_id == PLATFORM:
+        raise ValueError("the PLATFORM sentinel is not a tenant that can be bound")
     with with_guc_set(GUCSet(tenant_id=str(tenant_id))):
         yield
 

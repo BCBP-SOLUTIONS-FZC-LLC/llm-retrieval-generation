@@ -50,6 +50,7 @@ from rag.application.events.consumers import (
 )
 from rag.application.events.ports import LedgerTx
 from rag.application.workflows.freeze import PauseTenantRuns, ResumeTenantRuns
+from rag.domain.corpus.collection import PLATFORM
 from rag.domain.corpus.tenant_lifecycle import TenantAction, action_for_status
 from rag.infrastructure.events.schemas import parse_consumed
 from rag.infrastructure.persistence.pools import bind_tenant_scope
@@ -89,6 +90,8 @@ def tenant_of(env: Envelope[Any], payload_tenant: UUID | None) -> UUID:
         tenant = UUID(env.tenant_id)
     except ValueError as exc:
         raise Poison(f"tenant_id {env.tenant_id!r} is not a uuid") from exc
+    if tenant == PLATFORM:
+        raise Poison("tenant_id is the PLATFORM sentinel, which no event may name")
     if payload_tenant is not None and payload_tenant != tenant:
         raise Poison("payload tenant_id disagrees with the envelope's")
     return tenant

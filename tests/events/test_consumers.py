@@ -22,6 +22,7 @@ from tests.support_logs import RecordingLog
 
 from rag.application.events import contracts as c
 from rag.application.events.ports import SuspendedRun
+from rag.domain.corpus.collection import PLATFORM
 from rag.domain.shared.enums import ArtefactArchiveState, ArtefactKind, CollectionStatus
 from rag.infrastructure.events import consumers as h
 from rag.infrastructure.persistence.pools import request_guc_provider
@@ -692,6 +693,16 @@ async def test_a_payload_that_can_never_succeed_is_dead_lettered_and_stores_noth
     bench = Bench()
     rig = Rig(bench, h.tender_lifecycle)
     await rig.send(env)
+    assert len(rig.dlq.sent) == 1
+    assert bench.world.state.departments == {}
+
+
+async def test_an_event_naming_the_platform_sentinel_is_dead_lettered_and_acts_on_nothing() -> None:
+    """The shared reference rows belong to PLATFORM; no event may bind or act as that tenant."""
+    bench = Bench()
+    rig = Rig(bench, h.tender_lifecycle)
+    body = {"tender_id": str(TENDER), "version": 1}
+    await rig.send(envelope(c.TENDER_DEPARTMENTS_CHANGED, body, tenant=PLATFORM))
     assert len(rig.dlq.sent) == 1
     assert bench.world.state.departments == {}
 
