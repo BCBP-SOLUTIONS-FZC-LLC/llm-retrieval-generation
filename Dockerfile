@@ -82,10 +82,11 @@ EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=3s --start-period=30s --retries=3 \
   CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/live', timeout=2)"]
 
-# keep-alive 65 s outlives a load balancer's 60 s idle timeout; graceful shutdown 60 s leaves the chart's
-# 160 s grace period room for the relays to drain after connections close.
+# keep-alive 65 s outlives a load balancer's 60 s idle timeout; graceful shutdown 125 s outlasts REQUEST_TIMEOUT_SECONDS (120 s, LLD 18), so a request is never cut
+# by the server stop; with the chart's 15 s preStop wait and the relays' 30 s drain, the chart's 190 s
+# grace period covers all three.
 # The same image runs three entrypoints; the deployment chooses by command:
 #   API (default)   uvicorn --factory rag.presentation.main:create_app
 #   migrations      python -m rag.infrastructure.persistence.migrate   (init job, one at a time)
 #   sweeps          python -m rag.infrastructure.sweeps <name>         (CronJob)
-ENTRYPOINT ["uvicorn", "--factory", "rag.presentation.main:create_app", "--host", "0.0.0.0", "--port", "8080", "--timeout-keep-alive", "65", "--timeout-graceful-shutdown", "60"]
+ENTRYPOINT ["uvicorn", "--factory", "rag.presentation.main:create_app", "--host", "0.0.0.0", "--port", "8080", "--timeout-keep-alive", "65", "--timeout-graceful-shutdown", "125"]

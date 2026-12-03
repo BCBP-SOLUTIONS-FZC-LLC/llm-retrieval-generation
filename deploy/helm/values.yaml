@@ -166,9 +166,13 @@ secretValues:
   PRINCIPAL_HASH_SALT: ""
   SCOPE_CACHE_HMAC_KEY: ""
 
-# Shutdown order: stop accepting, drain the generation producers (bounded by REQUEST_TIMEOUT_SECONDS,
-# 120 s), stop the relays and consumers (OUTBOX_DRAIN_TIMEOUT 30 s in parallel), close the pools.
-terminationGracePeriodSeconds: 160
+# Shutdown order: wait `preStopSleepSeconds` so the endpoint is removed everywhere before the
+# listener closes (uvicorn closes it on SIGTERM; without the wait a rolling update gives
+# connection refused), then stop accepting and drain the generation producers (bounded by
+# REQUEST_TIMEOUT_SECONDS, 120 s; uvicorn waits 125 s), stop the relays and consumers
+# (OUTBOX_DRAIN_TIMEOUT 30 s), close the pools. 15 + 125 + 30 = 170 s, plus 20 s of margin.
+preStopSleepSeconds: 15
+terminationGracePeriodSeconds: 190
 
 # Spread across availability zones (LLD 18, "across AZs"). ScheduleAnyway here so a cluster with
 # fewer zones than replicas (dev, kind) still schedules; the prod overlay makes it DoNotSchedule.
@@ -178,7 +182,7 @@ topologySpread:
 
 podDisruptionBudget:
   enabled: true
-  minAvailable: 1
+  maxUnavailable: 1
 
 podAnnotations: {}
 podLabels: {}
