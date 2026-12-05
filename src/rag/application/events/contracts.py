@@ -52,6 +52,7 @@ GENERATION_PROGRESSED = "GenerationProgressed"
 GENERATION_COMPLETED = "GenerationCompleted"
 GENERATION_FAILED = "GenerationFailed"
 GENERATION_CANCELLED = "GenerationCancelled"
+GENERATION_SUSPENDED = "GenerationSuspended"
 ARTEFACT_REGENERATED = "ArtefactRegenerated"
 EXTRACTION_COMPLETED = "ExtractionCompleted"
 
@@ -290,6 +291,20 @@ class GenerationCancelled:
 
 
 @dataclass(frozen=True, slots=True)
+class GenerationSuspended:
+    """A run suspended on quota (G-3). Identifiers and a reason only; resumption has no event."""
+
+    artefact_id: str
+    generation_id: str
+    principal_id: str
+    reason: RunFailureReason
+    sections_complete: int
+    sections_total: int
+    tender_id: str | None = _opt()
+    recipients: list[Recipient] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
 class ArtefactRegenerated:
     """A regeneration minted a *document* version (a section one is ``SectionCompleted``)."""
 
@@ -431,6 +446,7 @@ PUBLISHED: dict[str, type] = {
     GENERATION_COMPLETED: GenerationCompleted,
     GENERATION_FAILED: GenerationFailed,
     GENERATION_CANCELLED: GenerationCancelled,
+    GENERATION_SUSPENDED: GenerationSuspended,
     ARTEFACT_REGENERATED: ArtefactRegenerated,
     EXTRACTION_COMPLETED: ExtractionCompleted,
     INDEX_GENERATION_ACTIVATED: IndexGenerationActivated,
@@ -441,7 +457,7 @@ PUBLISHED: dict[str, type] = {
     COLLECTION_STATUS_CHANGED: CollectionStatusChanged,
     PROFILE_CACHE_REFRESHED: ProfileCacheRefreshed,
 }
-"""The seventeen ``send`` operations of the AsyncAPI file (§12.6). EVT-9: nothing is published
+"""The eighteen ``send`` operations of the AsyncAPI file (§12.6). EVT-9: nothing is published
 that is not here."""
 
 NULLABLE: dict[str, frozenset[str]] = {

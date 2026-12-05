@@ -32,6 +32,8 @@ channels:
         $ref: '#/components/messages/GenerationProgressed'
       GenerationStarted:
         $ref: '#/components/messages/GenerationStarted'
+      GenerationSuspended:
+        $ref: '#/components/messages/GenerationSuspended'
       OutlineReady:
         $ref: '#/components/messages/OutlineReady'
       SectionCompleted:
@@ -280,6 +282,20 @@ components:
       tags:
       - $ref: '#/components/tags/published'
       title: GenerationStarted
+    GenerationSuspended:
+      bindings:
+        sns:
+          messageAttributes:
+            EventType:
+              value: GenerationSuspended
+      contentType: application/json
+      name: GenerationSuspended
+      payload:
+        $ref: '#/components/schemas/GenerationSuspended'
+      summary: A run suspended on quota (G-3). Identifiers and a reason only; resumption has no event.
+      tags:
+      - $ref: '#/components/tags/published'
+      title: GenerationSuspended
     IndexGenerationActivated:
       bindings:
         sns:
@@ -1477,6 +1493,79 @@ components:
       - id
       title: Recipient
       type: object
+    GenerationSuspended:
+      additionalProperties: true
+      description: A run suspended on quota (G-3). Identifiers and a reason only; resumption has no event.
+      properties:
+        artefact_id:
+          title: Artefact Id
+          type: string
+        generation_id:
+          title: Generation Id
+          type: string
+        principal_id:
+          title: Principal Id
+          type: string
+        reason:
+          $ref: '#/components/schemas/GenerationSuspended_RunFailureReason'
+        recipients:
+          items:
+            $ref: '#/components/schemas/GenerationSuspended_Recipient'
+          title: Recipients
+          type: array
+        sections_complete:
+          title: Sections Complete
+          type: integer
+        sections_total:
+          title: Sections Total
+          type: integer
+        tender_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Tender Id
+      required:
+      - artefact_id
+      - generation_id
+      - principal_id
+      - reason
+      - sections_complete
+      - sections_total
+      title: GenerationSuspended
+      type: object
+    GenerationSuspended_Recipient:
+      additionalProperties: true
+      description: '``{kind, id}`` echoed from the request that started the run (LD-83).
+
+
+        ``kind`` is ``user`` or ``department``; the request refuses any other.'
+      properties:
+        id:
+          title: Id
+          type: string
+        kind:
+          title: Kind
+          type: string
+      required:
+      - kind
+      - id
+      title: Recipient
+      type: object
+    GenerationSuspended_RunFailureReason:
+      description: Why a run failed (lower snake case, unlike error codes).
+      enum:
+      - scope_revoked
+      - quota_exhausted
+      - inference_unavailable
+      - residency_capacity
+      - artefact_store_unwritable
+      - gate_expired
+      - schema_violation
+      - tenant_suspended
+      - internal
+      title: RunFailureReason
+      type: string
     IndexGenerationActivated:
       additionalProperties: true
       description: C-I4's cutover transaction.
@@ -2120,7 +2209,7 @@ operations:
     action: send
     channel:
       $ref: '#/channels/llm-generation-events'
-    summary: Publish 10 event types to llm-generation-events.
+    summary: Publish 11 event types to llm-generation-events.
   publish-llm-index-events:
     action: send
     channel:

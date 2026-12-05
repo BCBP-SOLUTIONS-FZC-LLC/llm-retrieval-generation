@@ -18,6 +18,7 @@ from llm_models.workers import MintedVersion, RunState, SectionRef
 from rag.application.events.contracts import (
     GenerationCompleted,
     GenerationFailed,
+    GenerationSuspended,
     build_event,
     tender_subject,
 )
@@ -168,6 +169,25 @@ async def suspend_for_quota(ctx: RunContext) -> bool:
         await ctx.services.engine.mark_suspended(tx, run.id, ctx.services.clock.now())
         await publish_run_progress(
             ctx.services.events, ctx.services.runs, ctx.services.clock, tx, after
+        )
+        done, total = await ctx.services.runs.count_sections(tx, after.artefact_id)
+        await ctx.services.events.publish(
+            tx,
+            build_event(
+                after.tenant_id,
+                tender_subject(after.tender_id),
+                GenerationSuspended(
+                    artefact_id=str(after.artefact_id),
+                    generation_id=str(after.id),
+                    principal_id=str(after.principal_id),
+                    reason=RunFailureReason.QUOTA_EXHAUSTED,
+                    sections_complete=done,
+                    sections_total=total,
+                    tender_id=None if after.tender_id is None else str(after.tender_id),
+                    recipients=recipients_of(after),
+                ),
+                correlation_id=str((after.run_input or {}).get("correlation_id") or ""),
+            ),
         )
         return True
 
