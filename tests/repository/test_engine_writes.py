@@ -9,6 +9,7 @@ outbox insert are the ones that needed one.
 from __future__ import annotations
 
 import contextlib
+import json
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID, uuid4
@@ -375,6 +376,17 @@ async def test_quota_suspension_is_stamped_and_a_failed_regeneration_returns_to_
         await runs.begin_stage(ctx, "stage1")
         assert await runs.suspend_for_quota(ctx) is True
         assert await runs.suspend_for_quota(ctx) is False  # a repeat
+        assert (await event_types(db)).count("GenerationSuspended") == 1  # once, not on the repeat
+        conn = await db.admin()
+        try:
+            payload = await conn.fetchval(
+                "SELECT payload FROM outbox_events WHERE event_type = 'GenerationSuspended'"
+            )
+        finally:
+            await conn.close()
+        data = json.loads(payload) if isinstance(payload, str) else payload
+        data = data.get("data", data)
+        assert data["reason"] == "quota_exhausted" and data["generation_id"] == str(run_id)
         row = await one(
             db,
             "SELECT status, failure_reason, suspended_at FROM generation_runs WHERE id = $1",
@@ -469,3 +481,152 @@ async def test_load_section_text_reads_the_current_version_and_fails_closed(db: 
         del store.objects[key]  # the object is gone
         with pytest.raises(ContentUnavailable):
             await sections.load_section_text(ctx, s1)
+
+
+async def test_no_suspension_event_when_the_run_is_not_generating(db: Db) -> None:
+    s, _ = services(db)
+    winput, _run_id, _art = await start_run(db, gated=False)  # still `pending`
+    async with scoped(s, winput) as ctx:
+        assert await runs.suspend_for_quota(ctx) is False
+    assert "GenerationSuspended" not in await event_types(db)
+
+
+async def test_the_suspension_event_echoes_the_requests_recipients(db: Db) -> None:
+    s, _ = services(db)
+    winput, run_id, _art = await start_run(db, gated=False)
+    winput = {**winput, "recipients": [{"kind": "user", "id": "u-1"}]}
+    conn = await db.admin()
+    try:  # the run's own stored input is what recipients_of reads
+        await conn.execute(
+            "UPDATE generation_runs SET run_input = run_input || $2::jsonb WHERE id = $1",
+            run_id,
+            json.dumps({"recipients": [{"kind": "user", "id": "u-1"}]}),
+        )
+    finally:
+        await conn.close()
+    async with scoped(s, winput) as ctx:
+        await runs.begin_stage(ctx, "stage1")
+        assert await runs.suspend_for_quota(ctx) is True
+    conn = await db.admin()
+    try:
+        payload = await conn.fetchval(
+            "SELECT payload FROM outbox_events WHERE event_type = 'GenerationSuspended'"
+        )
+    finally:
+        await conn.close()
+    data = json.loads(payload) if isinstance(payload, str) else payload
+    data = data.get("data", data)
+    assert data["recipients"] == [{"kind": "user", "id": "u-1"}]
+    assert data["tender_id"] == str(TENDER)
+
+
+async def test_each_suspension_publishes_its_own_event_after_a_resume(db: Db) -> None:
+    s, _ = services(db)
+    winput, run_id, _art = await start_run(db, gated=False)
+    async with scoped(s, winput) as ctx:
+        await runs.begin_stage(ctx, "stage1")
+        assert await runs.suspend_for_quota(ctx) is True
+        conn = await db.admin()
+        try:  # W-7 (a signal route, not the engine) puts the run back to `generating`
+            await conn.execute(
+                "UPDATE generation_runs SET status = 'generating', failure_reason = NULL "
+                "WHERE id = $1",
+                run_id,
+            )
+        finally:
+            await conn.close()
+        assert await runs.suspend_for_quota(ctx) is True
+    assert (await event_types(db)).count("GenerationSuspended") == 2
+
+
+async def test_the_w7_resume_route_between_two_engine_suspensions(db: Db) -> None:
+    """Suspend (engine) -> W-7 ``ResumeGeneration`` over real rows -> suspend again (engine)."""
+    from tests.repository.test_workflows_repositories import actions
+    from tests.support_retrieval import identity
+
+    from rag.application.workflows.signals import ResumeGeneration
+
+    s, _ = services(db)
+    winput, run_id, art = await start_run(db, gated=False)
+    a, wf = actions(db)
+    async with scoped(s, winput) as ctx:
+        await runs.begin_stage(ctx, "stage1")
+        assert await runs.suspend_for_quota(ctx) is True
+        with as_tenant(A):
+            ack = await ResumeGeneration(a).execute(identity(), run_id)
+        assert ack is not None
+        row = await one(
+            db,
+            "SELECT status, failure_reason, suspended_at FROM generation_runs WHERE id = $1",
+            run_id,
+        )
+        assert (row["status"], row["failure_reason"], row["suspended_at"]) == (
+            "generating",
+            None,
+            None,
+        )
+        assert [sig[1] for sig in wf.signals] == ["resume"]
+        assert await runs.suspend_for_quota(ctx) is True  # the resumed run suspends again
+    types = await event_types(db)
+    assert types.count("GenerationSuspended") == 2
+    assert (await one(db, "SELECT status FROM generation_runs WHERE id = $1", run_id))[
+        "status"
+    ] == "suspended"
+    assert wf.signals[0][0] == f"wf-{art}"
+
+
+async def test_tenant_quota_restored_resumes_a_suspended_run_which_can_suspend_again(
+    db: Db,
+) -> None:
+    """The consumer path (LD-70): ``ResumeSuspendedRuns`` -> ``QuotaRunResumer`` -> W-7, real rows."""
+    from tests.repository.test_workflows_repositories import actions
+    from tests.support_workflows import Directory
+
+    from rag.application.events.consumers import ResumeSuspendedRuns
+    from rag.application.workflows.bridges import QuotaRunResumer
+    from rag.application.workflows.signals import ResumeGeneration
+    from rag.infrastructure.persistence.generation.ops import PgRunDirectory
+
+    s, _ = services(db)
+    winput, run_id, art = await start_run(db, gated=False)
+    a, wf = actions(db)
+    directory = Directory()
+    resumer = QuotaRunResumer(db.app_tx, PgRunRepository(), ResumeGeneration(a), directory, wf)
+    consumer = ResumeSuspendedRuns(db.app_tx, PgRunDirectory(), resumer, 10)
+    async with scoped(s, winput) as ctx:
+        await runs.begin_stage(ctx, "stage1")
+        assert await runs.suspend_for_quota(ctx) is True
+        with as_tenant(A):
+            assert await consumer.execute(resource="requests") == 0  # not a token resource
+            assert await consumer.execute(resource="tokens") == 1
+            assert await consumer.execute(resource="tokens") == 0  # nothing left suspended
+        assert [c[:2] for c in directory.calls] == [(A, PRINCIPAL)]  # as the stored principal
+        assert [sig[1] for sig in wf.signals] == ["resume"]
+        row = await one(
+            db, "SELECT status, suspended_at FROM generation_runs WHERE id = $1", run_id
+        )
+        assert (row["status"], row["suspended_at"]) == ("generating", None)
+        assert await runs.suspend_for_quota(ctx) is True  # the Gateway refused again
+    assert (await event_types(db)).count("GenerationSuspended") == 2
+    assert wf.signals[0][0] == f"wf-{art}"
+
+
+async def test_a_tenant_freeze_and_reactivation_leave_a_quota_suspended_run_alone(db: Db) -> None:
+    """A quota suspension is not a freeze pause: neither pass touches it or repeats its event."""
+    from tests.repository.test_workflows_repositories import actions
+
+    from rag.application.workflows.freeze import PauseTenantRuns, ResumeTenantRuns
+
+    s, _ = services(db)
+    winput, run_id, _art = await start_run(db, gated=False)
+    a, wf = actions(db)
+    async with scoped(s, winput) as ctx:
+        await runs.begin_stage(ctx, "stage1")
+        assert await runs.suspend_for_quota(ctx) is True
+        with as_tenant(A):
+            assert await PauseTenantRuns(a).execute() == 0
+            assert await ResumeTenantRuns(a).execute() == 0
+    row = await one(db, "SELECT status, failure_reason FROM generation_runs WHERE id = $1", run_id)
+    assert (row["status"], row["failure_reason"]) == ("suspended", "quota_exhausted")
+    assert wf.signals == []
+    assert (await event_types(db)).count("GenerationSuspended") == 1

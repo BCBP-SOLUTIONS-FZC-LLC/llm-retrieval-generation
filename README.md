@@ -162,7 +162,7 @@ Peer contracts that the LLD does not fix (Tender pack JSON, IAM bodies, Gateway 
 
 ### Events
 
-Published (17): `llm-generation-events` — `GenerationStarted`, `GenerationGapReported`, `OutlineReady`, `SectionCompleted`, `GenerationProgressed`, `GenerationCompleted`, `GenerationFailed`, `GenerationCancelled`, `ArtefactRegenerated`, `ExtractionCompleted`; `llm-index-events` — `IndexGenerationActivated`, `IndexGenerationFailed`, `CorpusConflictDetected`, `CollectionProvisioned`, `CollectionPromoted`, `CollectionStatusChanged`, `ProfileCacheRefreshed`.
+Published (18): `llm-generation-events` — `GenerationStarted`, `GenerationGapReported`, `OutlineReady`, `SectionCompleted`, `GenerationProgressed`, `GenerationCompleted`, `GenerationFailed`, `GenerationCancelled`, `GenerationSuspended`, `ArtefactRegenerated`, `ExtractionCompleted`; `llm-index-events` — `IndexGenerationActivated`, `IndexGenerationFailed`, `CorpusConflictDetected`, `CollectionProvisioned`, `CollectionPromoted`, `CollectionStatusChanged`, `ProfileCacheRefreshed`.
 
 Consumed (15 types on 5 queues): `llm-document-rag-q`, `domainprofile-llm-invalidate-q`, `membership-rag-q`, `tender-rag-q`, `usage-rag-q`. Poison messages go to the queue's DLQ at the fourth receive and are acknowledged.
 
@@ -269,7 +269,7 @@ Troubleshooting: count stays 0 → `EVENTS_ENABLED` is still false or the app wa
 
 ## Testing
 
-2,212 tests in `make ci` (unit and integration), 33 e2e, 14 against a live gateway; coverage 98% for unit + integration.
+2,875 tests in `make ci` (unit and integration), 33 e2e, 14 against a live gateway; coverage 98% for unit + integration.
 
 | Group | Where | Needs |
 |---|---|---|
@@ -383,7 +383,7 @@ For Claude Code, `.claude/settings.json` registers two hooks (`format-python.sh`
 | Outbound, sync | Temporal | Start and signal | Async routes `503 WORKFLOW_ENGINE_UNAVAILABLE`; admission rows stay `pending` and a repeat of the same key restarts them |
 | Outbound, sync | Qdrant, Valkey, S3 | Vectors, caches, section text | Qdrant: scope store refuses (`503`); Valkey: cache miss; S3: content `503` |
 | Inbound | Tender, Ingestion, Worker Pool, operators | Public, C-I, activity writes, W-8 | — |
-| Async | SNS / SQS | 17 published, 15 consumed event types | Outbox retries; poison messages dead-letter |
+| Async | SNS / SQS | 18 published, 15 consumed event types | Outbox retries; poison messages dead-letter |
 
 ---
 

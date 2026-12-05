@@ -32,7 +32,7 @@ Critical implementation files for `llm-retrieval-generation`. See also [`archite
 - **`migrations/corpus/0005_reference_seed`** — the reference collection and generation 1: an explicit transaction, the generation guard trigger off for the one insert and on again.
 - **`src/rag/infrastructure/cache/valkey.py`** — also the scope cache's corpus version (`scope_version`, `invalidate_scope`, LD-111), which the use cases that write collections move after their commit.
 - **`src/rag/infrastructure/storage/artefact_content_store.py`** — tenant-prefixed keys, SSE-KMS with the tenant in the encryption context, batched prefix delete.
-- **`src/rag/application/events/contracts.py`** — the 17 published and 15 consumed event contracts (stdlib only); `infrastructure/events/schemas.py` derives the JSON Schemas.
+- **`src/rag/application/events/contracts.py`** — the 18 published and 15 consumed event contracts (stdlib only); `infrastructure/events/schemas.py` derives the JSON Schemas.
 - **`src/rag/infrastructure/config.py`** — `Settings` (every LLD §17 variable) and `assert_isolation_config`.
 - **`scripts/gen_api_docs.py`** — generates `docs/swagger/swagger.{json,yaml}`, `api/asyncapi.{yaml,html}` and checks drift (`--check`); pins `app_name` so `APP_NAME` in the environment cannot change the output.
 - **`migrations/README.md`** — numbering, ledger, DDL conventions; read before adding a migration.

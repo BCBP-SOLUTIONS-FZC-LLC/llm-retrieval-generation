@@ -117,6 +117,9 @@ SAMPLES: dict[str, Any] = {
         failed_at_stage=RunStage.STAGE2,
     ),
     c.GENERATION_CANCELLED: c.GenerationCancelled(A, G, P, "superseded", 7, 12, True, tender_id=T),
+    c.GENERATION_SUSPENDED: c.GenerationSuspended(
+        A, G, P, RunFailureReason.QUOTA_EXHAUSTED, 7, 12, tender_id=T
+    ),
     c.ARTEFACT_REGENERATED: c.ArtefactRegenerated(
         A,
         "3c02",
@@ -166,9 +169,9 @@ SAMPLES: dict[str, Any] = {
 }
 
 
-def test_seventeen_contracts_each_with_a_sample() -> None:
-    """§12.6: seventeen send operations, counting the one not published in v1."""
-    assert len(c.PUBLISHED) == 17 == len(SAMPLES) and set(SAMPLES) == set(c.PUBLISHED)
+def test_eighteen_contracts_each_with_a_sample() -> None:
+    """§12.6: eighteen send operations, counting the one not published in v1."""
+    assert len(c.PUBLISHED) == 18 == len(SAMPLES) and set(SAMPLES) == set(c.PUBLISHED)
     assert c.INDEX_EVENT_TYPES <= set(c.PUBLISHED) and len(c.INDEX_EVENT_TYPES) == 7
     assert all(name == cls.__name__ for name, cls in c.PUBLISHED.items())
 
@@ -344,3 +347,22 @@ def test_a_suspended_progress_event_names_its_reason_and_other_states_omit_it() 
     suspended = c.GenerationProgressed(*args, reason=RunFailureReason.QUOTA_EXHAUSTED)
     assert c.payload_of(suspended)["reason"] == "quota_exhausted"
     assert "reason" not in c.payload_of(c.GenerationProgressed(*args))
+
+
+def test_generation_suspended_is_routed_to_the_generation_topic_with_a_closed_payload() -> None:
+    """C-LLM-2 (LD-121): identifiers and a reason only; recipients echoed; tender_id optional."""
+    assert c.GENERATION_SUSPENDED in c.GENERATION_EVENT_TYPES
+    assert c.GENERATION_SUSPENDED not in c.INDEX_EVENT_TYPES
+    ev = c.GenerationSuspended(
+        A, G, P, RunFailureReason.QUOTA_EXHAUSTED, 3, 8, recipients=[c.Recipient("user", "u1")]
+    )
+    data = c.payload_of(ev)
+    assert data == {
+        "artefact_id": A,
+        "generation_id": G,
+        "principal_id": P,
+        "reason": "quota_exhausted",
+        "sections_complete": 3,
+        "sections_total": 8,
+        "recipients": [{"kind": "user", "id": "u1"}],
+    }  # no tender_id key when unset, no content

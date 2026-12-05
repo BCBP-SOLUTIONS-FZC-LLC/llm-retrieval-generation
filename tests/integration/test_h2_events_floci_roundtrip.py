@@ -339,3 +339,176 @@ async def test_a_consumer_reads_the_message_from_sqs_and_a_redelivery_is_applied
         await consumer.stop()
         await asyncio.gather(task, return_exceptions=True)
         await dlq.close()
+
+
+NOTIFICATION_TYPES = [
+    c.OUTLINE_READY,
+    c.GENERATION_COMPLETED,
+    c.ARTEFACT_REGENERATED,
+    c.GENERATION_FAILED,
+    c.GENERATION_SUSPENDED,
+]
+
+
+async def test_generation_suspended_is_relayed_with_its_event_type_attribute_and_a_filter_works(
+    gen_pool: tuple[Pool, str],
+    make_queue: Callable[[], str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C-LLM-2: Notification's queue filters on ``EventType``; the real relay must set it."""
+    pool, _ = gen_pool
+    monkeypatch.setenv("OUTBOX_POLL_INTERVAL", "200ms")
+    queue = make_queue()
+    sns = _aws("sns")
+    arn = f"arn:aws:sqs:{REGION}:{ACCOUNT}:{queue.rsplit('/', 1)[1]}"
+    subs = [
+        s["SubscriptionArn"]
+        for s in sns.list_subscriptions_by_topic(TopicArn=GEN_TOPIC)["Subscriptions"]
+        if s["Endpoint"] == arn
+    ]
+    assert len(subs) == 1
+    sns.set_subscription_attributes(
+        SubscriptionArn=subs[0],
+        AttributeName="FilterPolicy",
+        AttributeValue=json.dumps({"EventType": NOTIFICATION_TYPES}),
+    )
+    settings = Settings(
+        environment="test",
+        aws_endpoint_url=FLOCI_URL,
+        generation_topic_arn=GEN_TOPIC,
+        index_topic_arn=IDX_TOPIC,
+    )
+    suspended = c.GenerationSuspended(
+        "8a11",
+        "7b3e",
+        "5c1c",
+        c.RunFailureReason.QUOTA_EXHAUSTED,
+        3,
+        8,
+        tender_id="d1d1",
+        recipients=[c.Recipient("user", "u-1")],
+    )
+    started = c.build_event(TENANT, "tenders/d1d1", _a_started_event(), correlation_id="")
+    wanted = c.build_event(TENANT, "tenders/d1d1", suspended, correlation_id="corr-h2")
+
+    def run(tx: Any) -> Any:
+        async def both() -> None:
+            await OutboxEventPublisher().publish(tx, started)
+            await OutboxEventPublisher().publish(tx, wanted)
+
+        return both()
+
+    await PgTransactionRunner(pool).run_in_tx(run)
+    relays = start_relays(settings, {"generation": pool})
+    try:
+        got: list[dict[str, Any]] = []
+
+        def collect() -> list[dict[str, Any]]:
+            resp = _aws("sqs").receive_message(
+                QueueUrl=queue,
+                MaxNumberOfMessages=10,
+                WaitTimeSeconds=1,
+                MessageAttributeNames=["All"],
+            )
+            got.extend(resp.get("Messages", []))
+            return got
+
+        await _eventually(collect, "GenerationSuspended on the filtered queue")
+        await asyncio.sleep(1.5)  # a wrongly passed GenerationStarted would arrive by now
+        collect()
+    finally:
+        await relays.stop()
+    assert len(got) == 1, [json.loads(m["Body"])["type"] for m in got]
+    env = json.loads(got[0]["Body"])
+    assert env["type"] == c.GENERATION_SUSPENDED
+    assert got[0]["MessageAttributes"]["EventType"]["StringValue"] == c.GENERATION_SUSPENDED
+    assert env["data"] == c.payload_of(suspended)
+    assert env["data"]["recipients"] == [{"kind": "user", "id": "u-1"}]
+
+
+def _a_started_event() -> Any:
+    """A generation event outside Notification's filter (``GenerationCancelled``)."""
+    return c.GenerationCancelled("8a11", "7b3e", "5c1c", "superseded", 1, 2, True)
+
+
+class _RecordingResumer:
+    available = True
+
+    def __init__(self) -> None:
+        self.resumed: list[Any] = []
+
+    async def resume(self, run: Any) -> None:
+        self.resumed.append(run)
+
+
+async def test_a_glue_framed_tenant_quota_restored_off_sqs_resumes_a_suspended_run(
+    gen_pool: tuple[Pool, str],
+    make_queue: Callable[[], str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Usage & Metering's real sample -> SQS -> ``GlueDecodeCodec`` -> ``quota_resume`` -> real
+    ``PgRunDirectory`` and ledger. The resumer is a recorder (W-7 itself is tested elsewhere)."""
+    from pathlib import Path
+
+    from rag.application.events.consumers import ResumeSuspendedRuns
+    from rag.infrastructure.events.runtime import QUEUES
+    from rag.infrastructure.persistence.generation.ops import PgRunDirectory
+
+    pool, admin_dsn = gen_pool
+    monkeypatch.setenv("SQS_WAIT_SECONDS", "1")
+    queue = make_queue()
+    sample = json.loads(Path("tests/data/tenant_quota_restored_glue_envelope.json").read_text())
+    tenant, tender, artefact, run_id, principal = (
+        UUID(sample["tenant_id"]),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
+    admin = await asyncpg.connect(admin_dsn)
+    try:
+        await admin.execute("SET session_replication_role = replica")
+        await admin.execute(
+            "INSERT INTO artefacts (id, tenant_id, tender_id, kind, capability, created_by, "
+            "status) VALUES ($1, $2, $3, 'document', 'technical_proposal', $4, 'generating')",
+            artefact, tenant, tender, principal,
+        )  # fmt: skip
+        await admin.execute(
+            "INSERT INTO generation_runs (id, artefact_id, tenant_id, tender_id, principal_id, "
+            "origin, workflow_id, run_input, requested_mode, effective_mode, eligibility_state, "
+            "domain_profile_version, language_pack_version, status, failure_reason, suspended_at) "
+            "VALUES ($1, $2, $3, $4, $5, 'original', $6, '{}'::jsonb, 'assistance', 'assistance', "
+            "'GENERATABLE', 'dp-1', 'lp-1', 'suspended', 'quota_exhausted', now())",
+            run_id, artefact, tenant, tender, principal, f"wf-{artefact}",
+        )  # fmt: skip
+        resumer = _RecordingResumer()
+        services = SimpleNamespace(
+            quota_resume=ResumeSuspendedRuns(
+                PgTransactionRunner(pool), PgRunDirectory(), resumer, 10
+            )
+        )
+        usage = next(q for q in QUEUES if q.queue == "usage-rag-q")
+        assert usage.glue  # the production spec, not a copy of it
+        settings = Settings(environment="test", aws_endpoint_url=FLOCI_URL, usage_queue_url=queue)
+        dlq = SQSDLQPublisher(
+            DLQConfig(region=REGION, endpoint_url=FLOCI_URL, consumer_name=usage.consumer)
+        )
+        consumer = build_consumer(settings, usage, services, pool, dlq)  # type: ignore[arg-type]
+        task = asyncio.create_task(consumer.start())
+        try:
+            for _ in range(2):  # at-least-once: the same message delivered twice
+                _aws("sqs").send_message(QueueUrl=queue, MessageBody=json.dumps(sample))
+            await _eventually(lambda: len(resumer.resumed) >= 1, "the suspended run resumed")
+            await asyncio.sleep(1.5)  # the duplicate must be ledgered, not applied again
+            assert [r.run_id for r in resumer.resumed] == [run_id]
+            assert resumer.resumed[0].principal_id == principal
+            rows = await admin.fetch("SELECT consumer, event_id FROM processed_events")
+            assert [(r["consumer"], str(r["event_id"])) for r in rows] == [
+                (usage.consumer, sample["id"])
+            ]
+        finally:
+            await consumer.stop()
+            await asyncio.gather(task, return_exceptions=True)
+            await dlq.close()
+    finally:
+        await admin.close()
