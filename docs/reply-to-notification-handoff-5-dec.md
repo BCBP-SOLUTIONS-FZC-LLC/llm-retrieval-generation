@@ -1,6 +1,6 @@
 # Reply to Notification: generation-event hand-off of 5 December 2026
 
-5 December 2026. Retrieval and Generation, LLD rev 2.186. DRAFT: not sent. Answers are from the code (`src/rag/application/events/contracts.py`, `src/rag/engine/*`), not from the LLM HLD, which is not in this workspace.
+5 December 2026. Retrieval and Generation, LLD rev 2.186. DRAFT: not sent. Answers are from the code (`src/rag/application/events/contracts.py`, `src/rag/engine/*`) and the LLM HLD v0.33 (`llm-hld-docs`).
 
 ## C-LLM-1: Notification as a consumer
 
@@ -20,7 +20,7 @@ Agreed in principle. The consumer list is the HLD's to change (§12.1, §12.2); 
 
 ## C-LLM-2: quota suspension
 
-**Accepted: `GenerationSuspended`.** Built and merged to `main` on 5 December 2026 (PR #36), on `llm.generation.events`. The service has never been deployed to any environment, so nothing publishes it yet: published in the same transaction as the `generating -> suspended` write, once per suspension. Fields: `artefact_id`, `generation_id`, `principal_id`, `reason` (`quota_exhausted` today), `sections_complete`, `sections_total`, `tender_id` (optional), `recipients` (`{kind, id}`, as above). Identifiers only. Resumption has no event; completion or failure follows. Schema: `schemas/events/generation_suspended.json`. Add it to your `EventType` filter. The existing `GenerationProgressed` frame with `reason: quota_exhausted` still goes out as before.
+**Accepted: `GenerationSuspended`.** Built and merged to `main` on 5 December 2026 (PR #36). It is published on `llm.generation.events` in the same transaction as the `generating -> suspended` write, once per suspension. Fields: `artefact_id`, `generation_id`, `principal_id`, `reason` (`quota_exhausted` today), `sections_complete`, `sections_total`, `tender_id` (optional), `recipients` (`{kind, id}`, as above). Identifiers only. Resumption has no event; completion or failure follows. Schema: `schemas/events/generation_suspended.json`. The service has never been deployed to any environment, so nothing publishes it yet. It is the fifth type in the `EventType` filter on your queue, as HLD v0.33 §12.1 records. The existing `GenerationProgressed` frame with `reason: quota_exhausted` still goes out as before.
 
 ## Also for Notification
 
