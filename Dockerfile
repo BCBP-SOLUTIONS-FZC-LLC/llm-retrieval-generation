@@ -41,10 +41,13 @@ ARG BUILD_VERSION=dev
 # Nothing installs at runtime: drop pip, whose vendored urllib3 and msgpack the CVE scan flags.
 RUN python -m pip uninstall -y pip && rm -rf /usr/local/lib/python3.15/site-packages/pip*
 
-# The pinned trixie base ships libzstd1 1.5.7+dfsg-1 (CVE-2026-124851, fixed in +deb13u1), which the
-# CVE scan flags: upgrade only that until the base image is republished, then drop this layer.
+# The pinned trixie base ships libzstd1 1.5.7+dfsg-1 (CVE-2026-124851, fixed in +deb13u1) and
+# OpenSSL 3.5.9-1~deb13u1 (CVE-2026-107494 and CVE-2026-124709, QUIC denial of service, fixed in
+# 3.5.10-1~deb13u1), which the CVE scan flags: upgrade only those until the base image is
+# republished, then drop this layer.
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends --only-upgrade libzstd1 && \
+    apt-get install -y --no-install-recommends --only-upgrade \
+        libzstd1 libssl3t64 openssl openssl-provider-legacy && \
     rm -rf /var/lib/apt/lists/*
 ENV BUILD_VERSION=${BUILD_VERSION} \
     PATH="/app/.venv/bin:$PATH" \
