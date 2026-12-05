@@ -266,7 +266,7 @@ The service is one deployable with six internal modules and one vendored library
 
 ### 3.3 Shared libraries
 
-`fastapicommon` (middleware stack, error envelope, request context), `pgcommon` (pool construction, GUC provider, error classification; a GUC is a Postgres session setting, used here to carry the user, tenant and roles into the database), `eventcommon` (envelope, outbox relay, the `Codec` protocol and a no-op implementation of it). This is the same stack as the Ingestion Service (HLD §5.1, HLD §5.2). Python 3.12 / FastAPI departs from the platform's Go baseline. **D-4 is resolved (rev 2.43): Python**, ruled by the architect of record on 13 Oct 2026. The standalone ADR is not in this repository.
+`fastapicommon` (middleware stack, error envelope, request context), `pgcommon` (pool construction, GUC provider, error classification; a GUC is a Postgres session setting, used here to carry the user, tenant and roles into the database), `eventcommon` (envelope, outbox relay, the `Codec` protocol and a no-op implementation of it). This is the same stack as the Ingestion Service (HLD §5.1, HLD §5.2). Python (3.12 or newer in the HLD; this repository requires 3.15) / FastAPI departs from the platform's Go baseline. **D-4 is resolved (rev 2.43): Python**, ruled by the architect of record on 13 Oct 2026. The standalone ADR is not in this repository.
 
 ---
 
