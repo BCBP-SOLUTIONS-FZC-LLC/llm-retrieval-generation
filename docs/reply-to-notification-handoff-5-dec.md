@@ -1,6 +1,6 @@
 # Reply to Notification: generation-event hand-off of 5 December 2026
 
-5 December 2026. Retrieval and Generation, LLD rev 2.186. DRAFT: not sent. Answers are from the code (`src/rag/application/events/contracts.py`, `src/rag/engine/*`) and the LLM HLD v0.33 (`llm-hld-docs`).
+5 December 2026. Retrieval and Generation, LLD rev 2.186. SENT; Notification answered (see the end). Answers are from the code (`src/rag/application/events/contracts.py`, `src/rag/engine/*`) and the LLM HLD v0.33 (`llm-hld-docs`).
 
 ## C-LLM-1: Notification as a consumer
 
@@ -26,3 +26,17 @@ Agreed in principle. The consumer list is the HLD's to change (§12.1, §12.2); 
 
 - `OutlineReady.gate_expires_at` is an RFC 3339 string. The gate timer is the Worker Pool's; when an expiry fails the run with `gate_expired` through the engine, you receive `GenerationFailed`. That timer behaviour is our reading of the LLD, not confirmed by the Worker Pool.
 - Content is never in these events (identifiers, counts and status only).
+
+## Notification's answer (5 December 2026)
+
+Folded into Notification HLD v0.18.
+
+- **Filter:** `llm-generation-notification-q` filters the five types `OutlineReady`, `GenerationCompleted`, `ArtefactRegenerated`, `GenerationFailed` and `GenerationSuspended`.
+- **Departments:** Notification expands `kind: department` through Org & Membership, which needs a department filter on its internal members route; Notification is raising that with IAM. Until IAM has it, department recipients are counted as unresolved and not notified.
+- **Collapse keys:** `artefact_id` for `OutlineReady`; `artefact_version_id` for completed and regenerated; `generation_id` for failed and suspended, falling back to `artefact_id`.
+- **Failure reasons:** the nine `reason` values map to user guidance; an unknown value is treated as `internal`.
+
+**Open, owed to Notification:**
+
+1. Tell them when Retrieval & Generation first deploys to staging, so they can test against real events. Nothing is deployed to any environment today.
+2. Tell them when the Worker Pool owner confirms the gate-expiry behaviour (the gate timer fails the run `gate_expired`). Not yet asked of the Worker Pool owner.

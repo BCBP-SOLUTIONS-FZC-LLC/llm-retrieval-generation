@@ -157,6 +157,7 @@ schemas/events/                   JSON Schemas derived from the event contracts
 4. **Model Gateway** (Agent Router, formerly Envoy AI Gateway; run by this team) is the only path to inference: seven task classes (`embed`, `rerank`, `draft`, `judge`, `extract`, `refine-query`, `refine-instruction`). `preferred_model` is a hint; `x-residency-mode` and `x-payer` (`tenant`, or `platform` when the call has no tenant) are sent on every call.
 5. **Worker Pool** runs long-form workflows and their LangGraph steps; the contract is [`docs/worker-pool-contract.md`](docs/worker-pool-contract.md).
 6. **Usage & Metering** emits `TenantQuotaRestored`, which resumes suspended runs.
+7. **Notification** (asked for, 5 December 2026, C-LLM-1 and C-LLM-2) consumes `llm.generation.events` on its own queue `llm-generation-notification-q`, filtered to `OutlineReady`, `GenerationCompleted`, `ArtefactRegenerated`, `GenerationFailed` and `GenerationSuspended`. It owns the queue and the subscription; nothing here changes for it. Not provisioned, and this service is not deployed.
 
 Peer contracts that the LLD does not fix (Tender pack JSON, IAM bodies, Gateway routes) are **assumptions**, listed per slice in the implementation plan; verify them against the owning team before relying on them.
 
