@@ -115,7 +115,7 @@ Events the Worker Pool publishes (via the outbox, in the transaction of the stat
 `GenerationProgressed` (every stage transition), `SectionCompleted`, `GenerationGapReported`, `GenerationCompleted`
 (and `ArtefactRegenerated` where an A-5 run mints a document version, `minted_reason` per §4.3.2; `GenerationCompleted` carries
 `sections_failed` and `sections_gap`), `GenerationFailed`, `ExtractionCompleted`. Events published by **this** service for these flows: `GenerationStarted` (every admission),
-`GenerationProgressed` (W-3, W-4, W-7), `GenerationCancelled` (W-5), `GenerationFailed` (`scope_revoked` on a signal route), `GenerationSuspended` (published by the engine's `suspend_for_quota`, in the suspend transaction; the Worker Pool publishes nothing extra, LD-121),
+`GenerationProgressed` (W-3, W-4, W-7), `GenerationCancelled` (W-5), `GenerationFailed` (`scope_revoked` on a signal route), `GenerationSuspended` (on `main` only: no `engine-v*` tag carries it yet, `engine-v1.6.0` predates it and the Worker Pool pins `engine-v1.5.0`; published by the engine's `suspend_for_quota`, in the suspend transaction; the Worker Pool publishes nothing extra, LD-121),
 `SectionCompleted` with `origin = regeneration` and `superseded_version_ids` (A-6). Every event carries the originating
 principal and the `recipients` from the run input.
 
