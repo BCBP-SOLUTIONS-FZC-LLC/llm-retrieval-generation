@@ -4,7 +4,7 @@
 
 ## C-LLM-1: Notification as a consumer
 
-Agreed in principle. The consumer list is the HLD's to change (§12.1, §12.2); the queue is recorded in LLD §12.1 (rev 2.186). **LLM HLD §12.1 and §12.2 still have to list Notification as a consumer; that is the LLM HLD owner's change, not this service's, and it is not done yet.** Nothing in this service changes: we publish to `llm-generation-events` and do not own the subscription. Your queue name `llm-generation-notification-q` fits the pattern. We do not set the topic policy; that is Platform's.
+Agreed in principle. The consumer list is the HLD's to change (§12.1, §12.2); the queue is recorded in LLD §12.1 (rev 2.186). **LLM HLD v0.33 (merged 5 December 2026, for TL sign-off) now lists Notification as a consumer in §12.1 and §12.2 and adds `GenerationSuspended`.** Nothing in this service changes: we publish to `llm-generation-events` and do not own the subscription. Your queue name `llm-generation-notification-q` fits the pattern. We do not set the topic policy; that is Platform's.
 
 ## Confirmations on the payload
 
