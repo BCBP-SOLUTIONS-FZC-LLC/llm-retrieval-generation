@@ -20,7 +20,7 @@ Agreed in principle. The consumer list is the HLD's to change (§12.1, §12.2); 
 
 ## C-LLM-2: quota suspension
 
-**Accepted: `GenerationSuspended`.** Built on `llm.generation.events` (not yet released): published in the same transaction as the `generating -> suspended` write, once per suspension. Fields: `artefact_id`, `generation_id`, `principal_id`, `reason` (`quota_exhausted` today), `sections_complete`, `sections_total`, `tender_id` (optional), `recipients` (`{kind, id}`, as above). Identifiers only. Resumption has no event; completion or failure follows. Schema: `schemas/events/generation_suspended.json`. Add it to your `EventType` filter. The existing `GenerationProgressed` frame with `reason: quota_exhausted` still goes out as before.
+**Accepted: `GenerationSuspended`.** Built and merged to `main` on 5 December 2026 (PR #36), on `llm.generation.events`. The service has never been deployed to any environment, so nothing publishes it yet: published in the same transaction as the `generating -> suspended` write, once per suspension. Fields: `artefact_id`, `generation_id`, `principal_id`, `reason` (`quota_exhausted` today), `sections_complete`, `sections_total`, `tender_id` (optional), `recipients` (`{kind, id}`, as above). Identifiers only. Resumption has no event; completion or failure follows. Schema: `schemas/events/generation_suspended.json`. Add it to your `EventType` filter. The existing `GenerationProgressed` frame with `reason: quota_exhausted` still goes out as before.
 
 ## Also for Notification
 
