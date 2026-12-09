@@ -44,7 +44,7 @@ from rag.application.verification.verify import (
 )
 from rag.application.workflows.ports import PrincipalDirectory
 from rag.domain.generation.facts import FactLike
-from rag.domain.generation.prompt import ComposedPrompt, PromptChunk
+from rag.domain.generation.prompt import ComposedPrompt, PromptChunk, screen_layers
 from rag.domain.generation.prompt import compose_prompt as _compose
 from rag.domain.packs.profile import PackBundle
 from rag.domain.shared.enums import ArtefactKind, GrantLevel, RunStage, SectionState
@@ -58,9 +58,11 @@ from rag.domain.shared.errors import (
 from rag.domain.shared.identity import RequestIdentity
 from rag.engine.context import RunContext
 from rag.engine.errors import (
+    ContentCheckFailed,
     IamRefused,
     IamUnavailable,
     InferenceUnavailable,
+    ProfileInvalid,
     ProfileUnavailable,
     ProfileVersionNotFound,
     QuotaRefused,
@@ -166,6 +168,12 @@ def translate(exc: Exception) -> Exception:
                 return ScopeRevoked()
             case ErrorCode.EXTRACTION_SCHEMA_VIOLATION:
                 return SchemaViolation()
+            case ErrorCode.CONTENT_CHECK_FAILED:
+                return ContentCheckFailed(
+                    str(exc.extensions.get("layer", "")), str(exc.extensions.get("rule", ""))
+                )
+            case ErrorCode.PACK_INVALID:
+                return ProfileInvalid()
     return exc
 
 
@@ -304,6 +312,8 @@ async def call_model(
     """
     gw, gctx = _blocks(ctx).gateway, gateway_context(ctx, section_ref, attempt)
     try:
+        if prompt.layers:  # input screening (§15.3, HLD §14.3): every worker prompt passes here
+            screen_layers(prompt.layers, (await load_pack(ctx)).domain_profile.content_rules)
         if task != TASK_DRAFT:
             done: Completion = await gw.complete(
                 task, prompt.system, prompt.user, ctx=gctx, deadline_seconds=deadline_seconds
@@ -321,7 +331,7 @@ async def call_model(
             if chunk.prompt_tokens or chunk.completion_tokens:
                 usage = (chunk.prompt_tokens, chunk.completion_tokens)
         return ModelAnswer("".join(parts), model, tier or "primary", usage[0], usage[1], finish)
-    except (GatewayError, TimeoutError) as exc:
+    except (DomainError, GatewayError, TimeoutError) as exc:
         raise translate(exc) from exc
 
 

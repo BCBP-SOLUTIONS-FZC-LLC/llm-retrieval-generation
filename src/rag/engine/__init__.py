@@ -43,6 +43,7 @@ from rag.engine.documents import (
     record_facts,
 )
 from rag.engine.errors import (
+    ContentCheckFailed,
     ContentIntegrityFailure,
     ContentUnavailable,
     EngineError,
@@ -50,6 +51,7 @@ from rag.engine.errors import (
     IamUnavailable,
     InferenceUnavailable,
     NothingToMint,
+    ProfileInvalid,
     ProfileUnavailable,
     ProfileVersionNotFound,
     QuotaRefused,
@@ -75,13 +77,14 @@ from rag.engine.sections import (
 )
 from rag.infrastructure.persistence.generation.engine import OutlineEntry
 
-ENGINE_API_VERSION = "1.6.0"
+ENGINE_API_VERSION = "1.7.0"
 
 __all__ = [
     "ENGINE_API_VERSION",
     "Blocks",
     "ComposedPrompt",
     "ConflictDraft",
+    "ContentCheckFailed",
     "ContentIntegrityFailure",
     "ContentUnavailable",
     "Engine",
@@ -95,6 +98,7 @@ __all__ = [
     "InferenceUnavailable",
     "ModelAnswer",
     "NothingToMint",
+    "ProfileInvalid",
     "ProfileUnavailable",
     "ProfileVersionNotFound",
     "OutlineEntry",

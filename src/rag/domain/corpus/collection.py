@@ -63,7 +63,9 @@ def derive_placement(
     """``(physical_collection, shard_key)``. ``restricted`` decides placement (COL-1, MD-19).
 
     The LLD fixes the rule (ordinary: the tenant's own physical collection, split by shard key;
-    restricted: a collection of its own) but not the spelling, which is Ingestion's to confirm.
+    restricted: a collection of its own) but not the spelling. Ingestion confirmed this spelling on
+    9 December 2026; the number of shard keys per physical collection against Qdrant's limit is
+    not yet checked.
     """
     tenant = tenant_id.hex
     if type_ is CollectionType.REFERENCE:

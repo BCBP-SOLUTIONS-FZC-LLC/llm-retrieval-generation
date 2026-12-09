@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TrialReactivatedPayload",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "new_trial_ends_at": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    }
+  }
+}

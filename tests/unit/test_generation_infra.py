@@ -330,6 +330,34 @@ async def test_llm_context_builds_layer_3_caches_it_and_degrades_on_failure() ->
         mod.create_platform_http_client = original  # type: ignore[assignment]
 
 
+async def test_a_deleted_user_has_no_layer_3_and_a_missing_flag_reads_as_not_deleted() -> None:
+    import rag.infrastructure.iam.llm_context as mod
+
+    original = mod.create_platform_http_client
+    try:
+        scrubbed = {"display_name": "Deleted user", "templates": [], "preferred_model": "",
+                    "deleted": True}  # fmt: skip
+        cache = DictKV()
+        assert (
+            await llm_context(lambda r: httpx.Response(200, json=scrubbed), cache).get(IDENT)
+            is None
+        )
+        assert '"deleted": true' in next(iter(cache.data.values()))  # a cached hit still reads None
+        assert await llm_context(lambda r: httpx.Response(500), cache).get(IDENT) is None
+        # a body from before IAM's deploy has no key: it is a live user
+        old = {"display_name": "Alice"}
+        assert await llm_context(lambda r: httpx.Response(200, json=old)).get(IDENT) == UserContext(
+            "Name: Alice", None
+        )
+        # only a literal true counts
+        odd = {"display_name": "Alice", "deleted": "true"}
+        assert await llm_context(lambda r: httpx.Response(200, json=odd)).get(IDENT) == UserContext(
+            "Name: Alice", None
+        )
+    finally:
+        mod.create_platform_http_client = original  # type: ignore[assignment]
+
+
 async def test_a_corrupt_llm_context_cache_entry_is_a_miss_not_a_failed_request() -> None:
     import rag.infrastructure.iam.llm_context as mod
 

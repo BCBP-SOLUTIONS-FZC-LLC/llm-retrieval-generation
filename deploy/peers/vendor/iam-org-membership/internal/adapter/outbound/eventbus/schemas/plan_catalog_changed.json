@@ -1,0 +1,25 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PlanCatalogChangedPayload",
+  "type": "object",
+  "required": [
+    "change_type",
+    "feature_set"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "code": {
+      "type": "string"
+    },
+    "change_type": {
+      "type": "string",
+      "enum": [
+        "updated"
+      ]
+    },
+    "feature_set": {
+      "type": "object",
+      "additionalProperties": true
+    }
+  }
+}

@@ -118,8 +118,21 @@ tests:
         alertname: LLMClaimOutcomeDoubling
         exp_alerts: []
 
-  # ---- LLMOutboxLag (for: 2m)
-  - name: outbox lag fires
+  # ---- LLMOutboxLag (for: 2m). eventcommon 0.5+ emits the _seconds name and, until its sunset, the old one.
+  - name: outbox lag fires on the new gauge name
+    interval: 1m
+    input_series:
+      - series: 'platform_outbox_oldest_pending_age_seconds{service="retrieval-generation"}'
+        values: "400x6"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LLMOutboxLag
+        exp_alerts:
+          - exp_labels: {severity: sev3, service: retrieval-generation}
+            exp_annotations:
+              summary: "The oldest unpublished outbox event is older than 300 seconds"
+              runbook: "docs/observability/runbooks.md#llmoutboxlag"
+  - name: outbox lag fires on a pod that still emits only the old name (eventcommon 0.4 during a rollout)
     interval: 1m
     input_series:
       - series: 'platform_outbox_oldest_pending_age{service="retrieval-generation"}'
@@ -132,9 +145,26 @@ tests:
             exp_annotations:
               summary: "The oldest unpublished outbox event is older than 300 seconds"
               runbook: "docs/observability/runbooks.md#llmoutboxlag"
-  - name: healthy outbox is silent
+  - name: both names carrying the same value fire one alert, not two
     interval: 1m
     input_series:
+      - series: 'platform_outbox_oldest_pending_age_seconds{service="retrieval-generation"}'
+        values: "400x6"
+      - series: 'platform_outbox_oldest_pending_age{service="retrieval-generation"}'
+        values: "400x6"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: LLMOutboxLag
+        exp_alerts:
+          - exp_labels: {severity: sev3, service: retrieval-generation}
+            exp_annotations:
+              summary: "The oldest unpublished outbox event is older than 300 seconds"
+              runbook: "docs/observability/runbooks.md#llmoutboxlag"
+  - name: healthy outbox is silent under either name
+    interval: 1m
+    input_series:
+      - series: 'platform_outbox_oldest_pending_age_seconds{service="retrieval-generation"}'
+        values: "10x6"
       - series: 'platform_outbox_oldest_pending_age{service="retrieval-generation"}'
         values: "10x6"
     alert_rule_test:
@@ -248,8 +278,30 @@ tests:
         alertname: LLMConsumerDLQDepth
         exp_alerts: []
 
-  # ---- LLMSweepJobFailed
+  # ---- LLMSweepJobFailed (every sweep except the audit-chain verifier, which has its own SEV-1 rule)
   - name: failed sweep job fires
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{job_name="llm-retrieval-generation-outbox-29000"}'
+        values: "0 1 1"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LLMSweepJobFailed
+        exp_alerts:
+          - exp_labels: {severity: sev2, job_name: llm-retrieval-generation-outbox-29000}
+            exp_annotations:
+              summary: "Job llm-retrieval-generation-outbox-29000 failed (a sweep exited non-zero; exit 2 is an alert)"
+              runbook: "docs/observability/runbooks.md#llmsweepjobfailed"
+  - name: succeeded sweep job is silent
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{job_name="llm-retrieval-generation-outbox-29000"}'
+        values: "0 0 0"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LLMSweepJobFailed
+        exp_alerts: []
+  - name: the audit-chain verifier failing does not also fire the sweep alert
     interval: 1m
     input_series:
       - series: 'kube_job_status_failed{job_name="llm-retrieval-generation-audit-chain-29000"}'
@@ -257,19 +309,32 @@ tests:
     alert_rule_test:
       - eval_time: 2m
         alertname: LLMSweepJobFailed
+        exp_alerts: []
+
+  # ---- LLMAuditChainBreak (SEV-1, HLD 15.5)
+  - name: a failed audit-chain verifier job pages at sev1
+    interval: 1m
+    input_series:
+      - series: 'kube_job_status_failed{job_name="llm-retrieval-generation-audit-chain-29000"}'
+        values: "0 1 1"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LLMAuditChainBreak
         exp_alerts:
-          - exp_labels: {severity: sev2, job_name: llm-retrieval-generation-audit-chain-29000}
+          - exp_labels: {severity: sev1, job_name: llm-retrieval-generation-audit-chain-29000}
             exp_annotations:
-              summary: "Job llm-retrieval-generation-audit-chain-29000 failed (a sweep exited non-zero; exit 2 is an alert)"
-              runbook: "docs/observability/runbooks.md#llmsweepjobfailed"
-  - name: succeeded sweep job is silent
+              summary: "The audit-chain verifier Job llm-retrieval-generation-audit-chain-29000 failed: a chain break (exit 2), a verifier error (exit 1) or a killed Job"
+              runbook: "docs/observability/runbooks.md#llmauditchainbreak"
+  - name: a clean verifier run and another sweep failing are silent for the audit-chain alert
     interval: 1m
     input_series:
       - series: 'kube_job_status_failed{job_name="llm-retrieval-generation-audit-chain-29000"}'
         values: "0 0 0"
+      - series: 'kube_job_status_failed{job_name="llm-retrieval-generation-outbox-29000"}'
+        values: "0 1 1"
     alert_rule_test:
       - eval_time: 2m
-        alertname: LLMSweepJobFailed
+        alertname: LLMAuditChainBreak
         exp_alerts: []
 
   # ---- LLMMalformedEventRate (eventcommon's platform_messages_failed_total{reason="malformed"})

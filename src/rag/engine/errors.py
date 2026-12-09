@@ -50,6 +50,24 @@ class SchemaViolation(EngineError):  # noqa: N818
         super().__init__("schema_violation")
 
 
+class ContentCheckFailed(EngineError):  # noqa: N818
+    """A prompt layer matched the pinned profile's content policy (§15.3). Terminal: never retried.
+
+    ``layer`` and ``rule`` name where and which; the text is never carried (ASYNC-12).
+    """
+
+    def __init__(self, layer: str = "", rule: str = "") -> None:
+        super().__init__("content_check_failed")
+        self.layer, self.rule = layer, rule
+
+
+class ProfileInvalid(EngineError):  # noqa: N818
+    """A content rule of the pinned profile does not compile: a profile fault, never a pass."""
+
+    def __init__(self) -> None:
+        super().__init__("profile_invalid")
+
+
 class InferenceUnavailable(EngineError):  # noqa: N818
     """The Gateway or a backend could not answer. Retryable up to the activity's attempts."""
 

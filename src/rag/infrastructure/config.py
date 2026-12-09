@@ -184,7 +184,7 @@ class Settings(PlatformSettings):
     """Commercial Entitlements (ENT-I1), read at a long run's start to choose its queue. Empty means
     the plan alone decides, with no alert. Set it in an environment only once Entitlements has
     deployed its admission of this service there and Platform has confirmed the mesh sidecar on
-    ``tender-app`` (LLD OQ-118): until then every call would be refused."""
+    ``llm-rag`` (LLD OQ-118): until then every call would be refused."""
     entitlements_timeout_ms: PosInt = 800
     """ENT-I1 client timeout: short, because a run start waits on it (one read, no retry)."""
     # The Model Gateway's wire details live here, not in the code, so a different gateway is a

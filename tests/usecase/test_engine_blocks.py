@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from tests.support_generate import SCHEMA, TENANT, TENDER, GenRig
-from tests.support_retrieval import FakePacks, FakeScopeProvider, identity, scope
+from tests.support_retrieval import FakePacks, FakeScopeProvider, bundle, identity, scope
 from tests.usecase.test_extract import CMD, rig
 
 from llm_models.workers import GenerationWorkflowInput
@@ -28,6 +28,7 @@ from rag.application.shared.gateway import (
 from rag.application.verification.gateway import GatewayEntailer, GatewayJudge, GatewayResampler
 from rag.application.verification.verify import VerificationRequest
 from rag.domain.generation.prompt import compose_prompt
+from rag.domain.packs.generation import ContentRule
 from rag.domain.shared.enums import ArtefactKind, ArtefactStatus, GrantLevel, RunStage, RunStatus
 from rag.domain.shared.errors import (
     DomainError,
@@ -40,9 +41,11 @@ from rag.domain.workflows.input import ScopeSeed, WorkflowInput
 from rag.engine import blocks as b
 from rag.engine.context import EngineServices, RunContext
 from rag.engine.errors import (
+    ContentCheckFailed,
     IamRefused,
     IamUnavailable,
     InferenceUnavailable,
+    ProfileInvalid,
     ProfileUnavailable,
     ProfileVersionNotFound,
     QuotaRefused,
@@ -140,6 +143,8 @@ def blocks_with(**kw: Any) -> Any:
         (DomainError(ErrorCode.PROFILE_VERSION_NOT_FOUND), ProfileVersionNotFound),
         (DomainError(ErrorCode.GRANT_LEVEL_INSUFFICIENT), ScopeRevoked),
         (DomainError(ErrorCode.EXTRACTION_SCHEMA_VIOLATION), SchemaViolation),
+        (DomainError(ErrorCode.CONTENT_CHECK_FAILED), ContentCheckFailed),
+        (DomainError(ErrorCode.PACK_INVALID), ProfileInvalid),
     ],
 )
 def test_every_refusal_becomes_one_typed_engine_error_with_a_content_free_message(
@@ -279,7 +284,7 @@ def prompt() -> Any:
 
 async def test_a_draft_streams_and_is_collected_and_a_json_task_is_one_completion() -> None:
     gw = Gateway()
-    c = ctx_with(blocks_with(gateway=gw))
+    c = ctx_with(blocks_with(gateway=gw, packs=FakePacks()))
     got = await b.call_model(c, "draft", prompt(), section_ref="3", attempt=2, deadline_seconds=5)
     assert (got.text, got.model, got.serving_tier) == ("Hello world", "m-1", "primary")
     assert (got.prompt_tokens, got.completion_tokens, got.finish_reason) == (11, 7, "length")
@@ -293,9 +298,68 @@ async def test_a_draft_streams_and_is_collected_and_a_json_task_is_one_completio
 
 @pytest.mark.parametrize("task", ["draft", "extract", "refine-query"])
 async def test_a_quota_refusal_is_typed_from_every_model_calling_block(task: str) -> None:
-    c = ctx_with(blocks_with(gateway=Gateway(error=GatewayQuotaRefused())))
+    c = ctx_with(blocks_with(gateway=Gateway(error=GatewayQuotaRefused()), packs=FakePacks()))
     with pytest.raises(QuotaRefused):  # G-2: the stream, the JSON tasks, not only write_section
         await b.call_model(c, task, prompt(), section_ref="1", attempt=1, deadline_seconds=5)
+
+
+def packs_with(*rules: ContentRule) -> FakePacks:
+    base = bundle()
+    profile = replace(base.domain_profile, content_rules=rules)
+    return FakePacks(replace(base, domain_profile=profile))
+
+
+def flagged(text: str) -> Any:
+    return compose_prompt(
+        task="draft", skeleton="", tenant_overrides="", user_context="", chunks=[], user_prompt=text
+    )
+
+
+@pytest.mark.parametrize("task", ["draft", "extract", "refine-query"])
+async def test_every_model_call_screens_the_pinned_packs_content_rules_before_dispatch(
+    task: str,
+) -> None:
+    """A worker's prompts reach the Gateway only through call_model, so screening lives here."""
+    gw = Gateway()
+    rules = packs_with(ContentRule("no-secrets", r"top secret", ("user_prompt",)))
+    c = ctx_with(blocks_with(gateway=gw, packs=rules))
+    with pytest.raises(ContentCheckFailed) as raised:
+        await b.call_model(
+            c, task, flagged("this is top secret"), section_ref="1", attempt=1, deadline_seconds=5
+        )
+    assert gw.calls == []  # nothing was dispatched
+    assert "top secret" not in str(raised.value) and raised.value.args == ("content_check_failed",)
+    assert (raised.value.layer, raised.value.rule) == ("user_prompt", "no-secrets")
+
+
+async def test_a_clean_prompt_passes_screening_and_is_dispatched() -> None:
+    gw = Gateway()
+    rules = packs_with(ContentRule("no-secrets", r"top secret", ("user_prompt",)))
+    c = ctx_with(blocks_with(gateway=gw, packs=rules))
+    got = await b.call_model(
+        c, "extract", flagged("write the scope"), section_ref="1", attempt=1, deadline_seconds=5
+    )
+    assert got.text == '{"ok": 1}' and len(gw.calls) == 1
+
+
+async def test_a_rule_that_does_not_compile_is_a_profile_fault_not_a_pass() -> None:
+    gw = Gateway()
+    c = ctx_with(blocks_with(gateway=gw, packs=packs_with(ContentRule("broken", "(unclosed"))))
+    with pytest.raises(ProfileInvalid):
+        await b.call_model(
+            c, "draft", flagged("anything"), section_ref="1", attempt=1, deadline_seconds=5
+        )
+    assert gw.calls == []
+
+
+async def test_a_run_whose_pinned_profile_cannot_be_read_does_not_dispatch_unscreened() -> None:
+    gw = Gateway()
+    c = ctx_with(blocks_with(gateway=gw, packs=FakePacks(down=True)))
+    with pytest.raises(ProfileUnavailable):
+        await b.call_model(
+            c, "draft", flagged("anything"), section_ref="1", attempt=1, deadline_seconds=5
+        )
+    assert gw.calls == []
 
 
 async def test_verification_ports_use_the_runs_gateway_context() -> None:

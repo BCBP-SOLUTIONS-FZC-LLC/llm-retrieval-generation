@@ -1,0 +1,64 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "InboundUsageRecordPayload",
+  "type": "object",
+  "required": [
+    "call_id",
+    "tenant_id",
+    "tokens_in",
+    "tokens_out",
+    "timestamp",
+    "model_profile",
+    "backend"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "call_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "tenant_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "tokens_in": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "tokens_out": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "model_profile": {
+      "type": "string",
+      "minLength": 1
+    },
+    "backend": {
+      "type": "string",
+      "minLength": 1
+    },
+    "task_class": {
+      "type": "string"
+    },
+    "payer": {
+      "type": "string",
+      "enum": [
+        "tenant",
+        "platform"
+      ]
+    },
+    "capability": {
+      "type": "string"
+    },
+    "correlation_id": {
+      "type": "string"
+    },
+    "residency": {
+      "type": "string"
+    }
+  }
+}

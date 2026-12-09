@@ -91,7 +91,7 @@ env:
   USER_PROFILE_BASE_URL: "http://iam-user-profile.iam.svc.cluster.local:8080"
   # Commercial Entitlements (ENT-I1), read once at a long run's start to choose its queue. Empty: the
   # plan alone decides, with no alert. Set it per environment only after Entitlements has deployed
-  # its admission of this service there AND Platform has confirmed the mesh sidecar on `tender-app`
+  # its admission of this service there AND Platform has confirmed the mesh sidecar on `llm-rag`
   # (LLD OQ-118): without the sidecar every call is refused and the run falls back to the plan.
   ENTITLEMENTS_BASE_URL: ""
   # The Workflow Stream Gateway, for the progress forwarder (LD-110). Empty: no forwarder. Set it

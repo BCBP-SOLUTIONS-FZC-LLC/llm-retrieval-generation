@@ -5,18 +5,19 @@ unchanged, to the Workflow Stream Gateway's ``POST /api/v1/internal/events`` as 
 ``llm-system``. It transports and never acts on an event's meaning. Off until both
 ``STREAM_QUEUE_URL`` and ``STREAM_BASE_URL`` are set.
 
-*Assumed peer contract.* The gateway's own document is not in this workspace. What is recorded is
-the Workflow team's decision (LLM-8, 25 November 2026): the route, the system caller, and "each
-event unchanged". The body is taken to be the event envelope as it came off the queue
-(``Envelope.to_json``, byte for byte), and the gateway is taken to de-duplicate by envelope id,
-because a standard queue can deliver twice. Neither is confirmed.
+*Peer contract* (gateway LLD v1.19, run against the real image: ``tests/peers``). The route and the
+system caller are the Workflow team's decision LLM-8 (25 November 2026); the body is the event
+envelope as it came off the queue (``Envelope.to_json``, byte for byte). The gateway does NOT
+de-duplicate (its LLD §8, §9.2): a redelivery from the standard queue is a second frame, so a
+consumer must apply frames idempotently by envelope id. Every event must name its readers in
+``recipients``: a missing list is a 400, an empty one is a 200 that reaches nobody.
 
 Outcomes: a 2xx acks. A timeout, a connection error, a 408, a 425, a 429 or a 5xx raises, so the
 message is retried and the queue's redrive is the backstop. Any other 4xx can never succeed for
 this message and is dead-lettered. The gateway answers 403 until Platform sets the namespace of this
-service's ServiceAccount (PL-11): that is logged as an alert and dead-lettered, so a premature
-go-live is loud and the messages wait in the DLQ to be redriven, not lost. The payload is never
-logged (OBS-2).
+service's ServiceAccount (proposed ``llm-rag``, not confirmed; PL-11) and its routing file names
+that caller: that is logged as an alert and dead-lettered, so a premature go-live is loud and the
+messages wait in the DLQ to be redriven, not lost. The payload is never logged (OBS-2).
 """
 
 from __future__ import annotations

@@ -1,0 +1,101 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: catalog_admin_app
+      POSTGRES_PASSWORD: changeme
+      POSTGRES_DB: catalog_admin
+    ports:
+      - "5535:5432"
+    volumes:
+      - catalog_admin_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catalog_admin_app -d catalog_admin"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    ports:
+      - "6381:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  floci:
+    # Floci — open-source (MIT), always-free AWS emulator; drop-in LocalStack
+    # replacement. Includes SNS + SQS in its free tier — covers the
+    # iam-catalog-events topic and the catalog-orgm-q / catalog-groupmap-q
+    # queues that carry DepartmentCatalogChanged events (Gap-12 fix).
+    # Includes Glue Schema Registry too: init-floci.sh creates the
+    # iam-catalog-events registry and registers DepartmentCatalogChanged, so
+    # the app publishes the real Glue wire format locally.
+    image: floci/floci:2.1.0-compat
+    ports:
+      # Host 4568 → container 4566. 4566 is claimed by iam-user-profile2's
+      # emulator, 4567 by iam-org-membership's — offset so all three can
+      # run side-by-side on the same host.
+      - "4568:4566"
+    environment:
+      FLOCI_DEFAULT_REGION: ap-south-1
+      FLOCI_DEFAULT_ACCOUNT_ID: "000000000000"
+      # Rewrites the host in SQS QueueUrl / SNS TopicArn responses (e.g.
+      # http://floci:4566/... instead of http://localhost:4566/...) so
+      # floci-ui can resolve those URLs from inside its own container.
+      FLOCI_HOSTNAME: floci
+      # init-floci.sh makes ~17 sequential aws CLI round-trips (1 topic,
+      # 4 queues, 2 subscriptions, 1 registry + 1 schema); 30 s is generous
+      # headroom.
+      FLOCI_INIT_HOOKS_TIMEOUT_SECONDS: "30"
+    volumes:
+      - floci_data:/app/data
+      - ./scripts/init-floci.sh:/etc/floci/init/ready.d/init-floci.sh
+      - ./internal/adapter/outbound/events/schemas:/etc/floci/init/schemas:ro
+    healthcheck:
+      # Checks for the PlanCatalogChanged Glue schema — the last thing
+      # init-floci.sh creates — so healthy means the whole topology exists and
+      # an app started with GLUE_REGISTRY_NAME set won't fail GlueCodec's
+      # startup lookup.
+      #
+      # --region must be explicit: the compat image's AWS CLI defaults to
+      # us-east-1 regardless of FLOCI_DEFAULT_REGION (floci treats region as
+      # an isolation boundary, so a us-east-1 call can't see ap-south-1 queues).
+      test: ["CMD", "aws", "--region", "ap-south-1", "glue", "get-schema",
+             "--schema-id", "RegistryName=iam-catalog-events,SchemaName=PlanCatalogChanged"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  floci-ui:
+    # Web console for floci — browse SNS/SQS resources at http://localhost:4501.
+    # Shows queue/topic metadata including live message counts — useful for
+    # confirming a DepartmentCatalogChanged event landed in the right queue
+    # after a CAT-1/CAT-2 write. Use the AWS CLI for message bodies:
+    #   aws --endpoint-url http://localhost:4568 --region ap-south-1 \
+    #     sqs receive-message --queue-url http://localhost:4568/000000000000/catalog-orgm-q
+    image: floci/floci-ui:0.5.0
+    ports:
+      # Host 4501 → container 4500. 4500 is claimed by iam-org-membership's
+      # floci-ui so both can run side-by-side.
+      - "4501:4500"
+    environment:
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      # FLOCI_ENDPOINT is floci-ui's own connectivity probe var (distinct from
+      # AWS_ENDPOINT_URL). Without it, the console probes localhost:4566 from
+      # inside its own container — itself, not `floci` — and always shows
+      # "Not connected" even when resource listing works.
+      FLOCI_ENDPOINT: http://floci:4566
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://floci:4566
+      PORT: "4500"
+    depends_on:
+      floci:
+        condition: service_healthy
+
+volumes:
+  catalog_admin_pg:
+  floci_data:

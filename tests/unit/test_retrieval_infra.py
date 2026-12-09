@@ -380,12 +380,17 @@ def test_lexical_sql_carries_the_whole_compound_and_is_read_only() -> None:
     assert not any(w in sql.upper() for w in ("INSERT", "UPDATE", "DELETE"))
 
 
-def test_lexical_table_name_must_be_a_bare_identifier() -> None:
-    """The one interpolated value is validated."""
-    for bad in ("chunks; DROP TABLE x", "a.b", "Chunks", ""):
+def test_lexical_table_name_must_be_a_plain_or_schema_qualified_identifier() -> None:
+    """The one interpolated value is ``name`` or ``schema.name``, lower case, and nothing else.
+
+    Ingestion publishes its read view as ``ingestion.v_chunk_read_v1`` (a schema-qualified name),
+    so a two-part name is accepted; anything that could carry a second statement is not.
+    """
+    for bad in ("chunks; DROP TABLE x", "a.b.c", "a.", ".b", "A.b", "a.B", "Chunks", "", "a b"):
         with pytest.raises(ValueError):
             PgLexicalSearch(None, bad, CircuitBreaker())  # type: ignore[arg-type]
-    PgLexicalSearch(None, "document_chunks", CircuitBreaker())  # type: ignore[arg-type]
+    for good in ("document_chunks", "ingestion.v_chunk_read_v1", "public.document_chunks"):
+        PgLexicalSearch(None, good, CircuitBreaker())  # type: ignore[arg-type]
 
 
 def test_a_point_missing_a_required_payload_field_is_dropped_not_guessed() -> None:

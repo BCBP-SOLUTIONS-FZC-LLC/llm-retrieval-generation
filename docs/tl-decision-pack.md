@@ -148,3 +148,14 @@ These came from manual testing. Everything else from that earlier list was built
 ---
 
 *Where each decision is recorded: LLD LD-119 and LD-120, `docs/completion-pass-decisions.md`, `docs/completion-score.md` (what each blocked item would move), `docs/remaining-work.md` (the 77 rows).*
+
+## F. Decided by the user on 3 December 2026 (pending TL sign-off)
+
+The user took these four decisions on the advisor's suggestions. They are the user's, not the TL's: the TL confirms or reverses each. HLD v0.32 (a separate PR in the HLD repository) is drafted from them.
+
+| # | Decision | What changed |
+|---|---|---|
+| 1 | **Grant authority:** the HLD follows what is built. Ordinary tenders resolve from departments and roles, restricted tenders from a live IAM read; authorization never reads the grant table (a diagnostic copy for P-3). | HLD §5.2, §7.2, D-27 and new D-41 (reversal trigger: IAM declines TAC-4 access, TAC-5 is built, or Tender's mapping differs). LLD LD-21 and CG-11 point to it. |
+| 2 | **Coherence conflicts:** surface only, never regenerate. | HLD §8.4 and new D-42 (reversal trigger: the quota and cost of the extra generation are agreed). The Worker Pool LLD already says this. |
+| 3 | **Gateway config and shared models live in this repository.** We run the stock Agent Router image; the route configuration is ours and is kept under `deploy/model-gateway/` (local stand-ins today, production routes not written: they need Product's Bedrock ids and AWS access). `llm_models` and `rag.engine` ship from this repository, pinned by git tag `engine-vX.Y.Z`; there is no separate `llm-models` repository. | HLD §18.2; `.claude/CLAUDE.md` corrected. LD-69 already said so. |
+| 4 | **Audit-chain alert:** SEV-1, as its own alert. | Built: `LLMAuditChainBreak` (LLD §16.4 paragraph, rev 2.189). A failed verifier Job cannot tell a chain break from a verifier crash, so a crash pages too; the runbook says so. |

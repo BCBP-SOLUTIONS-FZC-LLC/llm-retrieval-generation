@@ -51,7 +51,7 @@ The corpus seed (reference collection + generation 1, `IG-3`, `COL-3`) is `0005_
 * Open with `SET ROLE rag_owner;` and finish with `RESET ROLE;` so every object is owned by `rag_owner`
   (nothing logs in as it; `FORCE ROW LEVEL SECURITY` then binds the owner, §4.1, §4.8.1). `0000` grants
   `rag_owner` to the migration role.
-* Primary keys default to `uuidv7()` (PostgreSQL 18 or later, LD-54).
+* Primary keys default to `uuidv7()` (PostgreSQL 19, LD-54; 18 is the documented minimum for native `uuidv7()` and is not tested).
 * Every table except the library's own (`processed_events`, the `outbox_*` tables) gets the uniform
   `tenant_isolation` policy (§4.8.1, RLS-1); `collections` / `collection_grants` the read/write pair.
 

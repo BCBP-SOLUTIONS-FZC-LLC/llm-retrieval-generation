@@ -270,13 +270,14 @@ Troubleshooting: count stays 0 → `EVENTS_ENABLED` is still false or the app wa
 
 ## Testing
 
-2,875 tests in `make ci` (unit and integration), 33 e2e, 14 against a live gateway; coverage 98% for unit + integration.
+2,938 tests in `make ci` (unit and integration), 70 e2e, 14 against a live gateway, 53 against the real peer containers (`make test-peers`, outside `make ci`); coverage 98% for unit + integration.
 
 | Group | Where | Needs |
 |---|---|---|
 | Unit, use-case, API, architecture, events, isolation | `tests/unit`, `usecase`, `api`, `architecture`, `events`, `isolation` | Nothing (fakes) |
 | Repository and migration (RLS, triggers, grants) | `tests/repository`, `tests/integration` (`-m integration`) | Docker (`postgres:19-alpine` via testcontainers) or `RAG_TEST_PG_DSN_BASE` |
 | End to end | `tests/e2e` (`-m e2e`) | Docker; real app, real RLS Postgres, non-superuser login in `rag_app` |
+| Real peers | `tests/peers` (`-m peers`; `make peers-up`, then `make test-peers`) | Docker; the published IAM, Commercial and Workflow stream gateway images (compose profile `peers`); a failure is a finding about a peer |
 
 ### Canonical tests (do not break)
 
