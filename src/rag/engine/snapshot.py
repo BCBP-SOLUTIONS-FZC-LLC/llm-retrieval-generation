@@ -1,8 +1,8 @@
 """The recorded shape of the engine's public API (workers LLD WB-4).
 
 ``python -m rag.engine.snapshot`` prints it; ``engine_api_v1.json`` beside this file is the
-committed copy. A contract test here and in ``llm-workers`` compares the two, so the shape cannot
-move without a version change.
+committed copy. A contract test here and in ``llm-retrieval-generation-workers`` compares the two,
+so the shape cannot move without a version change.
 """
 
 from __future__ import annotations

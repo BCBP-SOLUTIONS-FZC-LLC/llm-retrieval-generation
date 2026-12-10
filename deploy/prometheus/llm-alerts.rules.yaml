@@ -2,7 +2,7 @@
 # (deploy/prometheus/tests/*.test.yaml, run by scripts/promtool-test.sh) and the
 # Helm chart renders it into the PrometheusRule through deploy/helm/files/ (a symlink to this file).
 # Metric names carry the registered prefix `llm_retrieval_generation_` (observability/prefix.py).
-# Series the engine also emits when it runs in the Worker Pool (`llm_workers_` prefix) are matched
+# Series the engine also emits when it runs in the Worker Pool (`llm_retrieval_generation_workers_` prefix) are matched
 # with a name regex. Platform series are filtered to this service by `service="retrieval-generation"`
 # (settings.app_name).
 # Thresholds, windows and severities are the LLD's, copied. Where the LLD gives a window but no `for`,
@@ -23,8 +23,8 @@ groups:
       # Verification silently unavailable: more than 5% of sections over 15 min.
       - alert: LLMEvidenceTierNotComputedRate
         expr: |
-          sum(increase({__name__=~"llm_(retrieval_generation|workers)_evidence_tier_total",tier="NOT_COMPUTED"}[15m]))
-            / sum(increase({__name__=~"llm_(retrieval_generation|workers)_evidence_tier_total"}[15m])) > 0.05
+          sum(increase({__name__=~"llm_(retrieval_generation|retrieval_generation_workers)_evidence_tier_total",tier="NOT_COMPUTED"}[15m]))
+            / sum(increase({__name__=~"llm_(retrieval_generation|retrieval_generation_workers)_evidence_tier_total"}[15m])) > 0.05
         labels:
           severity: sev3
         annotations:
@@ -49,11 +49,11 @@ groups:
       - alert: LLMClaimOutcomeDoubling
         expr: |
           (
-            sum(rate({__name__=~"llm_(retrieval_generation|workers)_claim_outcome_total",outcome=~"miscited|unsupported"}[7d]))
-              / sum(rate({__name__=~"llm_(retrieval_generation|workers)_claim_outcome_total"}[7d]))
+            sum(rate({__name__=~"llm_(retrieval_generation|retrieval_generation_workers)_claim_outcome_total",outcome=~"miscited|unsupported"}[7d]))
+              / sum(rate({__name__=~"llm_(retrieval_generation|retrieval_generation_workers)_claim_outcome_total"}[7d]))
           ) > 2 * (
-            sum(rate({__name__=~"llm_(retrieval_generation|workers)_claim_outcome_total",outcome=~"miscited|unsupported"}[7d] offset 7d))
-              / sum(rate({__name__=~"llm_(retrieval_generation|workers)_claim_outcome_total"}[7d] offset 7d))
+            sum(rate({__name__=~"llm_(retrieval_generation|retrieval_generation_workers)_claim_outcome_total",outcome=~"miscited|unsupported"}[7d] offset 7d))
+              / sum(rate({__name__=~"llm_(retrieval_generation|retrieval_generation_workers)_claim_outcome_total"}[7d] offset 7d))
           )
         labels:
           severity: sev3
@@ -155,7 +155,7 @@ groups:
       # is incremented only when the Gateway's residency refusal answers a call made for a strict tenant.
       # ASSUMED window: 1 h (the LLD gives "any" and no window).
       - alert: LLMResidencyDenial
-        expr: sum(increase({__name__=~"llm_(retrieval_generation|workers)_residency_denial_total"}[1h])) > 0
+        expr: sum(increase({__name__=~"llm_(retrieval_generation|retrieval_generation_workers)_residency_denial_total"}[1h])) > 0
         labels:
           severity: sev2
         annotations:

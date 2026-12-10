@@ -3,7 +3,8 @@
 fastapicommon refuses a name outside the active identity's prefix, so the prefix is read when a
 collector is built, not frozen at import. The API (``llm-retrieval-generation``) gets
 ``llm_retrieval_generation_``, exactly as before; a Worker Pool process that embeds the engine
-under its own identity (``llm-workers``) gets ``llm_workers_`` (engine 1.2.0, ADR-0003 gap 6).
+under its own identity (``llm-retrieval-generation-workers``) gets
+``llm_retrieval_generation_workers_`` (engine 1.2.0, ADR-0003 gap 6).
 """
 
 from __future__ import annotations

@@ -138,4 +138,4 @@ Built by agent G4a unless stated.
 | `LLMSweepStale` | **BUILT (D4)**: `kube_cronjob_status_last_successful_time` older than twice the chart schedule; assumes kube-state-metrics |
 | Cache-failure alert | **BUILT (D4)**: sev3, `cache_failure_total` rate above zero for 10 minutes; both numbers are assumptions |
 | `LLMCrossTenantAccessUntracked` | **CLOSED BY TEST**: the path is unreachable (empty ticket refused before emit); a test pins the refusal; no counter |
-| `LLMRetryCapHit` | **LEFT TO llm-workers**: the retry loop is theirs; not built here |
+| `LLMRetryCapHit` | **LEFT TO llm-retrieval-generation-workers**: the retry loop is theirs; not built here |

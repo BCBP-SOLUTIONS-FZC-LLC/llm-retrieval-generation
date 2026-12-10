@@ -480,7 +480,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "sum(increase({__name__=~\"llm_(retrieval_generation|workers)_evidence_tier_total\",tier=\"NOT_COMPUTED\"}[15m])) / sum(increase({__name__=~\"llm_(retrieval_generation|workers)_evidence_tier_total\"}[15m]))",
+          "expr": "sum(increase({__name__=~\"llm_(retrieval_generation|retrieval_generation_workers)_evidence_tier_total\",tier=\"NOT_COMPUTED\"}[15m])) / sum(increase({__name__=~\"llm_(retrieval_generation|retrieval_generation_workers)_evidence_tier_total\"}[15m]))",
           "legendFormat": "share",
           "datasource": {
             "type": "prometheus",

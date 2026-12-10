@@ -18,6 +18,6 @@ def test_the_api_keeps_its_own_prefix_before_and_after_init(
 
 
 def test_a_worker_process_gets_its_own_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
-    workers = SimpleNamespace(domain="llm", service="llm-workers")
+    workers = SimpleNamespace(domain="llm", service="llm-retrieval-generation-workers")
     monkeypatch.setattr(prefix, "metrics_identity", lambda: workers)
-    assert prefix.metric_prefix() == "llm_workers_"
+    assert prefix.metric_prefix() == "llm_retrieval_generation_workers_"

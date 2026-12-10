@@ -20,7 +20,7 @@ Still open in this part, with the missing input: row 7 (the Gateway's refusal si
 
 ## Part B. Operational readiness (weight 25%)
 
-Universe: the 21 alerts of §16.4, the metrics of §16.2 that this repository owns and that are not yet built, and rows 29 to 41 of `docs/remaining-work.md`. Excluded (not ours): `LLMRetryCapHit` (Worker Pool), the metrics llm-workers or eventcommon already own (`section_duration_seconds`, `workflow_activity_retries_total`, `retry_cap_hit_total`, `event_published_total`, `event_consumed_total`), the two metrics the LLD names no metric for (sweep `last_successful_run`, the malformed-event count: already served by `kube_cronjob_status_last_successful_time` and `platform_messages_failed_total`), and row 38 (Platform).
+Universe: the 21 alerts of §16.4, the metrics of §16.2 that this repository owns and that are not yet built, and rows 29 to 41 of `docs/remaining-work.md`. Excluded (not ours): `LLMRetryCapHit` (Worker Pool), the metrics llm-retrieval-generation-workers or eventcommon already own (`section_duration_seconds`, `workflow_activity_retries_total`, `retry_cap_hit_total`, `event_published_total`, `event_consumed_total`), the two metrics the LLD names no metric for (sweep `last_successful_run`, the malformed-event count: already served by `kube_cronjob_status_last_successful_time` and `platform_messages_failed_total`), and row 38 (Platform).
 
 | Group | Items in the denominator | Resolved now | Open, with the missing input |
 |---|---|---|---|
