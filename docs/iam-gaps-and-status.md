@@ -3,6 +3,8 @@
 From: AI team (Retrieval and Generation service, the API)
 To: IAM team
 
+> **10 December 2026:** the Worker Pool repository is now `llm-retrieval-generation-workers`. The ServiceAccount, pod label and namespace named below are still `llm-workers` in the chart; they change when IAM and Platform confirm the new names (R-6, R-7 of the rename handoff).
+
 Five items (item 4 is from the Worker Pool, `llm-workers`; item 5 is our reply to IAM's note). Each says what we need IAM to do. Read against the `main` of each IAM repository.
 
 ## 1. Admit our API on I-8, TAC-4 and `llm-context`

@@ -6,7 +6,7 @@ the code the API service's own routes use. ``llm_models.workers`` holds the plai
 
 ``ENGINE_API_VERSION`` follows semantic versioning (WB-2): a removal or a changed signature is a
 major version, an addition a minor one. ``engine_api_v1.json`` is the recorded shape, compared by a
-contract test here and in ``llm-workers`` (WB-4).
+contract test here and in ``llm-retrieval-generation-workers`` (WB-4).
 """
 
 from __future__ import annotations

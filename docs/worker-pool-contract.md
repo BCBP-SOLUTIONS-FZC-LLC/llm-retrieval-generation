@@ -2,7 +2,7 @@
 
 Source: `docs/lld/llm-lld-retrieval-generation-service.md` §9 (execution model, §9.2 input, §9.3 WP-*, §9.4 gate),
 §4.3.6 (run status table), §12.3 (events), §13.3 / §13.11 (flows), §14.3, §18.9. Scope cut S-1: the workflow and
-activity **logic** is the Worker Pool's (`llm-workers`, its own deployable). This service holds a Temporal client for
+activity **logic** is the Worker Pool's (`llm-retrieval-generation-workers`, its own deployable). This service holds a Temporal client for
 two calls, `start_workflow` and `signal_workflow` (LD-88), and the tables the workflow reads and writes. It never
 queries a workflow (ASYNC-5). Everything marked **(assumed)** is this service's choice, not in the LLD, and must be
 confirmed by the Worker Pool owner.
@@ -146,14 +146,14 @@ principal and the `recipients` from the run input.
 
 ## 6. The engine the Worker Pool imports (`rag.engine`, `llm_models.workers`)
 
-The Worker Pool (`llm-workers`) is a separate repository and does not copy this service's rules. It imports **one** package from
+The Worker Pool (`llm-retrieval-generation-workers`) is a separate repository and does not copy this service's rules. It imports **one** package from
 this distribution, `rag.engine`, and the stdlib-only plain types `llm_models.workers`, pinned by git tag (workers LLD §4, WB-1..8).
 
 | Item | Where |
 |---|---|
 | Public API, version `ENGINE_API_VERSION` (semantic) | `src/rag/engine/__init__.py` (`__all__`) |
-| Recorded shape, compared by a contract test here and in `llm-workers` (WB-4) | `src/rag/engine/engine_api_v1.json`, regenerated with `python -m rag.engine.snapshot` |
-| Metrics identity (1.2.0) | The engine's Tier 3 metrics are named `<domain>_<service>_<metric>` from the identity fastapicommon holds when `build_engine` runs, so a worker that initialises `llm-workers` first gets `llm_workers_*` and may pass `enable_metrics=True`. That flag also enables eventcommon's `platform_*` outbox metrics in the worker | `observability/prefix.py` |
+| Recorded shape, compared by a contract test here and in `llm-retrieval-generation-workers` (WB-4) | `src/rag/engine/engine_api_v1.json`, regenerated with `python -m rag.engine.snapshot` |
+| Metrics identity (1.2.0) | The engine's Tier 3 metrics are named `<domain>_<service>_<metric>` from the identity fastapicommon holds when `build_engine` runs, so a worker that initialises `llm-retrieval-generation-workers` first gets `llm_retrieval_generation_workers_*` and may pass `enable_metrics=True`. That flag also enables eventcommon's `platform_*` outbox metrics in the worker | `observability/prefix.py` |
 | Run writes | `begin_stage`, `suspend_for_quota`, `complete_run`, `fail_run`, `run_state` (`runs.py`) |
 | Outline and sections | `save_outline` (gated or not), `begin_section`, `save_section`, `save_section_gap`, `fail_section`, `load_section_text` (`sections.py`) |
 | Facts, coherence, version | `record_facts` (supersedes first, `DF-2`), `load_facts` (rev 2.181, engine 1.5.0; rev 2.183, 1.6.0: the artefact's current facts as `FactView(fact_key, value, established_by_section_id, superseded_at)`, accepted by `refine_instruction` as it is, superseded excluded; read-only, no lock; `RunGone` for a missing or another tenant's run, `RunTerminal` for a terminal run, mirroring `record_facts`: the LLD does not say a terminal read is refused), `record_coherence`, `mint_document_version`, `record_checkpoint` (names, timings and counts only; rev 2.181: `save_section` deletes that section's checkpoint rows when it completes, so rows persist only for sections that did not complete, until the age sweep) (`documents.py`) |
@@ -168,5 +168,5 @@ failure. A quota refusal is `QuotaRefused` from every model-calling block, and e
 (tested against real Postgres in `tests/repository/test_engine_writes.py`).
 
 **Assumed, not confirmed by the Worker Pool owner:** the function names and signatures above are this service's proposal until
-`llm-workers` slice 0 finalises them; an outline entry is `(ref, section_type, is_foundation)`; a document with a section that
+`llm-retrieval-generation-workers` slice 0 finalises them; an outline entry is `(ref, section_type, is_foundation)`; a document with a section that
 ended without a version rolls up with that section counted as `INSUFFICIENT` and completeness `partial` (workers LLD WOQ-4).
