@@ -1,0 +1,128 @@
+# Local infrastructure for commercial-usage-metering.
+#
+#   make docker-up    postgres + pgbouncer + valkey + floci
+#   docker compose up app   (also builds the image; needs GO_PRIVATE_TOKEN)
+#
+# Host ports are offset so this runs alongside IAM and Entitlements:
+#   pgbouncer 5436, postgres 5437, valkey 6385, floci 4571, app 8083/9093.
+# No local rate-limit Valkey (LLD §18.3): leave APICOUNT_VALKEY_URL unset and the
+# worker's ceiling check reports result=error (no mismatch).
+services:
+  app:
+    build:
+      context: .
+      secrets:
+        - go_private_token
+    ports:
+      - "8083:8080"
+      - "9093:9090"
+    environment:
+      APP_ENV: dev
+      SERVICE_NAME: commercial-usage-metering
+      HTTP_PORT: "8080"
+      METRICS_PORT: "9090"
+      DATABASE_URL: postgres://usage_app:devpassword@pgbouncer:5432/usage?sslmode=disable
+      DATABASE_SYSTEM_URL: postgres://usage_system:devpassword@postgres:5432/usage?sslmode=disable
+      MIGRATION_DATABASE_URL: postgres://usage_migrate:devpassword@postgres:5432/usage?sslmode=disable
+      VALKEY_URL: valkey:6379
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://floci:4566
+      SNS_TOPIC_USAGE_EVENTS_ARN: arn:aws:sns:ap-south-1:000000000000:usage-events
+      GLUE_REGISTRY: usage-events
+      GATEWAY_USAGE_QUEUE_URL: http://floci:4566/000000000000/gateway-usage-q
+      ENTITLEMENT_USAGE_QUEUE_URL: http://floci:4566/000000000000/entitlement-usage-q
+      TENANT_USAGE_QUEUE_URL: http://floci:4566/000000000000/tenant-usage-q
+      MEMBERSHIP_USAGE_QUEUE_URL: http://floci:4566/000000000000/membership-usage-q
+    depends_on:
+      pgbouncer:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+      floci:
+        condition: service_healthy
+    # No healthcheck: the distroless image has no shell or wget. Probe from
+    # the host instead: curl -s localhost:8083/livez
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: usage
+    ports:
+      - "5437:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d usage"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # Transaction pooling, as in AWS (pgcommon applies timeouts with SET LOCAL).
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    ports:
+      - "5436:5432"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: usage_app
+      DB_PASSWORD: devpassword
+      DB_NAME: usage
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 100
+      DEFAULT_POOL_SIZE: 5
+      AUTH_TYPE: scram-sha-256
+      IGNORE_STARTUP_PARAMETERS: extra_float_digits,lock_timeout,statement_timeout
+      SERVER_TLS_SSLMODE: disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -p 5432 -U usage_app || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # The service's own cache (LLD §6).
+  valkey:
+    image: valkey/valkey:8-alpine
+    ports:
+      - "6385:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  floci:
+    image: floci/floci:2.1.0-compat
+    ports:
+      - "4571:4566"
+    environment:
+      FLOCI_DEFAULT_REGION: ap-south-1
+      FLOCI_DEFAULT_ACCOUNT_ID: "000000000000"
+      FLOCI_HOSTNAME: floci
+      FLOCI_INIT_HOOKS_TIMEOUT_SECONDS: "90"
+    volumes:
+      - floci_data:/app/data
+      - ./scripts/init-floci.sh:/etc/floci/init/ready.d/init-floci.sh
+      - ./internal/adapter/outbound/eventbus/schemas:/etc/floci/init/schemas:ro
+    healthcheck:
+      test: ["CMD", "aws", "--region", "ap-south-1", "glue", "get-schema", "--schema-id", "RegistryName=usage-events,SchemaName=UsagePeriodClosed"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 15s
+
+secrets:
+  go_private_token:
+    environment: "GO_PRIVATE_TOKEN"
+
+volumes:
+  postgres_data:
+  floci_data:

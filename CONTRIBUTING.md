@@ -81,7 +81,7 @@ Each layer holds one subpackage per LLD module (`corpus`, `retrieval`, `generati
 2. Open with `SET ROLE rag_owner;` and finish with `RESET ROLE;` so every object is owned by `rag_owner`, which `FORCE ROW LEVEL SECURITY` then binds.
 3. A new tenant table gets `tenant_id`, the uniform `tenant_isolation` policy, `ENABLE` **and** `FORCE ROW LEVEL SECURITY`, and per-table grants for the roles that need them (`rag_app`, `rag_activity`, `rag_sweeper`). Only `processed_events` and the library's `outbox_*` tables are exempt.
 4. **Mutable tables carry `record_version`, `created_at` and `updated_at`, maintained by trigger (LD-103).** Never set `record_version` from application code, and every versioned `UPDATE` includes `WHERE id = $1 AND record_version = $2`. Append-only tables carry neither and use `reject_always`.
-5. Primary keys default to `uuidv7()` (PostgreSQL 18 or later).
+5. Primary keys default to `uuidv7()` (PostgreSQL 19; 18 is the documented minimum for native `uuidv7()` and is not tested).
 6. **Additive first, destructive later.** Ship column drops and type narrowing in a release after the last read or write of the object, so the previous image still works while a deploy rolls out. A migration that is not safe under the previous image is a MAJOR change ([`VERSIONING.md`](VERSIONING.md)).
 7. Verify with `make docker-up && make migrate`, then `make test-integration`. Add or update the RLS tests in `tests/repository/` for any tenant-scoped table.
 
@@ -112,6 +112,7 @@ The outbox schema is applied **before** the numbered sets (`migrate_all`) becaus
 | Unit | `tests/unit/` | No | Fully isolated; fakes and `httpx.MockTransport` for peers |
 | Use case | `tests/usecase/` | No | Use cases over the in-memory fakes in `tests/support_*.py`, which emulate the unique indexes and the version trigger |
 | API | `tests/api/` | No | The real app with dependency overrides; routes, status mapping, SSE contract |
+| Real peers | `tests/peers/` (`-m peers`) | Yes | Our clients against the published peer images: `make peers-up`, then `make test-peers`. Not part of `make ci` |
 | Events, isolation, architecture | `tests/events/`, `tests/isolation/`, `tests/architecture/` | No | Consumers and relay on fakes; scope isolation; layering and DEP rules |
 | Repository / migrations | `tests/repository/`, `tests/integration/` (`-m integration`) | Yes | Real Postgres 19 via testcontainers; RLS, triggers, grants, concurrency |
 | E2E | `tests/e2e/` (`-m e2e`) | Yes | Real app over real RLS Postgres, non-superuser login in `rag_app`: flows, security, error shape, infra |

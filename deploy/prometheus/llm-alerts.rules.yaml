@@ -62,9 +62,13 @@ groups:
           runbook: "docs/observability/runbooks.md#llmclaimoutcomedoubling"
 
       # Committed and undelivered: oldest unpublished outbox row older than 5 min (the gauge is the
-      # relay's, set in the API pods; it needs the ServiceMonitor).
+      # relay's, set in the API pods; it needs the ServiceMonitor). eventcommon 0.5+ names the gauge
+      # platform_outbox_oldest_pending_age_seconds and keeps the old name, emitted from the same value,
+      # until its sunset; the rule reads the new name and falls back to the old one so pods still on
+      # eventcommon 0.4 are covered during a rollout. Threshold and `for` are unchanged. Drop the
+      # fallback once no pod runs eventcommon 0.4.
       - alert: LLMOutboxLag
-        expr: platform_outbox_oldest_pending_age{service="retrieval-generation"} > 300
+        expr: platform_outbox_oldest_pending_age_seconds{service="retrieval-generation"} > 300 or platform_outbox_oldest_pending_age{service="retrieval-generation"} > 300
         for: 2m
         labels:
           severity: sev3
@@ -108,11 +112,28 @@ groups:
           summary: "Queue {{ $labels.queue }} has messages in its dead-letter queue"
           runbook: "docs/observability/runbooks.md#llmconsumerdlqdepth"
 
-      # NOT an LLD alert name. Covers the sweep exit codes the LLD alerts on (2 = an audit-chain break,
-      # quiet async runs, zombie runs): a CronJob Job that fails. ASSUMES kube-state-metrics is
+      # HLD §15.5 (v0.31): a hash-chain failure is SEV-1 ("audit integrity"; LLD 16.4 SEV-1 row). The
+      # verifier (the `audit-chain` CronJob) exits 2 on a break, which is a tamper signal and is never
+      # self-healed, and 1 when a tenant could not be checked. ASSUMES kube-state-metrics; a failed Job
+      # cannot tell exit 2 from exit 1, so a verifier crash pages as well (read the Job's log first).
+      # "Any failure" is the HLD's wording, so no threshold is chosen here. LLMSweepJobFailed excludes
+      # this Job, so one failure is one page. The page clears only when the failed Job is deleted
+      # (`failedJobsHistoryLimit` keeps it, and later clean runs do not remove it): intended for a tamper
+      # signal. A Job that never ran or was deleted gives no series: LLMSweepStale covers a verifier
+      # that stops running. A Job killed by its deadline or an out-of-memory also pages, as an error.
+      - alert: LLMAuditChainBreak
+        expr: sum by (job_name) (kube_job_status_failed{job_name=~".*retrieval-generation-audit-chain-.*"}) > 0
+        labels:
+          severity: sev1
+        annotations:
+          summary: "The audit-chain verifier Job {{ $labels.job_name }} failed: a chain break (exit 2), a verifier error (exit 1) or a killed Job"
+          runbook: "docs/observability/runbooks.md#llmauditchainbreak"
+
+      # NOT an LLD alert name. Covers the sweep exit codes the LLD alerts on of every sweep except the
+      # audit-chain verifier, which has LLMAuditChainBreak (2 = quiet async runs, zombie runs): a CronJob Job that fails. ASSUMES kube-state-metrics is
       # installed on the platform; it cannot tell exit 2 from exit 1. Severity proposed, not the LLD's.
       - alert: LLMSweepJobFailed
-        expr: sum by (job_name) (kube_job_status_failed{job_name=~".*retrieval-generation-.*"}) > 0
+        expr: sum by (job_name) (kube_job_status_failed{job_name=~".*retrieval-generation-.*",job_name!~".*retrieval-generation-audit-chain-.*"}) > 0
         labels:
           severity: sev2
         annotations:

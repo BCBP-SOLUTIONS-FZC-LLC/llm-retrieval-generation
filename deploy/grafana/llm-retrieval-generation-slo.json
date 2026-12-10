@@ -513,7 +513,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "platform_outbox_oldest_pending_age{service=\"retrieval-generation\"}",
+          "expr": "platform_outbox_oldest_pending_age_seconds{service=\"retrieval-generation\"} or platform_outbox_oldest_pending_age{service=\"retrieval-generation\"}",
           "legendFormat": "{{instance}}",
           "datasource": {
             "type": "prometheus",

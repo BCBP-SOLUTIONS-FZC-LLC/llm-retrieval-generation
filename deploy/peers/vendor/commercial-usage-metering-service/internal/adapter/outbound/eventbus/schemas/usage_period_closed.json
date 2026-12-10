@@ -1,0 +1,113 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "UsagePeriodClosedPayload",
+  "type": "object",
+  "required": [
+    "tenant_id",
+    "period_start",
+    "period_end",
+    "tokens_total",
+    "api_requests_total",
+    "addon_consumed",
+    "limits"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "tenant_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "period_start": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "period_end": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tokens_total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "api_requests_total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "addon_consumed": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "llm_token_quota_monthly": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "base_token_quota": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "api_request_budget_monthly": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "api_rate_limit_rps": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "model_tier": {
+          "type": "string"
+        },
+        "entitlement_version": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "period_kind": {
+      "type": "string",
+      "enum": [
+        "monthly",
+        "conversion_split"
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "tokens_platform": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "is_trial": {
+      "type": "boolean"
+    },
+    "plan_code": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "ingest_complete": {
+      "type": "boolean"
+    },
+    "close_run_id": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

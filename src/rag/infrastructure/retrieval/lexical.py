@@ -25,13 +25,13 @@ from rag.infrastructure.resilience import CircuitBreaker
 
 LEXICAL_TIMEOUT = 0.2
 TEXT_CONFIG = "simple"
-_IDENT = re.compile(r"^[a-z_][a-z0-9_]*$")
+_IDENT = re.compile(r"^[a-z_][a-z0-9_]*(\.[a-z_][a-z0-9_]*)?$")  # name or schema.name
 
 
 def build_sql(
     table: str, *, with_roles: bool, with_language: bool, with_documents: bool = False
 ) -> str:
-    """The lexical statement. ``table`` is validated as a bare identifier by the caller.
+    """The lexical statement. ``table`` is ``name`` or ``schema.name``, lower case, caller-checked.
 
     Parameters: ``$1`` query, ``$2..$5`` the compound per collection, then the optional role
     list, language and document ids, then ``LIMIT`` last.
@@ -66,7 +66,7 @@ class PgLexicalSearch:
 
     def __init__(self, tx: TransactionRunner, table: str, breaker: CircuitBreaker) -> None:
         if not _IDENT.fullmatch(table):
-            raise ValueError("lexical table must be a bare lower-case identifier")
+            raise ValueError("lexical table must be a lower-case name or schema.name")
         self._tx, self._table, self._breaker = tx, table, breaker
 
     async def search(

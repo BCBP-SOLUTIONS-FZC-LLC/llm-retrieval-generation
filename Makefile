@@ -104,6 +104,7 @@ help:
 	@echo "  make chat-up         - Open WebUI wired to the gateway (needs gateway-up; http://localhost:3000)"
 	@echo "  make chat-down       - stop the chat UI only"
 	@echo "  make test-gateway    - our client against the gateway: contract tests (needs gateway-up)"
+	@echo "  make peers-up        - start the real peer services (profile peers); make test-peers runs the tests"
 	@echo "  make docker-down     - stop local containers"
 	@echo "  make helm-check      - helm lint + template (all overlays) + kubeconform"
 	@echo "  make docker-build    - build the service image (retrieval-generation:dev)"
@@ -323,6 +324,19 @@ test-gateway:  ## our client against the real gateway image and the model stub (
 .PHONY: test-realmodel
 test-realmodel:  ## our client against a real local model (make gateway-up-vllm or gateway-up-ollama first; one backend at a time on a 4 GB Docker VM)
 	REALMODEL_GATEWAY_URL=$${REALMODEL_GATEWAY_URL:-http://localhost:1975} $(PY) -m pytest tests/realmodel -v -rs
+
+.PHONY: peers-up
+peers-up:  ## the real peer services (compose profile `peers`): IAM, Entitlements, Usage & Metering, stream gateway
+	docker compose --profile peers up -d
+	deploy/peers/wait-healthy.sh
+
+.PHONY: peers-down
+peers-down:
+	docker compose --profile peers down -v
+
+.PHONY: test-peers
+test-peers:  ## our clients against the real peers (make peers-up first); a failure is a finding, not a bug to hide
+	$(PY) -m pytest -m peers tests/peers -v -rs
 
 .PHONY: docker-down
 docker-down:

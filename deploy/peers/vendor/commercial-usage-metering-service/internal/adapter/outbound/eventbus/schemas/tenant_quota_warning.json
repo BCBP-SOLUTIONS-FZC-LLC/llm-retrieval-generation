@@ -1,0 +1,53 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TenantQuotaWarningPayload",
+  "type": "object",
+  "required": [
+    "tenant_id",
+    "resource",
+    "used",
+    "limit",
+    "period_end"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "tenant_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "resource": {
+      "type": "string",
+      "enum": [
+        "llm_tokens",
+        "api_requests"
+      ]
+    },
+    "used": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "threshold_pct": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "period_start": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "period_end": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "plan_code": {
+      "type": "string"
+    },
+    "is_trial": {
+      "type": "boolean"
+    }
+  }
+}

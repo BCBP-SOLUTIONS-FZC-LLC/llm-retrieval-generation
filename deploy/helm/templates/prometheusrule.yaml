@@ -2,7 +2,7 @@
 # Needs the Prometheus Operator CRDs and ENABLE_METRICS=true (see servicemonitor.yaml). The rules are
 # LLD 16.4's, and live in deploy/prometheus/llm-alerts.rules.yaml (files/ here is a symlink to it) so
 # `promtool test rules` and this chart use the same text. LLMOutboxLag reads eventcommon's
-# `platform_outbox_oldest_pending_age`, set by the outbox relay in the API pods: if it stops being
+# `platform_outbox_oldest_pending_age_seconds` (falling back to the deprecated `platform_outbox_oldest_pending_age`), set by the outbox relay in the API pods: if it stops being
 # scraped the alert cannot fire, so the ServiceMonitor must be on. LLMSweepJobFailed needs
 # kube-state-metrics (an assumption about the platform).
 apiVersion: monitoring.coreos.com/v1

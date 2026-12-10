@@ -8,7 +8,7 @@ Rules: `deploy/prometheus/llm-alerts.rules.yaml`. Tests: `deploy/prometheus/test
 | `LLMEvidenceTierNotComputedRate` | written, tested | `evidence_tier_total` (API and Worker Pool prefixes) |
 | `LLMRerankSkipRate` | written, tested | `rerank_skipped_total`; denominator assumed (`retrieval_stage_duration_seconds_count{stage="rerank"}`) |
 | `LLMClaimOutcomeDoubling` | written, tested | `claim_outcome_total`; "rate" read as share of claims |
-| `LLMOutboxLag` | written, tested | `platform_outbox_oldest_pending_age` |
+| `LLMOutboxLag` | written, tested | `platform_outbox_oldest_pending_age_seconds`, falling back to the deprecated `platform_outbox_oldest_pending_age` (eventcommon 0.5+) |
 | `LLMOutboxDeadLetters` | written, tested, caveat | counts `platform_dlq_messages_total{operation="outbox_publish"}` (1 h window); no gauge of the table, so a row that stays unseen is missed |
 | `LLMServiceUnavailable` | written, tested | `platform_http_requests_total` (`error_class`) |
 | `LLMConsumerDLQDepth` | written, tested | `platform_dlq_depth{queue}` |
@@ -26,8 +26,10 @@ Rules: `deploy/prometheus/llm-alerts.rules.yaml`. Tests: `deploy/prometheus/test
 | `LLMGroundednessAbsolute` | NOT written | inactive pending calibration (D-23, D-26) |
 | `LLMRecallBelowSLO` | NOT written | inactive pending the golden set (D-23); gauge `eval_recall_at_20` not built |
 
-Also written, not one of the 21: `LLMSweepJobFailed` (`kube_job_status_failed`; **assumes kube-state-metrics**), which covers the audit-chain-break exit code, quiet runs and zombie runs (a failed Job), while `LLMSweepStale` covers a sweep that stops succeeding.
+Also written, not one of the 21: `LLMAuditChainBreak` (SEV-1, HLD 15.5: a failed `audit-chain` verifier Job, `kube_job_status_failed`, **assumes kube-state-metrics**; it pages on a verifier crash as well as on a chain break, and `LLMSweepJobFailed` excludes that Job so one failure is one page; the page clears only when the failed Job is deleted, and a verifier that never runs gives no series, which `LLMSweepStale` covers).
+
+Also written, not one of the 21: `LLMSweepJobFailed` (`kube_job_status_failed`; **assumes kube-state-metrics**), which covers every sweep except the audit-chain verifier (quiet runs, zombie runs and the rest: a failed Job; the verifier has `LLMAuditChainBreak`), while `LLMSweepStale` covers a sweep that stops succeeding.
 
 Also written, not one of the 21: `LLMCacheFailureRate` (`cache_failure_total{op}`; the LLD gives no severity or threshold, so sev3 and 10 min sustained are an assumption, a TL decision).
 
-Assumptions: the `service="retrieval-generation"` label of the platform series is `settings.app_name` (verified on a local `/metrics`); the rules sit in the namespace `tender-app` for the Job rule (LLD 18); a counter's first increment after a deploy may not register in `increase()` (a series that starts at 1), so `LLMRetrievalFailedVerdict` can miss the first failed verdict after a restart.
+Assumptions: the `service="retrieval-generation"` label of the platform series is `settings.app_name` (verified on a local `/metrics`); the rules carry no namespace label (rev 2.185), so they match the Jobs in any namespace, `llm-rag` included; a counter's first increment after a deploy may not register in `increase()` (a series that starts at 1), so `LLMRetrievalFailedVerdict` can miss the first failed verdict after a restart.

@@ -5,6 +5,12 @@
 #
 # Host ports (incl. floci-ui on 4501) are chosen to sit beside the IAM services' stacks (5433/5434/5533/5534, 6379/6380,
 # 4566/4567, 4500) without colliding.
+# Anchor shared by the `peers` profile (deploy/peers/README.md): the peers publish linux/amd64 only.
+x-peer: &peer
+  profiles: ["peers"]
+  platform: linux/amd64
+  restart: "no"
+
 services:
   postgres:
     image: postgres:19-alpine
@@ -230,6 +236,365 @@ services:
     depends_on:
       agent-router:
         condition: service_started
+
+  # ================================================================================================
+  # --- opt-in: `docker compose --profile peers up -d` : REAL peer services (deploy/peers/README.md) --
+  # Pinned images of the services our API calls (IAM, Entitlements, Usage Metering, Stream Gateway),
+  # on their own Postgres 17, Valkey and floci (project-wide host ports 18xxx, nothing shared with the
+  # services above). Probe with deploy/peers/wait-healthy.sh.
+  # ================================================================================================
+  peer-postgres:
+    profiles: ["peers"]
+    image: postgres:17@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: devpassword
+    ports: ["18432:5432"]
+    volumes:
+      - ./deploy/peers/init/00-databases.sh:/docker-entrypoint-initdb.d/00-databases.sh:ro
+      - ./deploy/peers/vendor:/peers/vendor:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tender_acl"]   # tender_acl is the last thing the init creates
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  peer-valkey:
+    profiles: ["peers"]
+    # one Valkey for every peer: 9.2, the version the stream gateway's own compose pins (the IAM and
+    # Commercial peers' own composes use 8; checked: they all pass their real-peer tests on 9.2)
+    image: valkey/valkey:9.2-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742
+    ports: ["18379:6379"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  # One floci for every peer. Floci isolates by region (checked: SNS topics per region are separate), and
+  # the peers use ap-south-1 (org-membership, user-profile, entitlements) and us-east-1 (tender-acl).
+  peer-floci:
+    profiles: ["peers"]
+    image: floci/floci:2.1.0-compat@sha256:bb98b11f837bdacdda21ce6635a0773509e50aa471c35be9332a9efef502127c
+    ports: ["18566:4566"]
+    environment:
+      FLOCI_DEFAULT_REGION: ap-south-1
+      FLOCI_DEFAULT_ACCOUNT_ID: "000000000000"
+      FLOCI_HOSTNAME: peer-floci
+      FLOCI_INIT_HOOKS_TIMEOUT_SECONDS: "300"
+    volumes:
+      - ./deploy/peers/init/00-peers-floci.sh:/etc/floci/init/ready.d/00-peers-floci.sh:ro
+      - ./deploy/peers/vendor:/peers/vendor:ro
+    healthcheck:
+      # Last resource of the last hook (usage-metering's UsagePeriodClosed schema) plus tender-acl's queue.
+      test: ["CMD-SHELL", "aws --region us-east-1 sqs get-queue-url --queue-name member-removal-tenderacl-q && aws --region ap-south-1 glue get-schema --schema-id RegistryName=usage-events,SchemaName=UsagePeriodClosed"]
+      interval: 5s
+      timeout: 10s
+      retries: 40
+      start_period: 10s
+
+  # --- iam-org-membership @ 4d53237 (image :main) -------------------------------------------------
+  peer-org-membership:
+    <<: *peer
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-org-membership@sha256:5567fb7c3da5ae7ed44c3f93fc57f3348c62fa5e7dc7bdecc290926a9ba4996d
+    ports: ["18081:8080"]
+    environment:
+      APP_ENV: dev
+      OTEL_EXPORTER_OTLP_ENDPOINT: none
+      OBSERVABILITY_DOMAIN: iam
+      APP_PORT: "8080"
+      METRICS_PORT: "9090"
+      APP_NAME: iam-org-membership
+      # Direct to Postgres (the peers' own composes put a pgbouncer in front; not reproduced here).
+      PG_HOST: peer-postgres
+      PG_PORT: "5432"
+      PG_USER: org_membership_app
+      PG_PASSWORD: devpassword
+      PG_DBNAME: org_membership
+      PG_SSLMODE: disable
+      PG_MAX_CONNS: "20"
+      PG_MIN_CONNS: "0"
+      PG_BOUNCER_MODE: "false"
+      MIGRATION_DATABASE_URL: postgres://org_membership_migrator:devpassword@peer-postgres:5432/org_membership?sslmode=disable
+      SYSTEM_DATABASE_URL: postgres://org_membership_migrator:devpassword@peer-postgres:5432/org_membership?sslmode=disable
+      CATALOG_ADMIN_BASE_URL: http://peer-catalog-admin:8080
+      VALKEY_URL: peer-valkey:6379
+      SNS_TOPIC_MEMBERSHIP_ARN: arn:aws:sns:ap-south-1:000000000000:iam-membership-events
+      SNS_TOPIC_TENANT_ARN: arn:aws:sns:ap-south-1:000000000000:iam-tenant-events
+      SQS_TENANT_ORGM_QUEUE_URL: http://peer-floci:4566/000000000000/tenant-orgm-q
+      SQS_BILLING_ORGM_QUEUE_URL: http://peer-floci:4566/000000000000/billing-orgm-q
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://peer-floci:4566
+      GLUE_REGISTRY_MEMBERSHIP_NAME: iam-membership-events
+      GLUE_REGISTRY_MEMBERSHIP_ARN: arn:aws:glue:ap-south-1:000000000000:registry/iam-membership-events
+      GLUE_REGISTRY_TENANT_NAME: iam-tenant-events
+      GLUE_REGISTRY_TENANT_ARN: arn:aws:glue:ap-south-1:000000000000:registry/iam-tenant-events
+      OUTBOX_POLL_INTERVAL: 500ms
+      OUTBOX_BATCH_SIZE: "50"
+      OUTBOX_MAX_ATTEMPTS: "5"
+      OUTBOX_DRAIN_TIMEOUT: 30s
+      OUTBOX_PUBLISH_CONCURRENCY: "4"
+      OUTBOX_PUBLISH_TIMEOUT: 10s
+      OUTBOX_STARTUP_JITTER: 2s
+    depends_on:
+      peer-postgres: {condition: service_healthy}
+      peer-valkey: {condition: service_healthy}
+      peer-floci: {condition: service_healthy}
+      peer-catalog-admin: {condition: service_started}
+
+  # --- iam-tender-acl @ ca96b94 (image :main) -----------------------------------------------------
+  peer-tender-acl:
+    <<: *peer
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-tender-acl@sha256:bdcdca1a5f781c49b82e4922cbad5cb4d4c48c6507a995381fa15aa3b3213d3f
+    ports: ["18082:8080"]
+    environment:
+      HTTP_PORT: "8080"
+      METRICS_PORT: "9090"
+      DATABASE_URL: postgres://tender_acl_app:tender_acl_app_dev_password@peer-postgres:5432/tender_acl?sslmode=disable
+      MIGRATION_DATABASE_URL: postgres://tender_acl:tender_acl@peer-postgres:5432/tender_acl?sslmode=disable
+      AUDIT_DRAINER_DATABASE_URL: postgres://tender_acl_audit_drainer:tender_acl_audit_drainer_dev_password@peer-postgres:5432/tender_acl?sslmode=disable
+      PG_MAX_CONNS: "10"
+      PG_MIN_CONNS: "0"
+      PG_SLOW_QUERY_THRESHOLD: "200ms"
+      PG_STATEMENT_TIMEOUT: "5s"
+      VALKEY_ADDR: peer-valkey:6379
+      VALKEY_PASSWORD: ""
+      CORE_INTERNAL_BASE_URL: http://peer-org-membership:8080
+      MEMBERSHIP_CHECK_TIMEOUT_MS: "300"
+      SQS_QUEUE_URL: http://peer-floci:4566/000000000000/tenant-lifecycle-tenderacl-q
+      SQS_CONCURRENCY: "4"
+      MEMBER_REMOVAL_SQS_QUEUE_URL: http://peer-floci:4566/000000000000/member-removal-tenderacl-q
+      AWS_REGION: us-east-1
+      AWS_ENDPOINT_URL: http://peer-floci:4566
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      OTEL_EXPORTER_OTLP_ENDPOINT: none
+      APP_ENV: dev
+      OBSERVABILITY_DOMAIN: iam
+      APP_NAME: iam-tender-acl
+      LOG_LEVEL: info
+    depends_on:
+      peer-postgres: {condition: service_healthy}
+      peer-valkey: {condition: service_healthy}
+      peer-floci: {condition: service_healthy}
+      peer-catalog-admin: {condition: service_started}
+      peer-org-membership: {condition: service_started}
+
+  # --- iam-user-profile @ 9de2af1 (image :main) ---------------------------------------------------
+  peer-user-profile:
+    <<: *peer
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-user-profile@sha256:391cad84f1734f869c8a72bc39829fe166eabf21eeffd5aca69cfcbe32d17b93
+    ports: ["18083:8080"]
+    environment:
+      APP_ENV: dev
+      OBSERVABILITY_DOMAIN: iam
+      APP_PORT: "8080"
+      METRICS_PORT: "9090"
+      APP_NAME: iam-user-profile
+      PG_HOST: peer-postgres
+      PG_PORT: "5432"
+      PG_USER: user_profile_app
+      PG_PASSWORD: devpassword
+      PG_DBNAME: user_profile
+      PG_SSLMODE: disable
+      PG_MAX_CONNS: "10"
+      PG_MIN_CONNS: "0"
+      PG_BOUNCER_MODE: "false"
+      MIGRATION_DATABASE_URL: postgres://user_profile_migrator:devpassword@peer-postgres:5432/user_profile?sslmode=disable
+      SYSTEM_DATABASE_URL: postgres://user_profile_migrator:devpassword@peer-postgres:5432/user_profile?sslmode=disable
+      PG_STATEMENT_TIMEOUT: 5s
+      PG_LOCK_TIMEOUT: 2s
+      VALKEY_URL: peer-valkey:6379
+      SNS_TOPIC_ARN: arn:aws:sns:ap-south-1:000000000000:iam.user.events
+      SQS_QUEUE_URL: http://peer-floci:4566/000000000000/tenant-lifecycle-user-profile-q
+      DELEGATION_EVENTS_QUEUE_URL: http://peer-floci:4566/000000000000/delegation-ended-user-profile-q
+      SQS_MAX_RECEIVE_COUNT: "4"
+      SQS_RETRY_BACKOFF: 5s
+      SQS_MAX_RETRY_BACKOFF: 1m
+      SQS_DRAIN_TIMEOUT: 10s
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://peer-floci:4566
+      GLUE_REGISTRY_NAME: iam-events
+      S3_BUCKET: user-profile-signatures
+      S3_PRESIGN_EXPIRY_SECONDS: "300"
+      OUTBOX_POLL_INTERVAL: 500ms
+      OUTBOX_BATCH_SIZE: "50"
+      OUTBOX_MAX_ATTEMPTS: "5"
+      OUTBOX_DRAIN_TIMEOUT: 30s
+      OUTBOX_PUBLISH_CONCURRENCY: "4"
+      OUTBOX_PUBLISH_TIMEOUT: 10s
+      OUTBOX_STARTUP_JITTER: 2s
+      OOO_SWEEP_INTERVAL_SECONDS: "60"
+      OTEL_EXPORTER_OTLP_ENDPOINT: none
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      LOG_LEVEL: info
+    depends_on:
+      peer-postgres: {condition: service_healthy}
+      peer-valkey: {condition: service_healthy}
+      peer-floci: {condition: service_healthy}
+
+  # --- commercial-entitlements @ 6ec122c (image :main; repo commercial-entitlements-service) -------
+  peer-entitlements:
+    <<: *peer
+    image: ghcr.io/bcbp-solutions-fzc-llc/commercial-entitlements@sha256:9956037614e6c940f7f0259d91e8dca52eaddafb67694be7ffacd1f95532a644
+    ports: ["18084:8080"]
+    environment:
+      APP_ENV: dev
+      APP_PORT: "8080"
+      METRICS_PORT: "9090"
+      APP_NAME: commercial-entitlements
+      PG_HOST: peer-postgres
+      PG_PORT: "5432"
+      PG_USER: commercial_entitlements_app
+      PG_PASSWORD: devpassword
+      PG_DBNAME: commercial_entitlements
+      PG_SSLMODE: disable
+      PG_MAX_CONNS: "20"
+      PG_MIN_CONNS: "0"
+      PG_BOUNCER_MODE: "false"
+      MIGRATION_DATABASE_URL: postgres://commercial_entitlements_migrator:devpassword@peer-postgres:5432/commercial_entitlements?sslmode=disable
+      SYSTEM_DATABASE_URL: postgres://commercial_entitlements_migrator:devpassword@peer-postgres:5432/commercial_entitlements?sslmode=disable
+      VALKEY_URL: redis://peer-valkey:6379
+      SNS_TOPIC_ENTITLEMENTS_ARN: arn:aws:sns:ap-south-1:000000000000:entitlement-events
+      SQS_BILLING_ENTITLEMENTS_QUEUE_URL: http://peer-floci:4566/000000000000/billing-entitlements-q
+      SQS_TENANT_ENTITLEMENTS_QUEUE_URL: http://peer-floci:4566/000000000000/tenant-entitlements-q
+      SQS_CATALOG_ENTITLEMENTS_QUEUE_URL: http://peer-floci:4566/000000000000/catalog-entitlements-q
+      SQS_MEMBERSHIP_ENTITLEMENTS_QUEUE_URL: http://peer-floci:4566/000000000000/membership-entitlements-q
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://peer-floci:4566
+      GLUE_REGISTRY_ENTITLEMENTS_NAME: commercial-entitlements-events
+      GLUE_REGISTRY_ENTITLEMENTS_ARN: arn:aws:glue:ap-south-1:000000000000:registry/commercial-entitlements-events
+      OUTBOX_POLL_INTERVAL: 500ms
+      OUTBOX_CONCURRENCY: "4"
+      OUTBOX_CLAIM_LEASE: 10m
+      OUTBOX_RETENTION_DAYS: "8"
+      # TEMPORAL_HOST_PORT unset (optional per its README: catalog fan-out workflow skipped).
+      IAM_CATALOG_BASE_URL: http://peer-catalog-admin:8080
+      IAM_ORG_BASE_URL: http://peer-org-membership:8080
+    depends_on:
+      peer-postgres: {condition: service_healthy}
+      peer-valkey: {condition: service_healthy}
+      peer-floci: {condition: service_healthy}
+      peer-org-membership: {condition: service_started}
+
+  # --- iam-catalog-admin @ 5db53b6 (image :main); migrates itself on start -----------------------
+  peer-catalog-admin:
+    <<: *peer
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-catalog-admin@sha256:61a61108b750a9d28106a9644239728cd9893e085746f245237c726ea084c39c
+    ports: ["18086:8080"]
+    environment:
+      APP_ENV: dev
+      APP_NAME: iam-catalog-admin
+      OBSERVABILITY_DOMAIN: iam
+      APP_PORT: "8080"
+      METRICS_PORT: "9090"
+      SHUTDOWN_DELAY: 1s
+      PG_HOST: peer-postgres
+      PG_PORT: "5432"
+      PG_USER: catalog_admin_app
+      PG_PASSWORD: changeme
+      PG_DBNAME: catalog_admin
+      PG_SSLMODE: disable
+      PG_MAX_CONNS: "10"
+      PG_BOUNCER_MODE: "false"
+      VALKEY_URL: peer-valkey:6379
+      CATALOG_SNS_TOPIC_ARN: arn:aws:sns:ap-south-1:000000000000:iam-catalog-events
+      GLUE_REGISTRY_NAME: iam-catalog-events
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://peer-floci:4566
+      OTEL_TRACES_EXPORTER: none
+    depends_on:
+      peer-postgres: {condition: service_healthy}
+      peer-valkey: {condition: service_healthy}
+      peer-floci: {condition: service_healthy}
+
+  # --- commercial-usage-metering @ d7f4388 (image :main) ------------------------------------------
+  # Migrations are a one-shot (/migrate in the same image; its README: `make migrate`).
+  peer-usage-migrate:
+    <<: *peer
+    image: &usage-image ghcr.io/bcbp-solutions-fzc-llc/commercial-usage-metering@sha256:80a2b40d7034cd05ba189400ce5a811bfc1d0f696c34c8b104a5916b931faeff
+    entrypoint: ["/migrate"]
+    environment:
+      APP_ENV: dev
+      MIGRATION_DATABASE_URL: postgres://usage_migrate:devpassword@peer-postgres:5432/usage?sslmode=disable
+    depends_on:
+      peer-postgres: {condition: service_healthy}
+
+  peer-usage-metering: &usage
+    <<: *peer
+    image: *usage-image
+    ports: ["18087:8080"]
+    environment: &usage-env
+      APP_ENV: dev
+      SERVICE_NAME: commercial-usage-metering
+      # FINDING: with AUDIT_LOG_BASE_URL unset the server panics at start (nil *audit.Client in the AL-5
+      # admission Probe, platform-audit v0.1.2 client.go:312) although its code comment says "reports
+      # admitted". iam-audit-log is not part of this stack: the name does not resolve, so audit delivery
+      # fails harmlessly (entries wait in pending_audit_entries) and the probe only logs a warning.
+      AUDIT_LOG_BASE_URL: http://iam-audit-log:8080
+      HTTP_PORT: "8080"
+      METRICS_PORT: "9090"
+      DATABASE_URL: postgres://usage_app:devpassword@peer-postgres:5432/usage?sslmode=disable
+      DATABASE_SYSTEM_URL: postgres://usage_system:devpassword@peer-postgres:5432/usage?sslmode=disable
+      MIGRATION_DATABASE_URL: postgres://usage_migrate:devpassword@peer-postgres:5432/usage?sslmode=disable
+      VALKEY_URL: peer-valkey:6379
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://peer-floci:4566
+      SNS_TOPIC_USAGE_EVENTS_ARN: arn:aws:sns:ap-south-1:000000000000:usage-events
+      GLUE_REGISTRY: usage-events
+      GATEWAY_USAGE_QUEUE_URL: http://peer-floci:4566/000000000000/gateway-usage-q
+      ENTITLEMENT_USAGE_QUEUE_URL: http://peer-floci:4566/000000000000/entitlement-usage-q
+      TENANT_USAGE_QUEUE_URL: http://peer-floci:4566/000000000000/tenant-usage-q
+      MEMBERSHIP_USAGE_QUEUE_URL: http://peer-floci:4566/000000000000/membership-usage-q
+    depends_on:
+      peer-usage-migrate: {condition: service_completed_successfully}
+      peer-valkey: {condition: service_healthy}
+      peer-floci: {condition: service_healthy}
+
+  # The feed consumer: a separate process (/ingest) reading gateway-usage-q (SNS gateway-events,
+  # EventType=ModelCallCompleted, raw delivery; created by usage-metering's own init-floci.sh).
+  peer-usage-ingest:
+    <<: *usage
+    ports: ["18088:8080"]
+    entrypoint: ["/ingest"]
+
+  # --- workflow-stream-gateway 0.1.1 @ 67c7bca (image :latest) ------------------------------------
+  peer-stream-gateway:
+    <<: *peer
+    image: ghcr.io/bcbp-solutions-fzc-llc/workflow-stream-gateway@sha256:be4c2893bdf77b7825ff0df207fd5346c8132a13b396c6a1742cbfaa4cb11815
+    ports: ["18085:8080"]
+    environment:
+      APP_ENV: dev
+      # The peer's own compose sets false. Here the REAL default (true) is kept unless overridden:
+      #   STREAM_CALLER_IDENTITY_CHECK=false docker compose --profile peers up -d peer-stream-gateway
+      CALLER_IDENTITY_CHECK: ${STREAM_CALLER_IDENTITY_CHECK:-true}
+      VALKEY_ADDR: peer-valkey:6379
+      ROUTING_CONFIG_PATH: /etc/workflow-stream-gateway/routing.yaml
+    volumes:
+      # The vendored routing.yaml with ONE line changed: the caller namespace is llm-rag (gateway PR #15).
+      - ./deploy/peers/stream-gateway/routing.yaml:/etc/workflow-stream-gateway/routing.yaml:ro
+    depends_on:
+      peer-valkey: {condition: service_healthy}
+
+  # TEST DOUBLE for the mesh sidecar: stamps X-Forwarded-Client-Cert (see mesh-proxy.conf).
+  peer-mesh-proxy:
+    <<: *peer
+    image: nginx:1.29-alpine
+    ports: ["18089:8080"]
+    volumes:
+      - ./deploy/peers/stream-gateway/mesh-proxy.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - peer-stream-gateway
 
 volumes:
   postgres_data:

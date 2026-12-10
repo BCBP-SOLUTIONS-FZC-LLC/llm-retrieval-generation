@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "DelegationEndedPayload",
+  "type": "object",
+  "required": [
+    "delegator_id"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "delegator_id": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}

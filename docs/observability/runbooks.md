@@ -1,6 +1,6 @@
 # Runbooks: llm-retrieval-generation alerts
 
-One runbook per alert rule, named as LLD 16.4 names them (`LLM*`, LD-102; they were `Rag*` before). The rules are in `deploy/prometheus/llm-alerts.rules.yaml`, tested with `promtool` (`scripts/promtool-test.sh`) and rendered by the Helm chart when `prometheusRule.enabled` is set; metrics and the rules are **off by default** ([README](README.md)). Which of the 21 alerts of 16.4 have a rule, and what the others wait for, is in [`alert-coverage.md`](alert-coverage.md). Entries whose name is not one of the 21 (`LLMSweepJobFailed`, `LLMCacheFailureRate`, `LLMScopeStoreUnavailable`, `LLMAuditChainBreak`, `LLMStalledGenerations`, `LLMQuietAsyncRuns`, `LLMZombieRuns`, `LLMOrphanObjects`, `LLMScopeCacheEvictionFailed`, `LLMEntitlementsRefused`, `LLMPurgeIncomplete`, `LLMGatewayUnavailable`, `LLMWorkflowEngineUnavailable`, `LLMStreamFirstFrameSlow`) are this service's own, not final, and have no rule yet except `LLMSweepJobFailed` (the Job exit code) and `LLMCacheFailureRate`, and `LLMScopeResolutionRaise` and `LLMSweepStale` (LLD names) are written. Each entry says what to watch (logs, database state, sweep exit codes) and which metric it uses.
+One runbook per alert rule, named as LLD 16.4 names them (`LLM*`, LD-102; they were `Rag*` before). The rules are in `deploy/prometheus/llm-alerts.rules.yaml`, tested with `promtool` (`scripts/promtool-test.sh`) and rendered by the Helm chart when `prometheusRule.enabled` is set; metrics and the rules are **off by default** ([README](README.md)). Which of the 21 alerts of 16.4 have a rule, and what the others wait for, is in [`alert-coverage.md`](alert-coverage.md). Entries whose name is not one of the 21 (`LLMSweepJobFailed`, `LLMCacheFailureRate`, `LLMScopeStoreUnavailable`, `LLMAuditChainBreak`, `LLMStalledGenerations`, `LLMQuietAsyncRuns`, `LLMZombieRuns`, `LLMOrphanObjects`, `LLMScopeCacheEvictionFailed`, `LLMEntitlementsRefused`, `LLMPurgeIncomplete`, `LLMGatewayUnavailable`, `LLMWorkflowEngineUnavailable`, `LLMStreamFirstFrameSlow`) are this service's own, not final, and have no rule yet except `LLMSweepJobFailed` (the Job exit code), `LLMAuditChainBreak` (the verifier Job, SEV-1) and `LLMCacheFailureRate`, and `LLMScopeResolutionRaise` and `LLMSweepStale` (LLD names) are written. Each entry says what to watch (logs, database state, sweep exit codes) and which metric it uses.
 
 Common starting points:
 
@@ -53,7 +53,7 @@ Domain events are being lost to dead letters. See [`runbook-outbox-dead-letter.m
 
 ### LLMAuditChainBreak
 
-See [`runbook-audit-chain-break.md`](../runbook-audit-chain-break.md).
+**Rule (SEV-1, HLD 15.5).** The `audit-chain` verifier CronJob's Job failed (`kube_job_status_failed`, assumes kube-state-metrics). The verifier exits 2 on a chain break (a tamper signal, never self-healed) and 1 when a tenant could not be checked, and a failed Job cannot tell them apart, so a verifier crash, or a Job killed by its deadline or an out-of-memory, pages too: read `kubectl logs job/<job_name>` first. The page stays until the failed Job is deleted (`failedJobsHistoryLimit` keeps it and later clean runs do not remove it), which is intended for a tamper signal. A verifier that never runs or whose Job was deleted gives no series, so no page: [`LLMSweepStale`](#llmsweepstale) covers that. `LLMSweepJobFailed` excludes this Job, so one failure is one page. Then follow [`runbook-audit-chain-break.md`](../runbook-audit-chain-break.md).
 
 ### LLMStalledGenerations
 
@@ -106,11 +106,11 @@ See [`runbook-audit-chain-break.md`](../runbook-audit-chain-break.md).
 
 **Meaning.** `ALERT entitlements_refused`: ENT-I1 answered `401`, `403` or another `4xx`, so Entitlements is not admitting this service. Runs start on the last answer held for the tenant or on the plan, and never on "no grant" (LLD rev 2.159, 2.169). Only possible once `ENTITLEMENTS_BASE_URL` is set.
 
-**Triage.** The mesh sidecar on `tender-app` (LLD §20 OQ-118), the ServiceAccount `llm-retrieval-generation` and the pod label `app.kubernetes.io/name: llm-retrieval-generation`, and whether Entitlements has deployed its admission in this environment. Clear `ENTITLEMENTS_BASE_URL` to go back to the plan alone while it is fixed. `entitlements_unavailable` (a warning) is the same path for a timeout or a `5xx`.
+**Triage.** The mesh sidecar on the proposed `llm-rag` namespace (LLD §20 OQ-118), the ServiceAccount `llm-retrieval-generation` and the pod label `app.kubernetes.io/name: llm-retrieval-generation`, and whether Entitlements has deployed its admission in this environment. Clear `ENTITLEMENTS_BASE_URL` to go back to the plan alone while it is fixed. `entitlements_unavailable` (a warning) is the same path for a timeout or a `5xx`.
 
 ### LLMOutboxLag
 
-**Built (rev 2.160).** `deploy/helm/templates/prometheusrule.yaml`, off by default (`prometheusRule.enabled`): `platform_outbox_oldest_pending_age` above `prometheusRule.outboxOldestPendingSeconds` (300) for 2 minutes, severity sev3. The gauge is eventcommon's and is set by the relay, which runs only in the API pods, so it needs the ServiceMonitor on. It does not fire if the metric is not scraped at all.
+**Built (rev 2.160).** `deploy/helm/templates/prometheusrule.yaml`, off by default (`prometheusRule.enabled`): `platform_outbox_oldest_pending_age_seconds` (or the deprecated `platform_outbox_oldest_pending_age`, emitted until its sunset) above `prometheusRule.outboxOldestPendingSeconds` (300) for 2 minutes, severity sev3. The gauge is eventcommon's and is set by the relay, which runs only in the API pods, so it needs the ServiceMonitor on. It does not fire if the metric is not scraped at all.
 
 **Meaning.** Events the Worker Pool wrote (`OutlineReady`, `SectionCompleted`, `GenerationCompleted`, ...) wait in `llm_generation.outbox_events`: the outbox relay runs only in the API pods (`rag_activity` may insert and nothing else), so worker events stop when the API pods are down.
 
@@ -197,7 +197,7 @@ See [`runbook-audit-chain-break.md`](../runbook-audit-chain-break.md).
 
 ### LLMSweepJobFailed
 
-**Meaning.** A sweep CronJob's Job failed (`kube_job_status_failed`). Exit 2 is an alert the sweep raises (an audit-chain break, quiet async runs, zombie runs); exit 1 is a tenant that failed. This rule cannot tell them apart. **Assumes kube-state-metrics is installed on the platform.** Severity sev2 is proposed, not the LLD's (the LLD makes audit integrity SEV-1).
+**Meaning.** A sweep CronJob's Job failed (`kube_job_status_failed`). Exit 2 is an alert the sweep raises (quiet async runs, zombie runs; an audit-chain break has its own SEV-1 rule, [`LLMAuditChainBreak`](#llmauditchainbreak), and this rule excludes that Job); exit 1 is a tenant that failed. This rule cannot tell them apart. **Assumes kube-state-metrics is installed on the platform.** Severity sev2 is proposed, not the LLD's (the LLD makes audit integrity SEV-1).
 
 **Triage.** `kubectl logs job/<job_name>` for the sweep's outcome line, then the entry for that sweep: [`LLMAuditChainBreak`](#llmauditchainbreak), [`LLMQuietAsyncRuns`](#llmquietasyncruns), [`LLMZombieRuns`](#llmzombieruns).
 
@@ -211,7 +211,7 @@ See [`runbook-audit-chain-break.md`](../runbook-audit-chain-break.md).
 
 **Meaning.** A sweep CronJob's `kube_cronjob_status_last_successful_time` is older than twice its schedule (SEV-3, LLD 16.4). The audit-chain verifier silently not running is indistinguishable from the chain being intact, so a stale `audit-chain` matters most. The schedules are the chart's **proposed** ones (`deploy/helm/values.yaml`, `cronjobs`), so the thresholds are an assumption: 10 min `stalled-generations`; 20 min `stalled-promotions`; 30 min `quiet-async-runs`, `tenant-purge`; 1 h `orphan-artefacts`; 2 h `zombie-runs`, `idempotency-keys`; 48 h the six daily sweeps. All thirteen sweeps have a CronJob. **Assumes kube-state-metrics** (as `LLMSweepJobFailed`). A CronJob that has never succeeded has no series and is not seen; a suspended one fires.
 
-**Triage.** `kubectl get cronjob,job -n tender-app`: suspended? Jobs failing (then `LLMSweepJobFailed` also fires: read the Job's logs and the sweep's own entry)? Jobs not being created (cluster, quota, `startingDeadlineSeconds: 300` missed)? A per-sweep advisory lock makes an overlapping run skip, so a long previous run can starve the next. If the schedule in the chart was changed, change the matching number in `llm-alerts.rules.yaml`.
+**Triage.** `kubectl get cronjob,job -n <namespace>` (proposed `llm-rag`): suspended? Jobs failing (then `LLMSweepJobFailed` also fires: read the Job's logs and the sweep's own entry)? Jobs not being created (cluster, quota, `startingDeadlineSeconds: 300` missed)? A per-sweep advisory lock makes an overlapping run skip, so a long previous run can starve the next. If the schedule in the chart was changed, change the matching number in `llm-alerts.rules.yaml`.
 
 ### LLMCacheFailureRate
 

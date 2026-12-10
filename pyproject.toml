@@ -38,12 +38,13 @@ packages = ["src/rag", "src/llm_models", "src/usage_feed"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
-addopts = "-m 'not integration and not e2e and not gateway'"
+addopts = "-m 'not integration and not e2e and not gateway and not peers'"
 filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]
 markers = [
     "integration: needs Docker (testcontainers); skipped by default, run with `make test-integration`",
     "e2e: real app over real Postgres (testcontainers); skipped by default, run with `make test-e2e`",
     "gateway: our client against the real gateway image + model stub; skipped by default, run with `make test-gateway`",
+    "peers: our clients against the real peer containers (compose profile `peers`); skipped by default, run with `make test-peers`",
 ]
 
 [tool.ruff]

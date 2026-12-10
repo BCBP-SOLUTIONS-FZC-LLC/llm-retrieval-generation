@@ -17,7 +17,7 @@ import hashlib
 import re
 import secrets
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from uuid import UUID
 
@@ -130,6 +130,9 @@ class ComposedPrompt:
     nonce: str
     refs: Mapping[str, str]
     override_attempts: tuple[str, ...]
+    layers: Mapping[str, str] = field(default_factory=dict, repr=False, compare=False)
+    """The text of layers 2 to 5, kept in memory so the model call can screen it. Never logged,
+    recorded or serialised: it is document and user content."""
 
 
 def chunk_ref(position: int) -> str:
@@ -199,6 +202,7 @@ def compose_prompt(
             for name in ("tenant_overrides", "user_context", "user_prompt")
             if _OVERRIDE.search(content[name])
         ),
+        layers=content,
     )
 
 

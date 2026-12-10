@@ -56,5 +56,5 @@ Every table except `processed_events` and the outbox has `ENABLE` **and** `FORCE
 
 - `NNNN_name.up.sql` + `NNNN_name.down.sql`, per instance, monotonic, never renumbered; `0000` roles, `0001` types and functions, `0002` tables, `0003` events and sweeps, `0004` (corpus) `tender_departments` and (generation) workflows, `0005` (corpus) the reference collection seed and (generation) `schema_violation` reason, `0006` (corpus) `tenant_state_watermarks` and (generation) Worker Pool support, `0007` (corpus) `collection_grants.granted_by` nullable for `iam_overlay` rows and (generation) `artefact_audit_chain.source_service` default, `0008` (corpus) `retention_policy_history` and (generation) `regime` and `structure` on `generation_runs`.
 - The outbox schema is applied before the numbered sets (`migrate_all`).
-- Primary keys default to `uuidv7()` (PostgreSQL 18 or later).
+- Primary keys default to `uuidv7()` (PostgreSQL 19; 18 is the documented minimum for native `uuidv7()` and is not tested).
 - Additive first, destructive in a later release; every new tenant table gets the uniform policy, `FORCE`, and per-role grants.

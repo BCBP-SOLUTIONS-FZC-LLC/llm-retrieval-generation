@@ -4,7 +4,7 @@ This file provides guidance to Claude Code when working with the **Retrieval & G
 
 This repository also holds one small extra process, `src/usage_feed/` (the usage feed's forwarder, LD-117), run separately from the API; its coverage is not in the `src/rag` gate.
 
-The subsystem has four planned deployables: Ingestion, Retrieval & Generation (this repo), Worker Pool and Model Gateway (Agent Router, formerly Envoy AI Gateway). **Only this one exists here.** The Worker Pool runs and registers the workflows and activities and owns every LangGraph graph (scope cut S-1), calling this repo's `rag.engine` for every table write and building block; the Gateway is Agent Router (formerly Envoy AI Gateway, renamed September 2026), whose route configuration is not in this repo.
+The subsystem has four planned deployables: Ingestion, Retrieval & Generation (this repo), Worker Pool and Model Gateway (Agent Router, formerly Envoy AI Gateway). **Only this one exists here.** The Worker Pool runs and registers the workflows and activities and owns every LangGraph graph (scope cut S-1), calling this repo's `rag.engine` for every table write and building block; the Gateway is Agent Router (formerly Envoy AI Gateway, renamed September 2026), whose route configuration is kept in this repo under `deploy/model-gateway/` (today local stand-ins only: a stub, Ollama and vLLM; the production routes are not written yet; LLD LD-69).
 
 ## What This Repo Is
 
@@ -40,6 +40,8 @@ make swag             # extract-schemas + regenerate docs/swagger/*, api/asyncap
 make swag-check       # fail if the generated specs or event schemas are stale (drift gate)
 make error-contract-check # fail if LLD 24, the route map, the error enum and the OpenAPI disagree (CI-5)
 make test-refiners-off # the whole suite with both refiner flags off (CI-2; needs Docker)
+make peers-up         # the real peer containers (compose profile peers); make peers-down stops them
+make test-peers       # our clients against the real peers (marker peers; outside make ci)
 make route-check      # every hosted LLD 5.4 route has exactly one OpenAPI operation (LLD 5.1)
 make migration-guard  # no destructive change to active_index_generation / purge_epoch (LLD 4.11)
 make rules-check      # promtool check + test of the alert and SLO rules in deploy/prometheus (LLD 16.4)

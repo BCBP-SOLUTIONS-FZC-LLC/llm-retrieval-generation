@@ -1,5 +1,5 @@
 {
-  "engine_api_version": "1.6.0",
+  "engine_api_version": "1.7.0",
   "engine_types": {
     "Blocks": {
       "admit": "AdmitGeneration",
@@ -14,6 +14,7 @@
       "verifier": "VerifySection"
     },
     "ComposedPrompt": {
+      "layers": "Mapping[str, str]",
       "nonce": "str",
       "override_attempts": "tuple[str, ...]",
       "prompt_hash": "str",
@@ -138,6 +139,7 @@
     }
   },
   "errors": [
+    "ContentCheckFailed",
     "ContentIntegrityFailure",
     "ContentUnavailable",
     "EngineError",
@@ -145,6 +147,7 @@
     "IamUnavailable",
     "InferenceUnavailable",
     "NothingToMint",
+    "ProfileInvalid",
     "ProfileUnavailable",
     "ProfileVersionNotFound",
     "QuotaRefused",

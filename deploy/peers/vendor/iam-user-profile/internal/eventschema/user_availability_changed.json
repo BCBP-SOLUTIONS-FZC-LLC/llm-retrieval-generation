@@ -1,0 +1,36 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "UserAvailabilityChangedPayload",
+  "type": "object",
+  "required": [
+    "user_id",
+    "status"
+  ],
+  "additionalProperties": true,
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "available",
+        "busy",
+        "ooo"
+      ]
+    },
+    "ooo_from": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ooo_until": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "delegate_user_id": {
+      "type": "string",
+      "format": "uuid"
+    }
+  }
+}
