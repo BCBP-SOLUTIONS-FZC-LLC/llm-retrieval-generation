@@ -19,6 +19,7 @@ from fastapicommon.exceptions import UnauthorizedException
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from rag.domain.corpus.collection import RESERVED_TENANTS
 from rag.domain.shared.identity import DepartmentRole, RequestIdentity, ResidencyMode
 
 TENANT_HEADER = "x-tenant-id"
@@ -162,8 +163,11 @@ def require_identity(user: CurrentUser = Depends(require_authenticated_user)) ->
     gateway headers (API-1).
     """
     extra = get_extra_identity()
+    tenant_id = _parse_uuid(user.tenant_id, TENANT_HEADER)
+    if tenant_id in RESERVED_TENANTS:  # as C-I1 does (Q1/Q22): RLS admits PLATFORM's shared rows
+        raise UnauthorizedException("x-tenant-id is not a tenant.")
     return RequestIdentity(
-        tenant_id=_parse_uuid(user.tenant_id, TENANT_HEADER),
+        tenant_id=tenant_id,
         principal_id=_parse_uuid(user.user_id, USER_HEADER),
         roles=frozenset(user.roles),
         departments=extra.departments,

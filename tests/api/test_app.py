@@ -212,6 +212,21 @@ def test_bad_identity_uuid_is_401_naming_its_own_header(
     assert r.json()["detail"] == f"{header} must be a uuid."
 
 
+@pytest.mark.parametrize(
+    "tenant",
+    [
+        "00000000-0000-7000-8000-4c4c4d000003",  # PLATFORM
+        "00000000-0000-7000-8000-4c4c4d000002",  # REFERENCE
+        "00000000-0000-7000-8000-4c4c4d000001",  # TENANT_WIDE
+        "00000000-0000-0000-0000-000000000000",  # nil
+    ],
+)
+def test_a_reserved_tenant_id_is_401_on_a_public_route(client: TestClient, tenant: str) -> None:
+    """RP1-075..080: PLATFORM on a public route read the shared reference corpus (a 200)."""
+    r = client.get("/probe/public", headers={"x-tenant-id": tenant, "x-user-id": USER})
+    assert r.status_code == 401 and r.json()["detail"] == "x-tenant-id is not a tenant."
+
+
 def test_internal_route_accepts_tenant_without_user(client: TestClient) -> None:
     """An internal caller sends only x-tenant-id."""
     r = client.get("/probe/internal", headers={"x-tenant-id": TENANT})
