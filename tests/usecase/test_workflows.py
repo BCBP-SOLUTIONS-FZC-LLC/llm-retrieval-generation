@@ -968,3 +968,67 @@ async def test_w4_signal_failure_after_commit_is_503_and_a_repeat_raises_it_agai
     (sig,) = r.workflows.signals
     assert sig[2] == {"outline_version": 2, "sections": [{"ref": "sec-1", "type": "introduction"}]}
     assert len(r.world.events) == 1  # one progress event, one signal
+
+
+# ====== W-3, W-4 and W-7 read the Domain profile for the run's own Domain (ASYNC-4) ==============
+# The real resolver reads nothing for a request that names no Domain, so a gate route that asked
+# with none answered 503 PACK_UNAVAILABLE for every run (found live, 11 Dec 2026). These tests use
+# a resolver that behaves like the real one on that point.
+RUN_INPUT = {
+    "plan": "pro",
+    "residency_mode": "standard",
+    "kind": "document",
+    "domain": "construction",
+}
+
+
+def _strict(r: WfRig) -> WfRig:
+    r.packs.require_domain = True
+    return r
+
+
+async def test_w3_reads_the_profile_for_the_runs_own_domain() -> None:
+    r = _strict(WfRig())
+    _, run, _ = seed_document(r.world, run_input=RUN_INPUT)
+    await r.approve.execute(ID, run.id, 1)
+    assert r.packs.seen[-1]["domain"] == "construction"
+    assert r.packs.seen[-1].get("pinned_version") is None  # a re-resolution reads the latest
+    assert r.workflows.signals == [(run.workflow_id, "approve_outline", {"outline_version": 1})]
+
+
+async def test_w4_reads_the_profile_for_the_runs_own_domain() -> None:
+    r = _strict(WfRig())
+    _, run, _ = seed_document(r.world, outline_version=2, run_input=RUN_INPUT)
+    edit = OutlineEdit(2, (OutlineEntry("sec-1", "introduction"),))
+    await r.revise.execute(ID, run.id, edit)
+    assert r.packs.seen[-1]["domain"] == "construction"
+    assert len(r.workflows.signals) == 1
+
+
+async def test_w7_reads_the_profile_for_the_runs_own_domain() -> None:
+    r = _strict(WfRig())
+    _, run, _ = suspended(r, run_input=RUN_INPUT)
+    await r.resume.execute(ID, run.id)
+    assert r.packs.seen[-1]["domain"] == "construction"
+    assert r.workflows.signals == [(run.workflow_id, "resume", None)]
+
+
+@pytest.mark.parametrize("action", ["approve", "revise", "resume"])
+async def test_a_run_with_no_stored_domain_fails_closed_on_the_gate_routes(action: str) -> None:
+    """A run with no Domain in its input is 503, never a default profile, and nothing is written."""
+    r = _strict(WfRig())
+    bare = {k: v for k, v in RUN_INPUT.items() if k != "domain"}
+    if action == "resume":
+        _, run, _ = suspended(r, run_input=bare)
+        call = r.resume.execute(ID, run.id)
+    elif action == "revise":
+        _, run, _ = seed_document(r.world, outline_version=2, run_input=bare)
+        call = r.revise.execute(
+            ID, run.id, OutlineEdit(2, (OutlineEntry("sec-1", "introduction"),))
+        )
+    else:
+        _, run, _ = seed_document(r.world, run_input=bare)
+        call = r.approve.execute(ID, run.id, 1)
+    before = r.world.runs[run.id]
+    await raises(call, ErrorCode.PACK_UNAVAILABLE)
+    assert r.world.runs[run.id] == before and r.workflows.signals == []
