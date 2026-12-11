@@ -270,6 +270,34 @@ async def test_the_store_probe_refuses_a_read_only_or_unreachable_or_slow_store(
         assert exc.value.code is ErrorCode.ARTEFACT_STORE_UNWRITABLE
 
 
+class _FlakyOnce(Runner):
+    """The first transaction times out (a busy pool under a burst), the next one is served."""
+
+    def __init__(self) -> None:
+        super().__init__("off")
+        self.calls = 0
+
+    async def run_in_tx(self, fn, *, read_only: bool = False):  # type: ignore[no-untyped-def]
+        self.calls += 1
+        if self.calls == 1:
+            await asyncio.sleep(1)
+        return await fn(self.conn)
+
+
+async def test_the_store_probe_retries_once_so_a_busy_pool_is_not_a_503() -> None:
+    """RP2a-008 / OV-001: one 100 ms try failed 13 of 20 same-key bursts. A store that is really
+    down (or read-only) still fails closed, after at most two tries."""
+    flaky = _FlakyOnce()
+    await PgStoreProbe(flaky, 0.05).require_writable()  # type: ignore[arg-type]
+    assert flaky.calls == 2
+    down = Runner(error=OSError("down"))
+    with pytest.raises(DomainError):
+        await PgStoreProbe(down, 0.05).require_writable()  # type: ignore[arg-type]
+    ro = Runner("on")  # an answer, not a timeout: never retried into a pass
+    with pytest.raises(DomainError):
+        await PgStoreProbe(ro, 0.05).require_writable()  # type: ignore[arg-type]
+
+
 async def test_the_tender_gate_refuses_a_closed_tender() -> None:
     await CorpusTenderGate(Runner(None)).require_open(TENANT)  # type: ignore[arg-type]
     with pytest.raises(DomainError) as exc:

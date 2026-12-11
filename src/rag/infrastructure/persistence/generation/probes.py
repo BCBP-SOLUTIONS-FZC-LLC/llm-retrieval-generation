@@ -16,9 +16,9 @@ PROBE_TIMEOUT_SECONDS = 0.1
 class PgStoreProbe:
     """``StoreProbe``: ``llm_generation`` must accept a write transaction (GEN-3).
 
-    100 ms, no retry, no breaker: the failure is wanted (§14.3). A read-only primary, an
-    exhausted pool, an unreachable server all answer ``503 ARTEFACT_STORE_UNWRITABLE`` before a
-    token is spent.
+    100 ms a try, one retry on a timeout or error, no breaker: the failure is wanted (§14.3). A
+    read-only primary (an answer, never retried), an exhausted pool, an unreachable server all
+    answer ``503 ARTEFACT_STORE_UNWRITABLE`` before a token is spent.
     """
 
     def __init__(
@@ -33,12 +33,16 @@ class PgStoreProbe:
         async def probe(tx: TxHandle) -> str:
             return str(await tx.fetchval("SELECT current_setting('transaction_read_only')"))
 
-        try:
-            state = await asyncio.wait_for(self._tx.run_in_tx(probe), self._timeout)
-        except Exception as exc:
-            raise DomainError(
-                ErrorCode.ARTEFACT_STORE_UNWRITABLE, "The artefact store is not writable."
-            ) from exc
+        state = ""
+        for attempt in (1, 2):  # one retry: a pool busy under a burst must not read as a dead store
+            try:
+                state = await asyncio.wait_for(self._tx.run_in_tx(probe), self._timeout)
+                break
+            except Exception as exc:
+                if attempt == 2:
+                    raise DomainError(
+                        ErrorCode.ARTEFACT_STORE_UNWRITABLE, "The artefact store is not writable."
+                    ) from exc
         if state != "off":
             raise DomainError(
                 ErrorCode.ARTEFACT_STORE_UNWRITABLE, "The artefact store is not writable."
