@@ -242,6 +242,15 @@ class RematerialiseRequest(BaseModel):
     ticket_ref: NoNul = Field(min_length=1, max_length=128)
     reason: NoNul | None = Field(default=None, max_length=512)
 
+    @field_validator("ticket_ref")
+    @classmethod
+    def _ticket_has_text(cls, value: str) -> str:
+        """Trim, then refuse a blank ticket (the use case refused it as a 500, RP2c-011)."""
+        value = value.strip()
+        if not value:
+            raise ValueError("ticket_ref must contain text")
+        return value
+
 
 class RematerialiseResponse(BaseModel):
     """W-8's ``202``."""
