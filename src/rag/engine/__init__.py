@@ -77,7 +77,7 @@ from rag.engine.sections import (
 )
 from rag.infrastructure.persistence.generation.engine import OutlineEntry
 
-ENGINE_API_VERSION = "1.7.0"
+ENGINE_API_VERSION = "1.7.1"
 
 __all__ = [
     "ENGINE_API_VERSION",

@@ -330,7 +330,10 @@ async def call_model(
             finish = chunk.finish_reason or finish
             if chunk.prompt_tokens or chunk.completion_tokens:
                 usage = (chunk.prompt_tokens, chunk.completion_tokens)
-        return ModelAnswer("".join(parts), model, tier or "primary", usage[0], usage[1], finish)
+        text = "".join(parts)
+        if not text.strip():  # as short-form does (§5.7.2): an empty section is never a result
+            raise GatewayError("the model returned no text")
+        return ModelAnswer(text, model, tier or "primary", usage[0], usage[1], finish)
     except (DomainError, GatewayError, TimeoutError) as exc:
         raise translate(exc) from exc
 

@@ -296,6 +296,26 @@ async def test_a_draft_streams_and_is_collected_and_a_json_task_is_one_completio
     assert gw.calls == [("stream", "draft", f"{run}:3:2"), ("complete", "extract", f"{run}:3:1")]
 
 
+@pytest.mark.parametrize("deltas", [[], [""], ["  ", "\n"]])
+async def test_a_draft_with_no_text_is_inference_unavailable_not_an_empty_section(
+    deltas: list[str],
+) -> None:
+    """RP3-085: an empty answer used to be saved, so a long-form run ended complete with no text."""
+
+    class Empty(Gateway):
+        def generate_stream(self, *a: Any, **k: Any) -> AsyncIterator[StreamChunk]:
+            async def gen() -> AsyncIterator[StreamChunk]:
+                for d in deltas:
+                    yield StreamChunk(d, model="m-1", serving_tier="primary")
+                yield StreamChunk(finish_reason="stop")
+
+            return gen()
+
+    c = ctx_with(blocks_with(gateway=Empty(), packs=FakePacks()))
+    with pytest.raises(InferenceUnavailable):
+        await b.call_model(c, "draft", prompt(), section_ref="1", attempt=1, deadline_seconds=5)
+
+
 @pytest.mark.parametrize("task", ["draft", "extract", "refine-query"])
 async def test_a_quota_refusal_is_typed_from_every_model_calling_block(task: str) -> None:
     c = ctx_with(blocks_with(gateway=Gateway(error=GatewayQuotaRefused()), packs=FakePacks()))
