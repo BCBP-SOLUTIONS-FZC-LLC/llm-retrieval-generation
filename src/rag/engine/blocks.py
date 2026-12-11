@@ -206,7 +206,8 @@ def gateway_context(
 ) -> GatewayContext:
     """Routing inputs for a Gateway call, with ``run:section:attempt`` as its correlation id.
 
-    ``capability`` is sent as ``x-capability`` only when non-empty; the engine never invents one.
+    ``x-capability`` is ``capability`` where given, else the run's own (the value the caller
+    sent, LLD OQ-117); it is omitted only when both are empty. The engine never invents one.
     """
     inp = ctx.input
     return GatewayContext(
@@ -214,7 +215,7 @@ def gateway_context(
         inp.residency_mode,
         tenant_id=ctx.tenant_id,
         correlation_id=f"{inp.generation_run_id}:{section_ref}:{attempt}",
-        capability=capability,
+        capability=capability or inp.capability,
     )
 
 
@@ -247,10 +248,21 @@ async def reresolve(ctx: RunContext, level: GrantLevel = GrantLevel.GENERATE) ->
 
 
 async def retrieve(
-    ctx: RunContext, query: str, *, section_type: str | None = None, limit: int | None = None
+    ctx: RunContext,
+    query: str,
+    *,
+    section_type: str | None = None,
+    limit: int | None = None,
+    section_ref: str = "run",
+    attempt: int = 1,
 ) -> Retrieved:
-    """The retrieval pipeline over the run's pinned pack, and the set that records it."""
+    """The retrieval pipeline over the run's pinned pack, and the set that records it.
+
+    ``section_ref`` and ``attempt`` make the correlation id of its Gateway calls
+    (``run:section:attempt``, as ``call_model`` does); the run's capability rides every call.
+    """
     b = _blocks(ctx)
+    gw = gateway_context(ctx, section_ref, attempt)
     identity = await _identity(ctx)
     try:
         outcome = await b.pipeline.run(
@@ -263,6 +275,8 @@ async def retrieve(
                 required_level=GrantLevel.GENERATE,
                 pinned_pack_version=ctx.input.domain_profile_version,
                 domain=ctx.input.domain,
+                gateway_capability=gw.capability,
+                gateway_correlation_id=gw.correlation_id or "",
             ),
         )
         recorded = await b.recorder.record(

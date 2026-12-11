@@ -36,6 +36,9 @@ class PipelineRequest:
     gateway_capability: str = ""
     """Sent as ``x-capability`` on this retrieval's Gateway calls; only a caller that DEFINES the
     value sets it (R-2 ``answer``, R-4 ``extract``). Empty: no header."""
+    gateway_correlation_id: str = ""
+    """A worker's ``run:section:attempt``, sent as ``x-correlation-id`` on every Gateway call of
+    this retrieval (embed, rerank, refine-query, tokenize); empty: the platform client's own."""
     document_ids: tuple[UUID, ...] = ()
     """R-4 narrowing, pushed into both search halves; empty is no narrowing (§5.7.4)."""
 

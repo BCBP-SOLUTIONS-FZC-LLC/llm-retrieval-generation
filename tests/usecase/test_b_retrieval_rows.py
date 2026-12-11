@@ -224,3 +224,16 @@ def test_the_composition_roots_pass_the_setting_to_both_refiners() -> None:
 
     assert inspect.getsource(retrieval_dependencies).count("principal_hash_salt=") >= 2
     assert "principal_hash_salt=" in inspect.getsource(workflows_dependencies)
+
+
+async def test_a_workers_correlation_id_reaches_every_gateway_call_of_the_retrieval() -> None:
+    """RP3-069: embed, rerank and tokenize went out without the run:section:attempt id."""
+    rig = Rig()
+    await rig.pipeline.run(
+        identity(), PipelineRequest("q", gateway_correlation_id="run-1:2:3", gateway_capability="c")
+    )
+    seen = {name: ctx.correlation_id for name, ctx in rig.gw.ctxs}
+    assert {"embed", "count"} <= set(seen), seen
+    assert set(seen.values()) == {"run-1:2:3"}
+    await rig.pipeline.run(identity(), PipelineRequest("q"))  # a request: the platform client's
+    assert rig.gw.ctxs[-1][1].correlation_id is None

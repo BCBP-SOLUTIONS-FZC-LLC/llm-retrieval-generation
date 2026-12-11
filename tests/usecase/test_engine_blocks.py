@@ -168,6 +168,38 @@ def test_the_gateway_context_carries_run_section_attempt_as_the_correlation_id()
     assert (g.plan, g.residency_mode, g.tenant_id) == ("enterprise", "strict", TENANT)
 
 
+def test_the_gateway_context_carries_the_runs_capability() -> None:
+    """RP3-070: worker calls sent no x-capability; the run's own is the caller's value."""
+    g = b.gateway_context(ctx_with(None, winput()), "1", 1)
+    assert g.capability == "technical_proposal"
+    assert b.gateway_context(ctx_with(None, winput()), "1", 1, "answer").capability == "answer"
+
+
+async def test_retrieval_gateway_calls_carry_the_correlation_id_and_capability() -> None:
+    """RP3-069/070: embed, rerank, refine-query and tokenize went out with neither header."""
+    seen: dict[str, Any] = {}
+
+    class Pipeline:
+        async def run(self, ident: Any, req: Any) -> Any:
+            seen["req"] = req
+            return "outcome"
+
+    class Recorder:
+        async def record(self, *a: Any, **k: Any) -> Any:
+            return type("R", (), {"retrieval_set_id": "rs"})()
+
+    class Directory:
+        async def identity_for(self, *a: Any, **k: Any) -> Any:
+            return identity()
+
+    inp = winput()
+    c = ctx_with(blocks_with(pipeline=Pipeline(), recorder=Recorder(), directory=Directory()), inp)
+    await b.retrieve(c, "q", section_type="methodology", section_ref="2", attempt=3)
+    req = seen["req"]
+    assert req.gateway_correlation_id == f"{inp.generation_run_id}:2:3"
+    assert req.gateway_capability == "technical_proposal"
+
+
 @pytest.mark.parametrize(
     ("pack", "expected"),
     [(FakePacks(down=True), ProfileUnavailable), (FakePacks(missing=True), ProfileVersionNotFound)],

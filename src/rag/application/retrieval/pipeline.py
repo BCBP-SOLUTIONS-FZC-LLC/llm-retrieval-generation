@@ -120,6 +120,7 @@ class RetrievalPipeline:
             identity.residency_mode.value,
             tenant_id=identity.tenant_id,
             capability=req.gateway_capability,
+            correlation_id=req.gateway_correlation_id or None,
         )
         async with obs.stage("pack"):
             bundle, markers = await resolve_or_default(
