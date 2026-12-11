@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from fastapicommon.logging import get_logger
+
 from llm_models.workers import ExtractionResult
 from rag.application.generation.extract import EXTRACT_CAPABILITY, ExtractStructured
 from rag.application.generation.flow import AdmissionRequest, AdmitGeneration, Admitted
@@ -76,6 +78,8 @@ from rag.engine.errors import (
 )
 
 TASK_DRAFT = "draft"
+
+log = get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -335,6 +339,14 @@ async def call_model(
             raise GatewayError("the model returned no text")
         return ModelAnswer(text, model, tier or "primary", usage[0], usage[1], finish)
     except (DomainError, GatewayError, TimeoutError) as exc:
+        if isinstance(exc, DomainError) and exc.code is ErrorCode.CONTENT_CHECK_FAILED:
+            log.warning(  # a worker has no response to carry the finding: record it (LLD 15.3)
+                "content_check_failed",
+                layer=exc.extensions.get("layer", ""),
+                rule=exc.extensions.get("rule", ""),
+                run_id=str(ctx.run_id),
+                section_ref=section_ref,
+            )
         raise translate(exc) from exc
 
 

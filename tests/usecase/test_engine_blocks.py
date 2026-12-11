@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from tests.support_generate import SCHEMA, TENANT, TENDER, GenRig
+from tests.support_logs import RecordingLog
 from tests.support_retrieval import FakePacks, FakeScopeProvider, bundle, identity, scope
 from tests.usecase.test_extract import CMD, rig
 
@@ -337,9 +338,11 @@ def flagged(text: str) -> Any:
 
 @pytest.mark.parametrize("task", ["draft", "extract", "refine-query"])
 async def test_every_model_call_screens_the_pinned_packs_content_rules_before_dispatch(
-    task: str,
+    task: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A worker's prompts reach the Gateway only through call_model, so screening lives here."""
+    rec = RecordingLog()
+    monkeypatch.setattr(b, "log", rec)
     gw = Gateway()
     rules = packs_with(ContentRule("no-secrets", r"top secret", ("user_prompt",)))
     c = ctx_with(blocks_with(gateway=gw, packs=rules))
@@ -350,6 +353,10 @@ async def test_every_model_call_screens_the_pinned_packs_content_rules_before_di
     assert gw.calls == []  # nothing was dispatched
     assert "top secret" not in str(raised.value) and raised.value.args == ("content_check_failed",)
     assert (raised.value.layer, raised.value.rule) == ("user_prompt", "no-secrets")
+    # RP3-020 (LLD 15.3): the finding is recorded with its layer and rule, never the text
+    [fields] = rec.find("content_check_failed", "warning")
+    assert (fields["layer"], fields["rule"]) == ("user_prompt", "no-secrets")
+    assert fields["run_id"] == str(c.run_id) and "top secret" not in str(fields)
 
 
 async def test_a_clean_prompt_passes_screening_and_is_dispatched() -> None:
