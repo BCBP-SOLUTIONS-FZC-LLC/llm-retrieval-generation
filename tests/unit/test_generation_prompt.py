@@ -190,3 +190,28 @@ def test_not_generatable_is_refused_with_the_declared_reason() -> None:
         )
     assert exc.value.code is ErrorCode.GENERATION_NOT_PERMITTED
     assert exc.value.detail == "legal opinion"
+
+
+@pytest.mark.parametrize(
+    "pattern", [r"(a+)+$", r"(a*)*b", r"(\s*\w+)*:", r"(?:x+x+)+y", r"(a|b+)+c"]
+)
+def test_a_rule_that_can_backtrack_catastrophically_is_a_pack_fault_never_run(pattern: str) -> None:
+    """RP3-016: ``(a+)+$`` held the event loop. It is refused before it touches any text, so this
+    test needs only a short input (it would hang on the old code with a long one)."""
+    with pytest.raises(DomainError) as exc:
+        screen_layers({"user_prompt": "aaaaaaaaaaaa!"}, [ContentRule("slow", pattern)])
+    assert exc.value.code is ErrorCode.PACK_INVALID
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        r"\bignore (previous|all) instructions\b",
+        r"(?:ab)+c",
+        r"(\d+\s*)?x",
+        r"\w+@\w+\.\w+",
+        r"a{1,3}b*",
+    ],
+)
+def test_an_ordinary_rule_still_screens(pattern: str) -> None:
+    screen_layers({"user_prompt": "nothing here"}, [ContentRule("ok", pattern)])
