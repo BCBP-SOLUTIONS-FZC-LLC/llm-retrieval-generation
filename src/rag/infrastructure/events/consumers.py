@@ -127,6 +127,10 @@ def purge_projection(svc: ConsumerServices, store: Store) -> Handler:
         if env.type != c.DOCUMENT_PURGED:
             return _ignore(env)
         p: c.DocumentPurged = _parse(env)
+        if (
+            not 0 <= p.document_version < 2**31
+        ):  # int4 marker column: TX-1 would bump the epoch, TX-2 fail
+            raise Poison(f"{env.type} document_version {p.document_version} is out of range")
         tenant = tenant_of(env, p.tenant_id)
         with bind_tenant_scope(tenant):
             if await _seen(store, env):
@@ -348,6 +352,10 @@ def poison_safe(handler: Handler, dlq: DLQPublisher) -> Handler:
 
     async def guarded(env: Envelope[Any]) -> None:
         try:
+            try:
+                UUID(env.id)  # the ledger key: a bad id can never succeed, so no retries (RP4-043)
+            except ValueError:
+                raise Poison("envelope id is not a uuid") from None
             await handler(env)
         except (Poison, ForgedEvent) as exc:
             log.error(

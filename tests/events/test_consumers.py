@@ -796,6 +796,31 @@ async def test_a_tx2_failure_leaves_the_bump_and_the_redelivery_completes_the_ma
     assert len({p.event_id for p in bench.retrieval.views[v.retrieval_set.id].purges}) == 1
 
 
+async def test_a_purge_whose_version_cannot_be_stored_is_poison_before_any_write() -> None:
+    """RP4-141: 2**31 passed TX-1 (the epoch bump), failed TX-2 on the int column and was retried,
+    bumping the epoch on every redelivery."""
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.purge_projection)
+    for bad in (2**31, -1):
+        await rig.send(envelope(c.DOCUMENT_PURGED, purge_payload(col.id, uuid4(), bad)))
+    assert len(rig.dlq.sent) == 2 and all(m.reason.startswith("poison") for m in rig.dlq.sent)
+    assert bench.world.state.collections[col.id].purge_epoch == 0 and bench.cache.evicted == []
+    assert rig.ledger.done == set()
+
+
+async def test_an_envelope_id_that_is_not_a_uuid_is_poison_not_a_retry() -> None:
+    """RP4-043: UUID(env.id) raised ValueError, which looked transient: three minutes to the DLQ."""
+    from dataclasses import replace
+
+    bench = Bench()
+    rig = Rig(bench, h.purge_projection)
+    env = envelope(c.DOCUMENT_PURGED, purge_payload(uuid4(), uuid4()))
+    await rig.send(replace(env, id="not-a-uuid-at-all"))
+    [sent] = rig.dlq.sent
+    assert sent.reason.startswith("poison") and rig.ledger.done == set()
+
+
 async def test_a_forged_purge_naming_another_tenants_collection_is_refused() -> None:
     """EVT-14: under the claimed tenant that collection is not visible / not theirs."""
     bench = Bench()
