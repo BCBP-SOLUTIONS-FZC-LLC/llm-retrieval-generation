@@ -16,6 +16,7 @@ from rag.application.shared.ports import TransactionRunner
 from rag.application.shared.scope import ScopeAuthorizer
 from rag.application.workflows.common import AccessRunRepository, not_found
 from rag.domain.shared.enums import GrantLevel, SectionState
+from rag.domain.shared.errors import DomainError, ErrorCode
 from rag.domain.shared.identity import RequestIdentity
 from rag.domain.workflows.views import RunStateView, SectionProgress
 
@@ -162,14 +163,19 @@ class GetGenerationState:
         )
         if view is None:
             raise not_found()
-        await require_artefact_access(
-            self._tx,
-            self._runs,
-            self._scope,
-            identity,
-            artefact_id=view.run.artefact_id,
-            tender_id=view.run.tender_id,
-            created_by=view.artefact.created_by,
-            level=GrantLevel.ANSWER,
-        )
+        try:
+            await require_artefact_access(
+                self._tx,
+                self._runs,
+                self._scope,
+                identity,
+                artefact_id=view.run.artefact_id,
+                tender_id=view.run.tender_id,
+                created_by=view.artefact.created_by,
+                level=GrantLevel.ANSWER,
+            )
+        except DomainError as exc:
+            if exc.code is ErrorCode.ARTEFACT_NOT_FOUND:
+                raise not_found() from exc  # one text for absent and hidden (CG-8, OV-005)
+            raise
         return state_dto(view)
