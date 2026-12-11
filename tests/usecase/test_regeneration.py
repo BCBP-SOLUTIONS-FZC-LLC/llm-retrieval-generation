@@ -156,6 +156,16 @@ async def test_a5_a_missing_or_unknown_plan_is_refused_before_any_run(plan: str 
     assert r.world.runs == {} and r.workflows.starts == []
 
 
+async def test_a5_an_unknown_plan_is_refused_even_on_a_replay() -> None:
+    """RP3-035: a repeat of a started run answered 200 for a caller whose plan was not known."""
+    r = WfRig()
+    doc = seed(r)
+    await r.regenerate_document.execute(ID, a5(doc))
+    with pytest.raises(DomainError) as caught:
+        await r.regenerate_document.execute(replace(ID, plan="free"), a5(doc))
+    assert caught.value.code is ErrorCode.PLAN_NOT_RECOGNISED
+
+
 async def test_a5_a_repeat_from_the_same_base_version_is_one_run() -> None:
     r = WfRig()
     doc = seed(r)
