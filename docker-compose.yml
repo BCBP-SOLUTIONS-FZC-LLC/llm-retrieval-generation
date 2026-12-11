@@ -581,7 +581,7 @@ services:
       VALKEY_ADDR: peer-valkey:6379
       ROUTING_CONFIG_PATH: /etc/workflow-stream-gateway/routing.yaml
     volumes:
-      # The vendored routing.yaml with ONE line changed: the caller namespace is llm-rag (gateway PR #15).
+      # The vendored routing.yaml with ONE line changed: the caller Kubernetes namespace is llm-retrieval-generation (gateway PR #15).
       - ./deploy/peers/stream-gateway/routing.yaml:/etc/workflow-stream-gateway/routing.yaml:ro
     depends_on:
       peer-valkey: {condition: service_healthy}

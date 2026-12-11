@@ -106,7 +106,7 @@ Domain events are being lost to dead letters. See [`runbook-outbox-dead-letter.m
 
 **Meaning.** `ALERT entitlements_refused`: ENT-I1 answered `401`, `403` or another `4xx`, so Entitlements is not admitting this service. Runs start on the last answer held for the tenant or on the plan, and never on "no grant" (LLD rev 2.159, 2.169). Only possible once `ENTITLEMENTS_BASE_URL` is set.
 
-**Triage.** The mesh sidecar on the proposed `llm-rag` namespace (LLD §20 OQ-118), the ServiceAccount `llm-retrieval-generation` and the pod label `app.kubernetes.io/name: llm-retrieval-generation`, and whether Entitlements has deployed its admission in this environment. Clear `ENTITLEMENTS_BASE_URL` to go back to the plan alone while it is fixed. `entitlements_unavailable` (a warning) is the same path for a timeout or a `5xx`.
+**Triage.** The mesh sidecar on the proposed Kubernetes namespace `llm-retrieval-generation` (LLD §20 OQ-118), the ServiceAccount `llm-retrieval-generation` and the pod label `app.kubernetes.io/name: llm-retrieval-generation`, and whether Entitlements has deployed its admission in this environment. Clear `ENTITLEMENTS_BASE_URL` to go back to the plan alone while it is fixed. `entitlements_unavailable` (a warning) is the same path for a timeout or a `5xx`.
 
 ### LLMOutboxLag
 
@@ -211,7 +211,7 @@ Domain events are being lost to dead letters. See [`runbook-outbox-dead-letter.m
 
 **Meaning.** A sweep CronJob's `kube_cronjob_status_last_successful_time` is older than twice its schedule (SEV-3, LLD 16.4). The audit-chain verifier silently not running is indistinguishable from the chain being intact, so a stale `audit-chain` matters most. The schedules are the chart's **proposed** ones (`deploy/helm/values.yaml`, `cronjobs`), so the thresholds are an assumption: 10 min `stalled-generations`; 20 min `stalled-promotions`; 30 min `quiet-async-runs`, `tenant-purge`; 1 h `orphan-artefacts`; 2 h `zombie-runs`, `idempotency-keys`; 48 h the six daily sweeps. All thirteen sweeps have a CronJob. **Assumes kube-state-metrics** (as `LLMSweepJobFailed`). A CronJob that has never succeeded has no series and is not seen; a suspended one fires.
 
-**Triage.** `kubectl get cronjob,job -n <namespace>` (proposed `llm-rag`): suspended? Jobs failing (then `LLMSweepJobFailed` also fires: read the Job's logs and the sweep's own entry)? Jobs not being created (cluster, quota, `startingDeadlineSeconds: 300` missed)? A per-sweep advisory lock makes an overlapping run skip, so a long previous run can starve the next. If the schedule in the chart was changed, change the matching number in `llm-alerts.rules.yaml`.
+**Triage.** `kubectl get cronjob,job -n <namespace>` (proposed `llm-retrieval-generation`): suspended? Jobs failing (then `LLMSweepJobFailed` also fires: read the Job's logs and the sweep's own entry)? Jobs not being created (cluster, quota, `startingDeadlineSeconds: 300` missed)? A per-sweep advisory lock makes an overlapping run skip, so a long previous run can starve the next. If the schedule in the chart was changed, change the matching number in `llm-alerts.rules.yaml`.
 
 ### LLMCacheFailureRate
 

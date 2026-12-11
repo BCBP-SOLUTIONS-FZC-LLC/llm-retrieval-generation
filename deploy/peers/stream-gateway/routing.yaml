@@ -37,7 +37,7 @@ services:
       - WorkflowInstanceFinished
   llm:
     source: llm-retrieval-generation
-    callers: [llm-rag/llm-retrieval-generation]
+    callers: [llm-retrieval-generation/llm-retrieval-generation]
     tenant_admins: false
     events:
       - GenerationStarted
