@@ -7,17 +7,19 @@ the tenant's ``subscription_status`` and ``read_only`` among other fields.
 
 The outcomes (LLD rev 2.152, 2.153), every one of them failing closed:
 
-* ``404``, or a membership whose ``status`` is anything but ``active`` (``suspended``, or a value we
-  do not know): an identity with no roles and no departments. It reads at most ``search`` on a
-  tenant-wide or reference collection, and every caller here (the engine's re-read, the quota
-  resume) needs ``generate``, so the run ends ``scope_revoked``. A caller that needed less would
-  have to refuse this identity itself.
+* ``404`` problem document with IAM's ``errorCode`` ``MEMBER_NOT_FOUND`` (any other 404 is an
+  outage that alerts, below), or a membership whose ``status`` is anything but ``active``
+  (``suspended``, or a value we do not know): an identity with no roles and no departments. It
+  reads at most ``search`` on a tenant-wide or reference collection, and every caller here (the
+  engine's re-read, the quota resume) needs ``generate``, so the run ends ``scope_revoked``. A
+  caller that needed less would have to refuse this identity itself.
 * ``subscription_status`` ``suspended``, ``trial_expired``, ``offboarded`` or ``cancelled`` (and
   ``read_only``): ``TenantNotActiveError`` carrying that status. An unknown status is IAM's contract
   moving under us, so it alerts as ``IamRefusedError`` rather than ending runs for good; a missing
   one means an IAM that predates the field, and is logged once.
 * a ``4xx`` other than ``404``, ``408`` and ``429``: ``IamRefusedError``, no retry, an alert.
-* a ``5xx``, a timeout, an unreachable host or an unreadable body: ``IamOutageError``. Never read
+* a ``5xx``, a timeout, an unreachable host, an unreadable body or a ``404`` that is not
+  ``MEMBER_NOT_FOUND`` (a wrong URL, logged as an alert): ``IamOutageError``. Never read
   as "not a member": an empty department list built from an outage would end live runs.
 """
 
@@ -28,6 +30,7 @@ from uuid import UUID
 
 import httpx
 from fastapicommon.logging import get_logger
+from fastapicommon.problem import problem_from_response
 from fastapicommon.propagation import create_platform_http_client
 
 from rag.domain.shared.errors import IamOutageError, IamRefusedError, TenantNotActiveError
@@ -66,6 +69,24 @@ def _check_tenant(body: dict[str, Any]) -> None:
         raise TenantNotActiveError("cancelled")
 
 
+MEMBER_NOT_FOUND = "MEMBER_NOT_FOUND"
+"""IAM's ``errorCode`` for "no active membership in this tenant". Observed on the real
+org-membership service (peer test); its swagger gives the 404 but not the code (an assumption)."""
+
+
+def _is_member_not_found(response: httpx.Response) -> bool:
+    """Whether a 404 is IAM saying the principal is not a member, not some other 404.
+
+    A wrong URL, a proxy or a service without the route also answers 404. Read as "not a member"
+    it ends every run ``scope_revoked`` (RP1-034); any other 404 is an alerted outage instead.
+    """
+    try:
+        problem = problem_from_response(response)  # None unless application/problem+json
+    except ValueError, AttributeError, TypeError:
+        return False
+    return problem is not None and problem.error_code == MEMBER_NOT_FOUND
+
+
 class HttpPrincipalDirectory:
     """``PrincipalDirectory`` over IAM."""
 
@@ -85,7 +106,7 @@ class HttpPrincipalDirectory:
                         f"/api/v1/internal/users/{principal_id}/memberships",
                         params={"tenant_id": str(tenant_id)},
                     )
-            if response.status_code == 404:
+            if response.status_code == 404 and _is_member_not_found(response):
                 body: dict[str, Any] = {}
             else:
                 response.raise_for_status()
@@ -93,6 +114,9 @@ class HttpPrincipalDirectory:
             if not isinstance(body, dict):
                 raise ValueError("memberships is not an object")
         except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 404:  # not IAM's member answer: a wrong URL or route
+                log.error("ALERT iam_unexpected_404", route="I-8")
+                raise _unreadable() from exc
             if is_refusal(exc.response.status_code):
                 log.error("ALERT iam_refused", route="I-8", status=exc.response.status_code)
                 raise IamRefusedError("The identity service refused this caller.") from exc

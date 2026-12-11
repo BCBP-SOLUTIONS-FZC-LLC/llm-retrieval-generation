@@ -176,9 +176,38 @@ async def test_a_membership_with_no_status_keeps_what_it_has(
     assert (await _read(monkeypatch, lambda r: httpx.Response(200, json=body))).roles
 
 
+MEMBER_NOT_FOUND = {
+    "errorCode": "MEMBER_NOT_FOUND",
+    "detail": "no active membership in this tenant",
+}
+PROBLEM = {"content-type": "application/problem+json"}
+
+
+def member_not_found() -> httpx.Response:
+    return httpx.Response(404, json=MEMBER_NOT_FOUND, headers=PROBLEM)
+
+
 async def test_a_member_that_is_not_found_reads_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    identity = await _read(monkeypatch, lambda r: httpx.Response(404, json={"error": "x"}))
+    identity = await _read(monkeypatch, lambda r: member_not_found())
     assert identity.roles == frozenset() and identity.departments == ()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        lambda: httpx.Response(404, json={"errorCode": "ROUTE_NOT_FOUND"}, headers=PROBLEM),
+        lambda: httpx.Response(404, json=MEMBER_NOT_FOUND),  # right code, not a problem document
+        lambda: httpx.Response(404),  # a proxy or a wrong path
+        lambda: httpx.Response(404, text="<html>not found</html>"),
+        lambda: httpx.Response(404, json=["MEMBER_NOT_FOUND"], headers=PROBLEM),
+    ],
+)
+async def test_a_404_that_is_not_iams_member_answer_is_an_outage_not_a_non_member(
+    monkeypatch: pytest.MonkeyPatch, answer: Callable[[], httpx.Response]
+) -> None:
+    """RP1-034: a wrong URL read as 'not a member', so every run would end scope_revoked."""
+    with pytest.raises(IamOutageError):  # retryable and alerted; never an empty identity
+        await _read(monkeypatch, lambda r: answer())
 
 
 # --- I-8: the failures ---------------------------------------------------------------------
@@ -382,7 +411,7 @@ async def test_a_member_that_reads_nothing_ends_scope_revoked_whatever_collectio
     monkeypatch: pytest.MonkeyPatch, member: str, rows: list[Any]
 ) -> None:
     answer = (
-        httpx.Response(404)
+        member_not_found()
         if member == "not_found"
         else httpx.Response(200, json=_body(status="suspended"))
     )

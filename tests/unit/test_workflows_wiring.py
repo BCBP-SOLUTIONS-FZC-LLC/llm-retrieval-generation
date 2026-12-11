@@ -148,9 +148,13 @@ async def test_an_unknown_principal_is_an_identity_with_no_membership_so_scope_c
 ):
     original = principals.create_platform_http_client
     try:
-        got = await directory(lambda r: httpx.Response(404)).identity_for(
-            TENANT, USER, plan=None, residency_mode="standard"
-        )
+        got = await directory(
+            lambda r: httpx.Response(
+                404,
+                json={"errorCode": "MEMBER_NOT_FOUND"},
+                headers={"content-type": "application/problem+json"},
+            )
+        ).identity_for(TENANT, USER, plan=None, residency_mode="standard")
         assert got.roles == frozenset() and got.departments == ()
     finally:
         principals.create_platform_http_client = original  # type: ignore[assignment]
