@@ -64,6 +64,7 @@ This service has never been deployed to any environment — there is no released
 
 ### Fixed
 
+- **W-3, W-4 and W-7 no longer answer `503 PACK_UNAVAILABLE` for every run (LLD rev 2.193).** The eligibility re-check read the Domain Profile with no Domain, which the resolver cannot do, so no outline gate could be passed and a suspended run could not be resumed by hand. The gate routes now read the profile for the Domain stored in the run's input (latest version); a run with no stored Domain still fails closed with 503. Found by the 11 December re-test against the real Worker Pool. The test double now refuses a Domain-less read like the real resolver (`FakePacks.require_domain`).
 - **The stalled-generation sweep no longer fails a healthy long async run.** It acts on a synchronous run only; an artefact with a live run that has a `workflow_id` is never touched, because a gate or a quota pause lasts up to 30 days with no write and the sweep failed it after 900 seconds (workers LLD review, P0-1). W-8 now accepts a `generating` run, so the new alert points at something an operator can restart; a live workflow still answers `409`.
 - **The reviewer's instruction no longer reaches Temporal history.** The stored `run_input` keeps it; the one Temporal client sends `instruction_ref` (the run id) on every start (W-1, W-6, A-5, the orphan restart, W-8), and the worker reads the words back through the engine (P0-4).
 - `suspended_at` is cleared in the same guarded update that resumes a run.

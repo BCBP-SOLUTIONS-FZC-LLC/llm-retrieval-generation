@@ -180,8 +180,16 @@ class RunActions:
                 raise
         if eligibility:
             artefact = (await self.load(run.id))[1]
+            # The run's own Domain, stored in its input by W-1. The resolver reads nothing without
+            # one, so asking with none made W-3, W-4 and W-7 answer 503 PACK_UNAVAILABLE for every
+            # run. The latest profile is read, not the version the run was pinned to: this is a
+            # re-resolution (ASYNC-4). A run with no stored Domain still fails closed with 503.
+            stored = (run.run_input or {}).get("domain")
             bundle, _ = await resolve_or_default(
-                self.packs, identity.tenant_id, allow_default=False
+                self.packs,
+                identity.tenant_id,
+                domain=stored if isinstance(stored, str) else None,
+                allow_default=False,
             )
             resolve_eligibility(
                 bundle.domain_profile.eligibility_for(artefact.capability),

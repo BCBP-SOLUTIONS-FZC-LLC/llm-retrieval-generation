@@ -130,10 +130,15 @@ class FakePacks:
     ) -> None:
         self.bundle, self.down, self.missing, self.calls = b or bundle(), down, missing, 0
         self.seen: list[dict[str, Any]] = []
+        # True: like the real resolver (infrastructure/tender/packs.py), a read that names no
+        # usable Domain is PackUnavailable. Off by default so older tests keep their meaning.
+        self.require_domain = False
 
     async def resolve(self, tenant_id: UUID, **kw: Any) -> PackBundle:
         self.calls += 1
         self.seen.append(kw)
+        if self.require_domain and not kw.get("domain"):
+            raise PackUnavailable("the request names no usable Domain")
         if self.missing:
             raise PackVersionNotFound("no such version")
         if self.down:
