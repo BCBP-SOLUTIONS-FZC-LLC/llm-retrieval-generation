@@ -117,8 +117,19 @@ def build_consumer(
 def start_consumers(
     settings: Settings, services: h.ConsumerServices, generation_pool: Pool
 ) -> Consumers:
-    """Start a consumer for every queue whose URL is configured."""
+    """Start a consumer for every queue whose URL is configured.
+
+    Under ``DR_MODE`` none starts: nothing is received, so the messages wait in the queue (and
+    never reach the dead-letter queue) until the flag is cleared (LLD 18.9). The relays are
+    unchanged.
+    """
     running = Consumers()
+    if settings.dr_mode:
+        log.warning(
+            "dr_mode_consumers_paused",
+            queues=[spec.queue for spec in QUEUES if getattr(settings, spec.url_setting)],
+        )
+        return running
     for spec in QUEUES:
         if not getattr(settings, spec.url_setting):
             continue

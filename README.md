@@ -96,7 +96,7 @@ Reserved, not mounted: `C-I3`, `C-I9`. Retired: `C-T1`, `C-T2`.
 
 ### Errors
 
-RFC 9457 `application/problem+json` through `fastapicommon`: `errorCode` (upper snake case), `traceId`, `tenantId`, `timestamp`, `validationErrors`. 36 domain codes (`src/rag/domain/shared/errors.py`, LLD §24), mapped to statuses in `presentation/errors.py`.
+RFC 9457 `application/problem+json` through `fastapicommon`: `errorCode` (upper snake case), `traceId`, `tenantId`, `timestamp`, `validationErrors`. 37 domain codes (`src/rag/domain/shared/errors.py`, LLD §24), mapped to statuses in `presentation/errors.py`.
 
 ---
 
@@ -307,7 +307,7 @@ Names are the upper-cased `Settings` fields (`src/rag/infrastructure/config.py`)
 | Behaviour | the LLD §17 set: `SCOPE_TOKEN_TTL_SECONDS`, `RRF_K`, `RERANK_*`, `FANOUT_MAX_*`, `IDEMPOTENCY_TTL_SECONDS`, `REQUEST_TIMEOUT_SECONDS`, `DR_MODE`, … |
 | Platform | `APP_ENV`, `APP_NAME`, `OBSERVABILITY_DOMAIN`, `ENABLE_METRICS`, `ENABLE_TRACING`, `PROBLEM_TYPE_BASE` |
 
-`DR_MODE=true` disables the four destructive sweeps and tenant purge in the use case itself.
+`DR_MODE=true` disables the four destructive sweeps and tenant purge in the use case itself. It also starts no SQS consumer (nothing is received; messages wait in the queue; one `dr_mode_consumers_paused` warning at startup). Relays are unchanged.
 
 ---
 

@@ -66,7 +66,10 @@ class StoreProbe(Protocol):
     """GEN-3: is ``llm_generation`` writable? Checked at admission, before any dispatch."""
 
     async def require_writable(self) -> None:
-        """Raises ``DomainError(ARTEFACT_STORE_UNWRITABLE)`` (100 ms, no retry, no breaker)."""
+        """Raises ``DomainError(ARTEFACT_STORE_UNWRITABLE)`` (100 ms a try, 1 retry, no breaker).
+
+        ``ARTEFACT_STORE_BUSY`` instead where no pool connection came within the pool's own bound.
+        """
         ...
 
 

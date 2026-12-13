@@ -3957,7 +3957,7 @@
                 }
               }
             },
-            "description": "ARTEFACT_STORE_UNWRITABLE, INFERENCE_UNAVAILABLE, PACK_UNAVAILABLE, RESIDENCY_CAPACITY, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, INFERENCE_UNAVAILABLE, PACK_UNAVAILABLE, RESIDENCY_CAPACITY, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, ARTEFACT_STORE_BUSY, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Answers",
@@ -4203,7 +4203,7 @@
                 }
               }
             },
-            "description": "ARTEFACT_STORE_UNWRITABLE, PACK_UNAVAILABLE, SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, PACK_UNAVAILABLE, SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, ARTEFACT_STORE_BUSY, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Regenerate Document",
@@ -4586,7 +4586,7 @@
                 }
               }
             },
-            "description": "ARTEFACT_STORE_UNWRITABLE, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, SCOPE_STORE_UNAVAILABLE, ARTEFACT_STORE_BUSY, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Resolve Fact Conflict",
@@ -4757,7 +4757,7 @@
                 }
               }
             },
-            "description": "ARTEFACT_STORE_UNWRITABLE, INFERENCE_UNAVAILABLE, PACK_UNAVAILABLE, RESIDENCY_CAPACITY, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, INFERENCE_UNAVAILABLE, PACK_UNAVAILABLE, RESIDENCY_CAPACITY, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, ARTEFACT_STORE_BUSY, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Regenerate Section",
@@ -5776,7 +5776,7 @@
                 }
               }
             },
-            "description": "ARTEFACT_STORE_UNWRITABLE, INFERENCE_UNAVAILABLE, PACK_UNAVAILABLE, RESIDENCY_CAPACITY, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, INFERENCE_UNAVAILABLE, PACK_UNAVAILABLE, RESIDENCY_CAPACITY, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, ARTEFACT_STORE_BUSY, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Extractions",
@@ -5901,7 +5901,7 @@
                 }
               }
             },
-            "description": "ARTEFACT_STORE_UNWRITABLE, PACK_UNAVAILABLE, SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, PACK_UNAVAILABLE, SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, ARTEFACT_STORE_BUSY, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Start Async Extraction",
@@ -6026,7 +6026,7 @@
                 }
               }
             },
-            "description": "ARTEFACT_STORE_UNWRITABLE, PACK_UNAVAILABLE, SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, PACK_UNAVAILABLE, SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, ARTEFACT_STORE_BUSY, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Start Generation",
@@ -6869,7 +6869,7 @@
                 }
               }
             },
-            "description": "GENERATION_NOT_VERIFIED, MIGRATION_INCOMPLETE, OPTIMISTIC_LOCK_CONFLICT."
+            "description": "COLLECTION_FROZEN, GENERATION_NOT_VERIFIED, MIGRATION_INCOMPLETE, OPTIMISTIC_LOCK_CONFLICT."
           },
           "410": {
             "content": {
@@ -7693,7 +7693,7 @@
                 }
               }
             },
-            "description": "ARTEFACT_STORE_UNWRITABLE, INFERENCE_UNAVAILABLE, PACK_UNAVAILABLE, RESIDENCY_CAPACITY, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, or a dependency this route needs cannot answer (the problem's errorCode)."
+            "description": "ARTEFACT_STORE_UNWRITABLE, INFERENCE_UNAVAILABLE, PACK_UNAVAILABLE, RESIDENCY_CAPACITY, RETRIEVAL_FAILED, SCOPE_STORE_UNAVAILABLE, ARTEFACT_STORE_BUSY, or a dependency this route needs cannot answer (the problem's errorCode)."
           }
         },
         "summary": "Section Drafts",
