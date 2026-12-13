@@ -84,6 +84,7 @@ class CollectionRow:
     owning_departments: tuple[UUID, ...] = ()
     shared_departments: tuple[UUID, ...] = ()  # may search, act on nothing (Tender HLD §6.3)
     restricted_announced_at: datetime | None = field(default=None)
+    active_embedding_profile: str | None = None  # the active generation's profile ref (OQ-128)
 
     @property
     def is_restricted(self) -> bool:

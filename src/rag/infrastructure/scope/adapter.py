@@ -76,6 +76,7 @@ def to_resolved(token: ScopeToken) -> ResolvedScope:
                 c.weight,
                 c.index_generation,
                 c.purge_epoch,
+                c.embedding_profile,
             )
             for c in token.collections
         ),

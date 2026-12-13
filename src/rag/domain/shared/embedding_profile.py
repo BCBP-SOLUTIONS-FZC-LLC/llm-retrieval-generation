@@ -1,0 +1,64 @@
+"""``EmbeddingProfile``: how one language is embedded (LLD §4.7.3 row 6, OQ-128).
+
+A generation is bound to one profile by ``index_generations.embedding_profile``, which holds the
+profile's ``ref`` (``"<profile_id>@<version>"``). Documents and queries must be embedded the same
+way, so the query side reads the profile of each collection's active generation.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+INSTRUCTION_MODES = frozenset({"prepend", "native"})
+"""``prepend``: the instruction text goes in front of the input. ``native``: the model takes the
+instruction by itself, so nothing is added."""
+STATUSES = frozenset({"proposed", "decided"})
+
+
+class ProfileError(ValueError):
+    """A profile record, or the catalogue file, is not valid."""
+
+
+@dataclass(frozen=True, slots=True)
+class EmbeddingProfile:
+    """One catalogue record. Frozen: a changed value is a new ``version``."""
+
+    profile_id: str
+    version: int
+    language: str
+    expected_model: str
+    dimension: int
+    distance: str
+    normalised: bool
+    max_input_tokens: int
+    truncation: str
+    query_instruction: str
+    document_instruction: str
+    instruction_mode: str
+    status: str = "proposed"
+
+    def __post_init__(self) -> None:
+        """Refuse a record that cannot work; the catalogue load fails loudly on it."""
+        if not self.profile_id or "@" in self.profile_id:
+            raise ProfileError(f"profile_id {self.profile_id!r} must be non-empty and have no '@'")
+        if self.version < 1:
+            raise ProfileError(f"{self.profile_id}: version must be 1 or more")
+        if not self.expected_model:
+            raise ProfileError(f"{self.ref}: expected_model is empty")
+        if self.dimension < 1 or self.max_input_tokens < 1:
+            raise ProfileError(f"{self.ref}: dimension and max_input_tokens must be positive")
+        if self.instruction_mode not in INSTRUCTION_MODES:
+            raise ProfileError(f"{self.ref}: instruction_mode {self.instruction_mode!r} is invalid")
+        if self.status not in STATUSES:
+            raise ProfileError(f"{self.ref}: status {self.status!r} is invalid")
+
+    @property
+    def ref(self) -> str:
+        """The value stored in ``index_generations.embedding_profile``."""
+        return f"{self.profile_id}@{self.version}"
+
+    def query_text(self, text: str) -> str:
+        """The text to embed for a search query (``native`` adds nothing)."""
+        if self.instruction_mode == "prepend":
+            return f"{self.query_instruction}{text}"
+        return text

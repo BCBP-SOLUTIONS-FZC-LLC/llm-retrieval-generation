@@ -17,7 +17,7 @@ from tests.repository.test_corpus_repositories import (  # noqa: F401  (fixtures
     dsn,
     dsn_base,
 )
-from tests.support_corpus import TENANT
+from tests.support_corpus import PROFILES, TENANT
 
 from rag.application.corpus.commands import ResolveCollectionCommand
 from rag.application.corpus.resolve import ResolveOrCreateCollection
@@ -47,7 +47,10 @@ async def test_lost_race_on_a_different_restricted_flag_returns_the_existing_row
     `uq_coll_active`: ON CONFLICT DO NOTHING hides it and the insert raised a bare error (500)."""
     winner = await _seed(dsn, tender=TENANT_WIDE, restricted=True)
     uc = ResolveOrCreateCollection(
-        app(dsn), replace(REPOS, collections=StaleOnce(REPOS.collections)), Recorder()
+        app(dsn),
+        replace(REPOS, collections=StaleOnce(REPOS.collections)),
+        Recorder(),
+        profiles=PROFILES,
     )
     result = await uc.execute(ResolveCollectionCommand(TENANT, TENANT_WIDE, False))
     assert result.placement.collection_id == winner.id and not result.created
@@ -57,7 +60,7 @@ async def test_concurrent_resolves_of_one_tender_return_one_placement(dsn: str) 
     tender = uuid4()
     results = await asyncio.gather(
         *(
-            ResolveOrCreateCollection(app(dsn), REPOS, Recorder()).execute(
+            ResolveOrCreateCollection(app(dsn), REPOS, Recorder(), profiles=PROFILES).execute(
                 ResolveCollectionCommand(TENANT, tender)
             )
             for _ in range(8)
@@ -70,7 +73,7 @@ async def test_concurrent_resolves_of_one_tender_return_one_placement(dsn: str) 
 async def test_concurrent_tenant_wide_resolves_with_both_flags_never_error(dsn: str) -> None:
     results = await asyncio.gather(
         *(
-            ResolveOrCreateCollection(app(dsn), REPOS, Recorder()).execute(
+            ResolveOrCreateCollection(app(dsn), REPOS, Recorder(), profiles=PROFILES).execute(
                 ResolveCollectionCommand(TENANT, TENANT_WIDE, bool(i % 2))
             )
             for i in range(8)

@@ -7,6 +7,7 @@ from dataclasses import replace
 import pytest
 from qdrant_client import AsyncQdrantClient
 from tests.integration.test_qdrant_scope import qdrant_url  # noqa: F401
+from tests.support_corpus import PROFILE
 from tests.support_scope import T0, principal, resolver, row
 
 from rag.application.retrieval.ports import SearchHalfError
@@ -35,7 +36,7 @@ async def test_an_active_tenant_collection_with_no_qdrant_collection_searches_to
     for _ in range(6):
         assert (
             await QdrantDenseSearch(reader, breaker, clock=lambda: T0).search(  # type: ignore[arg-type]
-                scope, [1.0, 0.0, 0.0, 0.0], limit=5, filters=StructuralFilters()
+                scope, {PROFILE: [1.0, 0.0, 0.0, 0.0]}, limit=5, filters=StructuralFilters()
             )
             == []
         )
@@ -55,6 +56,8 @@ async def test_a_tender_collection_without_vectors_is_a_fault_for_its_request_on
     search = QdrantDenseSearch(QdrantScopedReader(client), breaker, clock=lambda: T0)  # type: ignore[arg-type]
     for _ in range(6):
         with pytest.raises(SearchHalfError):
-            await search.search(scope, [1.0, 0.0, 0.0, 0.0], limit=5, filters=StructuralFilters())
+            await search.search(
+                scope, {PROFILE: [1.0, 0.0, 0.0, 0.0]}, limit=5, filters=StructuralFilters()
+            )
     assert not breaker.is_open  # six real 404s from Qdrant, none counted against everyone
     await client.close()

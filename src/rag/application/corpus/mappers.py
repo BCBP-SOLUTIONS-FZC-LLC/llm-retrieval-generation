@@ -6,8 +6,14 @@ from rag.application.corpus.dtos import CollectionDto, PlacementDto
 from rag.domain.corpus.collection import Collection
 
 
-def to_placement(c: Collection, record_version: int | None = None) -> PlacementDto:
-    """C-I1 / C-I2 shape."""
+def to_placement(
+    c: Collection,
+    record_version: int | None = None,
+    *,
+    embedding_profile: str | None = None,
+    embedding_dimension: int | None = None,
+) -> PlacementDto:
+    """C-I1 / C-I2 shape; the profile is the active generation's, ``None`` while none is active."""
     return PlacementDto(
         collection_id=c.id,
         physical_collection=c.physical_collection,
@@ -19,6 +25,8 @@ def to_placement(c: Collection, record_version: int | None = None) -> PlacementD
         purge_epoch=c.purge_epoch,
         restricted=c.restricted,
         record_version=c.record_version if record_version is None else record_version,
+        embedding_profile=embedding_profile,
+        embedding_dimension=embedding_dimension,
     )
 
 

@@ -37,7 +37,7 @@ from rag.domain.generation.ops import ArchivableArtefact
 from rag.domain.generation.retrieval import RetrievalSetView
 from rag.domain.shared.enums import ArtefactArchiveState
 from rag.infrastructure.events.consumers import ConsumerServices
-from tests.support_corpus import NOW, TENANT, World
+from tests.support_corpus import NOW, PROFILES, TENANT, World
 from tests.support_generation import (
     FakeAuditRepo,
     FakePurgeRepo,
@@ -230,7 +230,7 @@ class Bench:
             resume_runs=self.resume,  # type: ignore[arg-type]
             offboard_tenant=OffboardTenant(w.tx, w.repos, w.events),
             membership_revoked=EvictRevokedMember(self.members, self.members),
-            restrict_tender=RestrictTender(w.tx, w.repos, w.events),
+            restrict_tender=RestrictTender(w.tx, w.repos, w.events, profiles=PROFILES),
             tender_departments=ApplyTenderDepartments(w.tx, w.repos, w.events),
             close_tender=CloseTenderCorpus(CloseTender(w.tx, w.repos, w.events), archive),
             tender_purge=PropagateTenderPurge(

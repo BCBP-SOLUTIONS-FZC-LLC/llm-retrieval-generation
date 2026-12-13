@@ -16,6 +16,7 @@ import pytest
 from tests.support_corpus import (
     NOW,
     OTHER_TENANT,
+    PROFILES,
     TENANT,
     TENDER,
     FakePoints,
@@ -65,7 +66,9 @@ def rig() -> tuple[World, RecordingScope]:
 
 
 def _resolve(w: World, s: RecordingScope) -> ResolveOrCreateCollection:
-    return ResolveOrCreateCollection(w.tx, w.repos, w.events, clock=lambda: NOW, scope_cache=s)
+    return ResolveOrCreateCollection(
+        w.tx, w.repos, w.events, profiles=PROFILES, clock=lambda: NOW, scope_cache=s
+    )
 
 
 async def test_a_new_tenant_collection_is_active_at_once_so_it_drops_the_tenants_scopes() -> None:
@@ -108,7 +111,9 @@ async def test_a_reference_collection_is_never_created_by_c_i1_so_nothing_is_dro
 
 
 def _activate(w: World, s: RecordingScope) -> ActivateIndexGeneration:
-    return ActivateIndexGeneration(w.tx, w.repos, w.events, clock=lambda: NOW, scope_cache=s)
+    return ActivateIndexGeneration(
+        w.tx, w.repos, w.events, profiles=PROFILES, clock=lambda: NOW, scope_cache=s
+    )
 
 
 async def test_activation_drops_the_collections_tenant_scopes_after_the_commit() -> None:
@@ -237,7 +242,9 @@ async def test_a_restriction_drops_the_scopes_whichever_way_it_lands() -> None:
     """The announcement switches authorization (COL-8); a redelivery drops them again."""
     w, s = rig()
     w.add_collection(status=C.ACTIVE)
-    use = RestrictTender(w.tx, w.repos, w.events, clock=lambda: NOW, scope_cache=s)
+    use = RestrictTender(
+        w.tx, w.repos, w.events, profiles=PROFILES, clock=lambda: NOW, scope_cache=s
+    )
     await use.execute(TENANT, TENDER)
     await use.execute(TENANT, TENDER)
     assert s.tenants == [TENANT, TENANT] and s.after_commit

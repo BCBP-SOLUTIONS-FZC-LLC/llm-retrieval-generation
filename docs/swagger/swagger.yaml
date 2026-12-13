@@ -1,8 +1,15 @@
 components:
   schemas:
     ActivateRequest:
-      description: 'C-I4: the collection''s ``record_version``.'
+      description: 'C-I4: the collection''s ``record_version``, and the model Ingestion observed (optional).'
       properties:
+        observed_embedding_model:
+          anyOf:
+          - maxLength: 256
+            minLength: 1
+            type: string
+          - type: 'null'
+          title: Observed Embedding Model
         record_version:
           maximum: 9.223372036854776e+18
           minimum: 1.0
@@ -1189,6 +1196,16 @@ components:
           format: uuid
           title: Collection Id
           type: string
+        embedding_dimension:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Embedding Dimension
+        embedding_profile:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Embedding Profile
         knowledge_level:
           title: Knowledge Level
           type: string
@@ -1224,6 +1241,8 @@ components:
       - purge_epoch
       - restricted
       - record_version
+      - embedding_profile
+      - embedding_dimension
       title: PlacementResponse
       type: object
     PriorRefinementBody:
@@ -4469,7 +4488,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-          description: COLLECTION_FROZEN, GENERATION_NOT_VERIFIED, MIGRATION_INCOMPLETE, OPTIMISTIC_LOCK_CONFLICT.
+          description: COLLECTION_FROZEN, EMBEDDING_PROFILE_MISMATCH, GENERATION_NOT_VERIFIED, MIGRATION_INCOMPLETE,
+            OPTIMISTIC_LOCK_CONFLICT.
         '410':
           content:
             application/problem+json:

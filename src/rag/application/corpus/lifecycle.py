@@ -27,6 +27,7 @@ from rag.application.corpus.ports import (
     TenantCacheEvictor,
     utc_now,
 )
+from rag.application.shared.embedding import ProfileCatalogue
 from rag.application.shared.events import EventPublisher
 from rag.application.shared.ports import TransactionRunner, TxHandle
 from rag.domain.corpus.collection import COLLECTION_NAMESPACE, Collection
@@ -261,12 +262,13 @@ class RestrictTender(_Base):
         repos: CorpusRepositories,
         events: EventPublisher,
         *,
+        profiles: ProfileCatalogue,
         namespace: UUID = COLLECTION_NAMESPACE,
         clock: Clock = utc_now,
         scope_cache: ScopeInvalidator | None = None,
     ) -> None:
         super().__init__(tx, repos, events, clock=clock, scope_cache=scope_cache)
-        self._namespace = namespace
+        self._namespace, self._profiles = namespace, profiles
 
     async def execute(self, tenant_id: UUID, tender_id: UUID) -> RestrictionOutcome:
         """One transaction; a redelivery is a no-op through ``uq_coll_tender`` (LD-33).
@@ -294,7 +296,7 @@ class RestrictTender(_Base):
                 tenant_id=tenant_id, tender_id=tender_id, restricted=True, namespace=self._namespace
             )
             if await self._r.collections.insert(tx, created):
-                await self._first_generation(tx, created, now)
+                await self._first_generation(tx, created, now, self._profiles.default_ref)
                 await self._events.publish(tx, collection_provisioned(created))
             return RestrictionOutcome.CREATED_RESTRICTED
 
@@ -318,14 +320,28 @@ class RestrictTender(_Base):
         )
         if not await self._r.collections.insert(tx, target):
             return RestrictionOutcome.ALREADY_RESTRICTED
-        await self._first_generation(tx, target, now)
+        # The target will hold the source's copied vectors, so it takes the source's profile, not
+        # today's default; C-I8 activates it without C-I4's checks (OQ-128).
+        held = await self._r.generations.get_active(tx, source.id) or await self._r.generations.get(
+            tx, source.id, 1
+        )
+        profile = held.embedding_profile if held else self._profiles.default_ref
+        await self._first_generation(tx, target, now, profile)
         await self._events.publish(tx, collection_promoted(target))
         return RestrictionOutcome.PROMOTION_STARTED
 
-    async def _first_generation(self, tx: TxHandle, c: Collection, now: datetime) -> None:
+    async def _first_generation(
+        self, tx: TxHandle, c: Collection, now: datetime, profile: str
+    ) -> None:
         await self._r.generations.insert(
             tx,
-            IndexGeneration.first(collection_id=c.id, tenant_id=c.tenant_id, active=False, now=now),
+            IndexGeneration.first(
+                collection_id=c.id,
+                tenant_id=c.tenant_id,
+                active=False,
+                now=now,
+                embedding_profile=profile,
+            ),
         )
 
 

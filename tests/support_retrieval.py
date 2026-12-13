@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -17,6 +17,7 @@ from rag.application.retrieval.record import RecordRetrievalSet
 from rag.application.retrieval.refiner import QueryRefiner
 from rag.application.retrieval.required_input import CheckRequiredInputs, RequiredInputChecker
 from rag.application.retrieval.scope import ScopeSpec
+from rag.application.shared.embedding import ProfileCatalogue
 from rag.application.shared.gateway import Completion, GatewayContext
 from rag.domain.generation.refinement import QueryRefinement
 from rag.domain.generation.retrieval import RetrievalSetView
@@ -36,6 +37,7 @@ from rag.domain.retrieval.sufficiency import RequiredInputRule, SufficiencyThres
 from rag.domain.shared.enums import GrantLevel
 from rag.domain.shared.errors import DomainError, ErrorCode
 from rag.domain.shared.identity import RequestIdentity
+from tests.support_corpus import PROFILE, PROFILES
 
 TENANT = UUID("0a3f0000-0000-7000-8000-000000000001")
 USER = UUID("0a3f0000-0000-7000-8000-000000000002")
@@ -56,10 +58,22 @@ def scope(
     level: GrantLevel = GrantLevel.GENERATE,
     epoch: int = 0,
     ids: tuple[UUID, ...] = (COLL,),
+    profiles: dict[UUID, str | None] | None = None,
 ) -> ResolvedScope:
-    """A resolved scope over ``ids``; ``empty`` ones have no active generation."""
+    """A resolved scope over ``ids``; ``empty`` ones have no active generation.
+
+    Each collection carries the interim profile unless ``profiles`` names (or blanks) its own.
+    """
     cols = tuple(
-        ScopedCollectionInfo(i, "tender", level, Decimal("1.00"), None if i in empty else 1, epoch)
+        ScopedCollectionInfo(
+            i,
+            "tender",
+            level,
+            Decimal("1.00"),
+            None if i in empty else 1,
+            epoch,
+            (profiles or {}).get(i, PROFILE),
+        )
         for i in ids
     )
     return ResolvedScope(
@@ -165,6 +179,7 @@ class FakeGateway:
 
     def __init__(self) -> None:
         self.embed_error: Exception | None = None
+        self.embed_dimension = 768  # the interim profile's
         self.rerank_error: Exception | None = None
         self.rerank_delay = 0.0
         self.complete_error: Exception | None = None
@@ -189,7 +204,7 @@ class FakeGateway:
         self.ctxs.append(("embed", ctx))
         if self.embed_error:
             raise self.embed_error
-        return [[0.1, 0.2, 0.3] for _ in texts]
+        return [[0.1] * self.embed_dimension for _ in texts]
 
     async def rerank(
         self, query: str, passages: list[str], *, ctx: GatewayContext, deadline_seconds: float
@@ -231,11 +246,18 @@ class FakeDense:
 
     def __init__(self, hits: list[Candidate] | None = None) -> None:
         self.hits, self.error, self.calls = hits or [], None, []
+        self.vectors: list[dict[str, list[float]]] = []
 
     async def search(
-        self, scope: ResolvedScope, vector: list[float], *, limit: int, filters: StructuralFilters
+        self,
+        scope: ResolvedScope,
+        vectors: Mapping[str, list[float]],
+        *,
+        limit: int,
+        filters: StructuralFilters,
     ) -> list[Candidate]:
         self.calls.append((limit, filters))
+        self.vectors.append(dict(vectors))
         if self.error:
             raise self.error
         return [replace(c, source_half="dense") for c in self.hits][:limit]
@@ -398,6 +420,7 @@ class Rig:
         packs: FakePacks | None = None,
         gateway: FakeGateway | None = None,
         salt: str = "",
+        profiles: ProfileCatalogue = PROFILES,
     ) -> None:
         self.provider = FakeScopeProvider()
         self.packs = packs or FakePacks()
@@ -431,6 +454,7 @@ class Rig:
             self.checker,
             self.kv,
             config or PipelineConfig(),
+            profiles,
             self.obs,
         )
         self.recorder = RecordRetrievalSet(

@@ -24,12 +24,29 @@ from rag.domain.corpus.retention import RetentionChange, RetentionPolicy
 from rag.domain.corpus.tenant_lifecycle import TenantLifecycle, TenantState
 from rag.domain.shared.enums import CollectionStatus, CollectionType, IndexGenerationStatus
 from rag.domain.shared.identity import RequestIdentity
+from rag.infrastructure.embedding.catalogue import JsonProfileCatalogue
 
 TENANT = UUID("0a3f0000-0000-7000-8000-000000000001")
 OTHER_TENANT = UUID("0a3f0000-0000-7000-8000-000000000009")
 USER = UUID("0a3f0000-0000-7000-8000-000000000002")
 TENDER = UUID("0f2a0000-0000-7000-8000-000000000001")
 NOW = datetime(2026, 4, 2, 9, 14, tzinfo=UTC)
+PROFILE = "en-nomic-embed-text@1"
+PROFILES = JsonProfileCatalogue.load(PROFILE)
+NATIVE_REF = "en-native-test@1"
+TWO_PROFILES = JsonProfileCatalogue(
+    {
+        PROFILE: PROFILES.get(PROFILE),  # type: ignore[dict-item]
+        NATIVE_REF: replace(
+            PROFILES.get(PROFILE),  # type: ignore[type-var]
+            profile_id="en-native-test",
+            expected_model="native-model",
+            instruction_mode="native",
+        ),
+    },
+    PROFILE,
+)
+"""A second profile of the same dimension whose model takes its instruction by itself."""
 
 
 def identity(*roles: str, tenant: UUID = TENANT) -> RequestIdentity:
@@ -496,19 +513,23 @@ class World:
         self.state.collections[c.id] = c
         active = c.status is CollectionStatus.ACTIVE
         self.state.generations[(c.id, 1)] = IndexGeneration.first(
-            collection_id=c.id, tenant_id=c.tenant_id, active=active, now=NOW
+            embedding_profile=PROFILE,
+            collection_id=c.id,
+            tenant_id=c.tenant_id,
+            active=active,
+            now=NOW,
         )
         return c
 
     def add_generation(
-        self, c: Collection, n: int, status: IndexGenerationStatus
+        self, c: Collection, n: int, status: IndexGenerationStatus, profile: str = PROFILE
     ) -> IndexGeneration:
         """Seed generation ``n`` of ``c``."""
         g = IndexGeneration(
             c.id,
             n,
             c.tenant_id,
-            "emb",
+            profile,
             "chunk",
             status,
             NOW,

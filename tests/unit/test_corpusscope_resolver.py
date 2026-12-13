@@ -323,6 +323,24 @@ async def test_token_round_trips_through_the_cache_form() -> None:
     assert ScopeToken.from_json(token.to_json()) == token
 
 
+async def test_token_carries_each_collections_profile_and_reads_a_token_without_one() -> None:
+    """OQ-128: the profile rides with the generation; an older cached token reads as ``None``."""
+    import json
+
+    r, _ = resolver([row("tender"), row("reference", generation=None)])
+    token = await r.resolve(principal("member"), ScopeRequest())
+    assert sorted(c.embedding_profile or "-" for c in token.collections) == [
+        "-",
+        "en-nomic-embed-text@1",
+    ]
+    doc = json.loads(token.to_json())
+    for c in doc["collections"]:
+        del c["profile"]
+    old = ScopeToken.from_json(json.dumps(doc))
+    assert {c.embedding_profile for c in old.collections} == {None}
+    assert old.resolution_hash == token.resolution_hash  # the hash never covered it
+
+
 # --- the corpus version (§11.1): a collection write is never served from the cache -------------
 
 

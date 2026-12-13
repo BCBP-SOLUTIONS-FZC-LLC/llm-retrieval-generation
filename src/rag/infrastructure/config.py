@@ -109,9 +109,10 @@ class Settings(PlatformSettings):
     # --- retrieval slice (design defaults, CFG-1; not LLD §17 variables) ---------------------
     refiner_query_enabled: bool = True  # flag ``llm.refiner.query`` (§10.5); on by default
     refiner_instruction_enabled: bool = True  # flag ``llm.refiner.instruction`` (§10.5)
-    embedding_profile: str = "embed-default"
-    # Assumption: no peer records the vector size, so it is a setting. Unset = not checked.
-    embedding_dimension: PosInt | None = None
+    # The profile NEW generations get (a catalogue ref, "<id>@<version>"); interim, OQ-128. The
+    # catalogue is a versioned JSON file shipped with the service; the path overrides it.
+    embedding_profile: str = "en-nomic-embed-text@1"
+    embedding_profiles_path: str = ""
     generation_context_window_tokens: PosInt = 128_000  # assumption: the Gateway catalogue has none
     mean_chunk_tokens: PosInt = 350
     candidate_overfetch: Overfetch = 1.5

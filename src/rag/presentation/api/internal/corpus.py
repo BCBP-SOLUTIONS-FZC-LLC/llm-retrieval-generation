@@ -85,7 +85,13 @@ async def activate_generation(
     """C-I4: atomic cutover of a verified generation; idempotent for an active one (LD-37)."""
     return ActivateResponse.of(
         await services.activate.execute(
-            ActivateGenerationCommand(tenant_id, collection_id, generation, body.record_version)
+            ActivateGenerationCommand(
+                tenant_id,
+                collection_id,
+                generation,
+                body.record_version,
+                body.observed_embedding_model,
+            )
         )
     )
 

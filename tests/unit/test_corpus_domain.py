@@ -220,8 +220,20 @@ def _gen(status: G) -> IndexGeneration:
 
 def test_first_generation_is_verified_for_tender_active_otherwise() -> None:
     """IG-3 / §5.7.17."""
-    v = IndexGeneration.first(collection_id=UUID(int=1), tenant_id=TENANT, active=False, now=NOW)
-    a = IndexGeneration.first(collection_id=UUID(int=1), tenant_id=TENANT, active=True, now=NOW)
+    v = IndexGeneration.first(
+        embedding_profile="en-nomic-embed-text@1",
+        collection_id=UUID(int=1),
+        tenant_id=TENANT,
+        active=False,
+        now=NOW,
+    )
+    a = IndexGeneration.first(
+        embedding_profile="en-nomic-embed-text@1",
+        collection_id=UUID(int=1),
+        tenant_id=TENANT,
+        active=True,
+        now=NOW,
+    )
     assert (v.generation, v.status, v.verified_at, v.activated_at) == (1, G.VERIFIED, NOW, None)
     assert (a.status, a.activated_at) == (G.ACTIVE, NOW)
 

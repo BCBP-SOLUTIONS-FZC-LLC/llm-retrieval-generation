@@ -41,6 +41,9 @@ class ScopedCollection:
     tender_id: UUID
     index_generation: int | None
     purge_epoch: int
+    embedding_profile: str | None = None
+    """The active generation's embedding profile ref; with the generation, one snapshot (SCOPE-5).
+    Not in ``canonical_hash``: the generation already implies it."""
 
     def __post_init__(self) -> None:
         """SCOPE-2: sentinels are explicit constants; a null or inconsistent pair raises."""
@@ -172,6 +175,7 @@ class ScopeToken:
                     "tender_id": str(c.tender_id),
                     "generation": c.index_generation,
                     "epoch": c.purge_epoch,
+                    "profile": c.embedding_profile,
                 }
                 for c in self.collections
             ],
@@ -195,6 +199,7 @@ class ScopeToken:
                     UUID(c["tender_id"]),
                     c["generation"],
                     int(c["epoch"]),
+                    c.get("profile"),
                 )
                 for c in d["collections"]
             )

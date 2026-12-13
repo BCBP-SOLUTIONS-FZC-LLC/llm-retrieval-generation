@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from tests.support_corpus import NOW, OTHER_TENANT, TENANT, TENDER, World
+from tests.support_corpus import NOW, OTHER_TENANT, PROFILES, TENANT, TENDER, World
 
 from rag.application.corpus.lifecycle import (
     ApplyTenantState,
@@ -226,7 +226,7 @@ async def test_phase_two_never_runs_for_a_merely_frozen_tenant() -> None:
 
 
 def _restrict(w: World) -> RestrictTender:
-    return RestrictTender(w.tx, w.repos, w.events, clock=lambda: NOW)
+    return RestrictTender(w.tx, w.repos, w.events, profiles=PROFILES, clock=lambda: NOW)
 
 
 async def test_restriction_with_an_existing_row_announces_and_inserts_the_promotion_target() -> (

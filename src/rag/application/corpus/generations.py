@@ -31,6 +31,7 @@ from rag.application.corpus.ports import (
     ScopeInvalidator,
     utc_now,
 )
+from rag.application.shared.embedding import ProfileCatalogue
 from rag.application.shared.events import EventPublisher
 from rag.application.shared.ports import TransactionRunner, TxHandle
 from rag.domain.corpus.collection import Collection
@@ -38,10 +39,12 @@ from rag.domain.corpus.errors import (
     CollectionFrozen,
     CollectionNotFound,
     CollectionPurging,
+    EmbeddingProfileMismatch,
     MigrationIncomplete,
     MigrationMismatch,
     OptimisticLockConflict,
 )
+from rag.domain.corpus.index_generation import IndexGeneration
 from rag.domain.shared.enums import CollectionStatus, IndexGenerationStatus
 from rag.domain.shared.errors import DomainError, ErrorCode
 
@@ -67,11 +70,12 @@ class ActivateIndexGeneration:
         repos: CorpusRepositories,
         events: EventPublisher,
         *,
+        profiles: ProfileCatalogue,
         clock: Clock = utc_now,
         scope_cache: ScopeInvalidator | None = None,
     ) -> None:
         self._tx, self._r, self._events, self._clock = tx, repos, events, clock
-        self._scope_cache = scope_cache
+        self._scope_cache, self._profiles = scope_cache, profiles
 
     async def execute(self, cmd: ActivateGenerationCommand) -> ActivationDto:
         """Idempotent for an already-active generation (LD-37); stale versions conflict.
@@ -119,13 +123,14 @@ class ActivateIndexGeneration:
 
         now = self._clock()
         activated = gen.activate(now)  # IG-5: GENERATION_NOT_VERIFIED for any other status
+        current = await self._r.generations.get_active(tx, c.id)
+        self._check_profile(gen, current, cmd.observed_embedding_model)
         if c.record_version != cmd.record_version:
             raise OptimisticLockConflict(
                 "The collection changed; re-resolve and retry.", c.record_version
             )
 
         # The retire goes first: uq_gen_active admits one active generation (IG-1).
-        current = await self._r.generations.get_active(tx, c.id)
         previous = None
         if current is not None:
             await self._r.generations.update(tx, current.retire(now))
@@ -140,6 +145,32 @@ class ActivateIndexGeneration:
             raise OptimisticLockConflict("The collection changed; re-resolve and retry.")
         await self._events.publish(tx, index_generation_activated(c, activated, previous))
         return ActivationDto(gen.generation, previous, version), c.tenant_id
+
+    def _check_profile(
+        self, gen: IndexGeneration, current: IndexGeneration | None, observed: str | None
+    ) -> None:
+        """OQ-128: activate only a generation whose profile the catalogue knows and Ingestion saw.
+
+        A different dimension from the active generation's is refused until the Qdrant layout for
+        it is decided (two generations share one physical collection).
+        """
+        profile = self._profiles.get(gen.embedding_profile)
+        if profile is None:
+            raise EmbeddingProfileMismatch(
+                f"Generation {gen.generation} names embedding profile {gen.embedding_profile!r}, "
+                "which the catalogue does not have."
+            )
+        if observed is not None and observed != profile.expected_model:
+            raise EmbeddingProfileMismatch(
+                f"Ingestion observed embedding model {observed!r}; profile {profile.ref} "
+                f"expects {profile.expected_model!r}."
+            )
+        held = self._profiles.get(current.embedding_profile) if current else None
+        if held is not None and held.dimension != profile.dimension:
+            raise EmbeddingProfileMismatch(
+                f"Profile {profile.ref} has dimension {profile.dimension}; the active generation "
+                f"uses {held.dimension}. A change of dimension is not supported yet."
+            )
 
 
 class BumpPurgeEpoch:

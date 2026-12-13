@@ -1,4 +1,4 @@
-"""Error taxonomy of LLD §24: the 37 domain codes, their HTTP status and title.
+"""Error taxonomy of LLD §24: the 38 domain codes, their HTTP status and title.
 
 This module is the single source of the table. The five platform codes (``VALIDATION_FAILED``,
 ``UNAUTHORIZED``, ``INTERNAL_ERROR``, ``REQUEST_TIMEOUT``, ``FORBIDDEN``) belong to
@@ -35,6 +35,7 @@ class ErrorCode(StrEnum):
     TENDER_CLOSED = "TENDER_CLOSED"
     GENERATION_NOT_VERIFIED = "GENERATION_NOT_VERIFIED"
     MIGRATION_MISMATCH = "MIGRATION_MISMATCH"
+    EMBEDDING_PROFILE_MISMATCH = "EMBEDDING_PROFILE_MISMATCH"
     MIGRATION_INCOMPLETE = "MIGRATION_INCOMPLETE"
     USER_INPUT_OVER_BUDGET = "USER_INPUT_OVER_BUDGET"
     PACK_INVALID = "PACK_INVALID"
@@ -91,6 +92,7 @@ _ROWS: tuple[ErrorSpec, ...] = (
     ErrorSpec(E.TENDER_CLOSED, 409, "Tender closed"),
     ErrorSpec(E.GENERATION_NOT_VERIFIED, 409, "Index generation not verified"),
     ErrorSpec(E.MIGRATION_MISMATCH, 409, "Migration mismatch"),
+    ErrorSpec(E.EMBEDDING_PROFILE_MISMATCH, 409, "Embedding profile mismatch"),
     ErrorSpec(E.MIGRATION_INCOMPLETE, 409, "Migration incomplete"),
     ErrorSpec(E.USER_INPUT_OVER_BUDGET, 413, "User input over budget"),
     ErrorSpec(E.PACK_INVALID, 422, "Pack invalid"),

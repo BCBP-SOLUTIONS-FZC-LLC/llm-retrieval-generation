@@ -8,7 +8,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from tests.support_corpus import NOW, OTHER_TENANT, TENANT, TENDER, FakePoints, World
+from tests.support_corpus import NOW, OTHER_TENANT, PROFILES, TENANT, TENDER, FakePoints, World
 from tests.support_logs import RecordingLog
 
 from rag.application.corpus import generations as gens
@@ -41,11 +41,11 @@ from rag.domain.shared.errors import DomainError, ErrorCode
 
 
 def _resolve(w: World) -> ResolveOrCreateCollection:
-    return ResolveOrCreateCollection(w.tx, w.repos, w.events, clock=lambda: NOW)
+    return ResolveOrCreateCollection(w.tx, w.repos, w.events, profiles=PROFILES, clock=lambda: NOW)
 
 
 def _activate(w: World) -> ActivateIndexGeneration:
-    return ActivateIndexGeneration(w.tx, w.repos, w.events, clock=lambda: NOW)
+    return ActivateIndexGeneration(w.tx, w.repos, w.events, profiles=PROFILES, clock=lambda: NOW)
 
 
 def _promotion(w: World, status: C = C.PROVISIONING):  # type: ignore[no-untyped-def]

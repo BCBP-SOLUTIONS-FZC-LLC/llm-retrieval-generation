@@ -22,7 +22,7 @@ import pytest
 from pgcommon.migrate import Runner
 from tests.repository.support import Db, as_tenant
 from tests.repository.test_corpus_repositories import REPOS, AppTx
-from tests.support_corpus import NOW, TENANT, TENDER
+from tests.support_corpus import NOW, PROFILE, TENANT, TENDER
 
 from rag.corpusscope import (
     PLATFORM,
@@ -234,7 +234,11 @@ async def seed_collection(
         await REPOS.generations.insert(
             tx,
             IndexGeneration.first(
-                collection_id=c.id, tenant_id=c.tenant_id, active=active, now=NOW
+                embedding_profile=PROFILE,
+                collection_id=c.id,
+                tenant_id=c.tenant_id,
+                active=active,
+                now=NOW,
             ),
         )
 

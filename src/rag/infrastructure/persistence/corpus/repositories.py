@@ -318,6 +318,8 @@ class PgIndexGenerationRepository:
     async def insert(self, tx: Any, generation: IndexGeneration) -> None:
         """Insert (trigger: ``registered``, ``verified`` or ``active`` only)."""
         g = generation
+        if g.embedding_profile in ("", "unspecified"):  # also a CHECK (migration 0009)
+            raise ValueError("a generation needs a real embedding profile ref")
         await tx.execute(
             "INSERT INTO index_generations (collection_id, generation, tenant_id, "
             "embedding_profile, chunker_version, status, registered_at, verified_at, "

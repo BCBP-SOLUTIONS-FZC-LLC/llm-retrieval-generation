@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Literal, Protocol
 
@@ -38,12 +38,15 @@ class DenseSearch(Protocol):
     async def search(
         self,
         scope: ResolvedScope,
-        vector: list[float],
+        vectors: Mapping[str, list[float]],
         *,
         limit: int,
         filters: StructuralFilters,
     ) -> list[Candidate]:
         """Best-first candidates across the scope's searchable collections (``source_half`` set).
+
+        ``vectors`` maps an embedding profile ref to the query vector made with that profile; a
+        collection is searched with the vector of its own profile, and skipped where there is none.
 
         Raises ``SearchHalfError`` (200 ms, no retry, breaker; §14.3).
         """

@@ -26,6 +26,8 @@ class ActivateGenerationCommand:
     collection_id: UUID
     generation: int
     record_version: int
+    observed_embedding_model: str | None = None
+    """The model name Ingestion saw building the generation (OQ-128); ``None``: not reported."""
 
 
 class MigrationOutcome(StrEnum):

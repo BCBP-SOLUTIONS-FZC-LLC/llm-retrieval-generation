@@ -24,7 +24,7 @@ from tests.repository.test_corpus_repositories import (
     _seed,
     app,
 )
-from tests.support_corpus import NOW, TENANT, TENDER
+from tests.support_corpus import NOW, PROFILE, PROFILES, TENANT, TENDER
 
 from rag.application.corpus.commands import (
     ActivateGenerationCommand,
@@ -125,7 +125,7 @@ async def _register(dsn: str, c: Any, *numbers: int) -> None:
             await REPOS.generations.insert(
                 tx,
                 IndexGeneration(
-                    c.id, n, c.tenant_id, "emb", "chunk", G.VERIFIED, NOW, verified_at=NOW
+                    c.id, n, c.tenant_id, PROFILE, "chunk", G.VERIFIED, NOW, verified_at=NOW
                 ),
             )
 
@@ -152,7 +152,7 @@ async def test_q2_concurrent_first_documents_with_different_flags_leave_one_live
 ) -> None:
     tenders = [uuid4() for _ in range(8)]
     calls = [
-        ResolveOrCreateCollection(app(dsn), REPOS, Recorder()).execute(
+        ResolveOrCreateCollection(app(dsn), REPOS, Recorder(), profiles=PROFILES).execute(
             ResolveCollectionCommand(TENANT, t, flag)
         )
         for t in tenders
@@ -179,9 +179,9 @@ async def test_q26_two_simultaneous_activations_one_200_one_409_with_the_version
         cols.append(c)
     outcomes = await asyncio.gather(
         *(
-            ActivateIndexGeneration(app(dsn), REPOS, OutboxEventPublisher()).execute(
-                ActivateGenerationCommand(TENANT, c.id, n, 1)
-            )
+            ActivateIndexGeneration(
+                app(dsn), REPOS, OutboxEventPublisher(), profiles=PROFILES
+            ).execute(ActivateGenerationCommand(TENANT, c.id, n, 1))
             for c in cols
             for n in (2, 3)
         ),
@@ -211,7 +211,7 @@ async def test_q26_two_simultaneous_activations_one_200_one_409_with_the_version
 async def test_q27_a_repeat_returns_the_generation_its_activation_retired(dsn: str) -> None:
     c = await _seed(dsn, status=C.ACTIVE)
     await _register(dsn, c, 2, 3)
-    use = ActivateIndexGeneration(app(dsn), REPOS, OutboxEventPublisher())
+    use = ActivateIndexGeneration(app(dsn), REPOS, OutboxEventPublisher(), profiles=PROFILES)
     await use.execute(ActivateGenerationCommand(TENANT, c.id, 3, 1))  # retires 1
     second = await use.execute(ActivateGenerationCommand(TENANT, c.id, 2, 2))  # retires 3
     assert second.previous == 3
@@ -384,7 +384,7 @@ async def test_4a_the_sweeper_role_can_still_enumerate_both_directory_queries(ds
 async def test_a_slot_held_by_a_dead_row_is_409_on_the_real_database(dsn: str, status: C) -> None:
     await _seed(dsn, tender=TENDER, restricted=True, status=status)
     with pytest.raises(DomainError) as e:
-        await ResolveOrCreateCollection(app(dsn), REPOS, Recorder()).execute(
+        await ResolveOrCreateCollection(app(dsn), REPOS, Recorder(), profiles=PROFILES).execute(
             ResolveCollectionCommand(TENANT, TENDER, True)
         )
     assert e.value.code is ErrorCode.COLLECTION_SLOT_UNAVAILABLE

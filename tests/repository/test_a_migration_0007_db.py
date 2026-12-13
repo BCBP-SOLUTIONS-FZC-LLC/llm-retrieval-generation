@@ -47,7 +47,7 @@ async def test_down_deletes_projected_rows_and_restores_not_null(dsn: str) -> No
         await conn.close()
     assert len(await _grants(dsn)) == 2
 
-    await Runner(dsn, MIGRATIONS).down(2)  # 0008 (retention history), then 0007
+    await Runner(dsn, MIGRATIONS).down(3)  # 0009 (profile), 0008 (retention history), 0007
 
     assert [r["granted_by"] is not None for r in await _grants(dsn)] == [True]
     conn = await asyncpg.connect(dsn)
