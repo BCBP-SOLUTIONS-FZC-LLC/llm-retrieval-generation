@@ -59,6 +59,8 @@ env:
   # tenant GUC would otherwise be session-scoped and leak across pooled backends).
   PG_BOUNCER_MODE: "true"
   PG_MAX_CONNS: "10"
+  # The lexical half of search reads Ingestion's view, not a table of ours (Ingestion LLD ID-29, proposed; the grant is theirs).
+  LEXICAL_CHUNKS_TABLE: "ingestion.v_chunk_read_v1"
   # pgcommon's own tuning (durations carry a unit); a bad value becomes its default plus a warning.
   PG_STATEMENT_TIMEOUT: "30s"
   PG_LOCK_TIMEOUT: "5s"
