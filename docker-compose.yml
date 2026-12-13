@@ -46,6 +46,9 @@ services:
       AUTH_TYPE: scram-sha-256
       IGNORE_STARTUP_PARAMETERS: extra_float_digits
       SERVER_TLS_SSLMODE: disable
+    volumes:
+      # Both logins the stack uses (rag_app_login, rag_activity_login); the image alone writes only DB_USER.
+      - ./deploy/pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
     depends_on:
       postgres:
         condition: service_healthy

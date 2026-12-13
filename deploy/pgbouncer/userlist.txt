@@ -1,0 +1,2 @@
+"rag_app_login" "devpassword"
+"rag_activity_login" "devpassword"
