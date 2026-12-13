@@ -6,6 +6,7 @@ This service has never been deployed to any environment — there is no released
 
 ## [Unreleased]
 
+- **LLD header re-based on HLD v0.38 (rev 2.197).** The Base HLD row lists the changes of v0.36, v0.37 and v0.38; none touches §7 or §8.
 ### Added
 
 - **LLD rev 2.192: brought into step with the Ingestion LLD rev 0.10 (10 December 2026).** New §5.7.16a records the agreements with Ingestion (breadcrumb `heading_path`, `DocumentVisibilityChanged` replacing the C-I6 calls, the lexical read view and its grants, the shared packages and their order, the embedding-profile record, queue names). All planned, none built. The queue `tender-rag-q` is named `tender-llm-retrieval-q`.
