@@ -14,6 +14,8 @@ from uuid import UUID
 from fastapicommon.config import PlatformSettings
 from pydantic import Field, SecretStr, field_validator, model_validator
 
+import langconfig
+
 COLLECTION_NAMESPACE_DEFAULT = "8d9d8e69-7546-4011-bf89-15ef4c822386"
 
 # A misconfigured value must stop the process at startup, not surface later as a wrong answer:
@@ -131,6 +133,9 @@ class Settings(PlatformSettings):
     pipeline_chunker_version: str = "unrecorded"
     # Ingestion's lexical table is not in this repo (DEP-5): its name is an assumption.
     lexical_chunks_table: str = "document_chunks"
+    # Language routing is not built (LLD §5.7.16a row 5): a language with no langconfig entry, and
+    # a pack with no language, are normalised as this one. Must be a configured language.
+    lexical_default_language: str = "en"
 
     # --- Postgres: two instances (§4.1), PgBouncer transaction mode (§18.2) ---------------
     corpus_database_url: str = "postgresql://rag_app@localhost:5432/llm_corpus"
@@ -285,6 +290,13 @@ class Settings(PlatformSettings):
         if not re.fullmatch(r"[A-Za-z0-9-]+", value):
             raise ValueError("must be an HTTP header name (letters, digits and hyphens)")
         return value.lower()
+
+    @field_validator("lexical_default_language")
+    @classmethod
+    def _lexical_language_is_configured(cls, value: str) -> str:
+        if value not in langconfig.languages():
+            raise ValueError(f"must be one of {langconfig.languages()}")
+        return value
 
     @field_validator("collection_namespace")
     @classmethod

@@ -114,6 +114,7 @@ def build_retrieval_services(
             mean_chunk_tokens=settings.mean_chunk_tokens,
             candidate_overfetch=settings.candidate_overfetch,
             excerpt_chars=settings.provenance_excerpt_chars,
+            lexical_default_language=settings.lexical_default_language,
         ),
         profiles or load_catalogue(settings),
         observer,

@@ -11,6 +11,8 @@ SRC = Path(__file__).resolve().parents[2] / "src"
 STDLIB = set(sys.stdlib_module_names)
 MODULES = {"corpus", "retrieval", "generation", "verification", "workflows", "packs", "corpusscope"}
 VENDORED_THIRD_PARTY = {"pydantic", "qdrant_client"}
+# Shared packages hosted here (LLD §5.7.16a row 5): stdlib-only leaves, the application may import.
+SHARED_LEAF_PACKAGES = ("langconfig",)
 # The one platform library the application layer may import: every log line goes through it
 # (get_logger), so the layer cannot use stdlib logging. Metrics and tracing stay in infrastructure.
 APPLICATION_PLATFORM_IMPORTS = ("fastapicommon.logging",)
@@ -88,6 +90,7 @@ def allowed_layer_import(layer: str, target: str) -> bool:
             top in STDLIB
             or under(target, ("rag.domain", "rag.application"))
             or under(target, APPLICATION_PLATFORM_IMPORTS)
+            or under(target, SHARED_LEAF_PACKAGES)
         )
     if layer == "infrastructure":  # anything but the outer layer
         return not under(target, "rag.presentation")
@@ -220,3 +223,14 @@ def test_verification_is_real_and_receives_retrieval_only_as_data() -> None:
     )
     for module in verification:
         assert not [t for t in imports(module, sources[module]) if module_of(t) == "retrieval"]
+
+
+def test_langconfig_is_a_stdlib_only_leaf() -> None:
+    """The shared normaliser imports only the standard library and itself (so others can pin it)."""
+    assert allowed_layer_import("application", "langconfig")
+    assert not allowed_layer_import("domain", "langconfig")
+    files = sorted((SRC / "langconfig").rglob("*.py"))
+    assert files
+    for path in files:
+        for target in imports("langconfig", path.read_text(encoding="utf-8")):
+            assert target.split(".")[0] in STDLIB | {"langconfig"}, f"{path.name} imports {target}"

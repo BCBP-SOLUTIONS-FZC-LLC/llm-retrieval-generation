@@ -571,3 +571,38 @@ async def test_no_known_profile_means_no_dense_half(ref: str | None) -> None:
     assert rig.gw.embeds == [] and rig.dense.vectors == []
     assert ("embed", "profile_unavailable", "lexical_only") in marks(out)
     assert {c.source_half for c in out.chunks} == {"lexical"}
+
+
+async def test_lexical_gets_the_langconfig_form_of_every_query() -> None:
+    """One normaliser (Ingestion R1): the lexical half sees the index-side folding."""
+    import langconfig
+
+    rig = Rig()
+    await rig.pipeline.run(
+        identity(), PipelineRequest("  Crane​  ERECTION\nAccess ", section_type="method_statement")
+    )
+    assert rig.lexical.calls
+    assert {c[0] for c in rig.lexical.calls} == {
+        langconfig.normalise("crane erection access", "en")
+    }
+
+
+async def test_cache_key_carries_the_langconfig_version_and_language() -> None:
+    import langconfig
+
+    rig = Rig(cache=True)
+    await rig.pipeline.run(identity(), REQ)
+    key = next(k for k in rig.kv.data if ":rset:" in k)  # type: ignore[union-attr]
+    assert f":lc{langconfig.LANGCONFIG_VERSION}en:" in key  # a new version is a new key
+
+
+async def test_unconfigured_pack_language_uses_the_default_language() -> None:
+    from types import SimpleNamespace
+
+    from rag.domain.packs.profile import LanguagePack
+
+    rig = Rig()
+    pick = rig.pipeline._lexical_language  # noqa: SLF001
+    assert pick(SimpleNamespace(language_pack=LanguagePack("en-GB", "p"))) == "en"  # type: ignore[arg-type]
+    # Arabic has no entry yet: the default, which is today's behaviour (no routing built)
+    assert pick(SimpleNamespace(language_pack=LanguagePack("ar-SA", "p"))) == "en"  # type: ignore[arg-type]

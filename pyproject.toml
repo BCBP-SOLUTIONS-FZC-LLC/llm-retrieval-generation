@@ -33,7 +33,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/rag", "src/llm_models", "src/usage_feed"]
+packages = ["src/rag", "src/llm_models", "src/usage_feed", "src/langconfig"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -66,7 +66,7 @@ extend-immutable-calls = ["fastapi.Depends"]
 python_version = "3.15"
 strict = true
 mypy_path = "src"
-packages = ["rag"]
+packages = ["rag", "langconfig"]
 
 [[tool.mypy.overrides]]
 # platform-fastapicommon ships no py.typed marker; its source is fully annotated.

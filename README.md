@@ -113,6 +113,7 @@ src/rag/
   corpusscope/     scope resolution + every Qdrant filter (vendored library; sole importer of qdrant_client)
   engine/          the public, versioned API the Worker Pool imports (writes, building blocks, bootstrap; nothing else imports it)
 src/llm_models/    plain types of the Worker Pool boundary (standard library only)
+src/langconfig/    the shared lexical normaliser (standard library only; own pyproject in packages/langconfig)
 migrations/{corpus,generation}/   numbered SQL sets, one per database
 schemas/events/                   JSON Schemas derived from the event contracts
 ```
