@@ -65,7 +65,7 @@ See the CHANGELOG *Known gaps*: no Worker Pool, no real peer exercised, Glue enc
 | Model Gateway | outbound | seven task classes over HTTP | lexical-only retrieval; generation `503` |
 | Tender | outbound / inbound | packs (pulled, cached); public routes; lifecycle events | cached pack serves; uncached fails closed |
 | IAM | outbound / inbound | memberships, LLM context, TAC-4; `TenantStateChanged`, `TenantMembershipsPurged`, `MembershipRevoked` (eviction only, OQ-119) | TAC-4 refuses (CG-4); context omitted |
-| Ingestion | inbound | C-I routes; `DocumentPurged` | — |
+| Ingestion | inbound | C-I routes; `DocumentPurged`, `DocumentVisibilityChanged` | — |
 | Worker Pool | inbound | activity writes under `rag_activity`; start/signal contract | async routes `503` while unset |
 | Temporal | outbound | start and signal | `WORKFLOW_ENGINE_UNAVAILABLE` |
 | Qdrant, Valkey, S3 | outbound | vectors, caches, content | Qdrant `503`; Valkey miss; S3 content `503` |

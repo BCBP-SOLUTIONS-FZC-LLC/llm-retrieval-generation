@@ -42,7 +42,7 @@ log = get_logger(__name__)
 
 QUEUES = (
     QueueSpec(
-        "llm-document-rag-q", "document_queue_url", c.CONSUMER_PURGE_PROJECTION, h.purge_projection
+        "llm-document-rag-q", "document_queue_url", c.CONSUMER_PURGE_PROJECTION, h.document_events
     ),
     QueueSpec(
         "domainprofile-llm-invalidate-q",

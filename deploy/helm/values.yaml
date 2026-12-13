@@ -159,7 +159,7 @@ secretValues:
   GENERATION_SWEEP_DATABASE_URL: ""
   GENERATION_TOPIC_ARN: ""
   INDEX_TOPIC_ARN: ""
-  DOCUMENT_QUEUE_URL: ""
+  DOCUMENT_QUEUE_URL: ""  # llm-document-rag-q; its subscription filter (Platform's) lists EventType DocumentPurged and DocumentVisibilityChanged
   DOMAINPROFILE_QUEUE_URL: ""
   IAM_MEMBERSHIP_QUEUE_URL: ""
   TENDER_QUEUE_URL: ""

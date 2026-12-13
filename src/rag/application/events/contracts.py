@@ -79,6 +79,7 @@ INDEX_EVENT_TYPES = frozenset(
 
 # --- consumed types (the publishers' names; Tender's are unconfirmed, §20 OQ-73/74) -------------
 DOCUMENT_PURGED = "DocumentPurged"
+DOCUMENT_VISIBILITY_CHANGED = "DocumentVisibilityChanged"
 DOMAIN_PROFILE_PUBLISHED = "DomainProfilePublished"
 TENANT_STATE_CHANGED = "TenantStateChanged"
 TENANT_MEMBERSHIPS_PURGED = "TenantMembershipsPurged"
@@ -519,6 +520,28 @@ class DocumentPurged:
 
 
 @dataclass(frozen=True, slots=True)
+class DocumentVisibilityChanged:
+    """Ingestion's hide, show, supersede, revive or role correction of a version (§5.7.16a row 2).
+
+    Only ``collection_id`` is acted on (the epoch bump); the rest is validated so that a payload
+    off Ingestion's schema is poison. ``reason`` stays free text: a value Ingestion adds later must
+    not wedge the queue. ``changed_at`` is not used to order deliveries, because the bump is
+    idempotent per envelope id and order does not matter to it.
+    """
+
+    document_id: UUID
+    document_version_id: UUID
+    collection_id: UUID
+    is_current: bool
+    reason: str
+    changed_at: datetime
+    tender_id: UUID | None = None
+    index_generation: int | None = None
+    document_version: int | None = None
+    tenant_id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class DomainProfilePublished:
     """A republished profile: clears this service's cache, never a pinned workflow (EVT-4)."""
 
@@ -619,6 +642,7 @@ class TenantQuotaRestored:
 
 CONSUMED: dict[str, type] = {
     DOCUMENT_PURGED: DocumentPurged,
+    DOCUMENT_VISIBILITY_CHANGED: DocumentVisibilityChanged,
     DOMAIN_PROFILE_PUBLISHED: DomainProfilePublished,
     TENANT_STATE_CHANGED: TenantStateChanged,
     TENANT_MEMBERSHIPS_PURGED: TenantMembershipsPurged,

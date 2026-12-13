@@ -14,6 +14,7 @@ from tests.support_corpus import TENANT
 from tests.support_events import Bench
 
 from rag.infrastructure.config import Settings
+from rag.infrastructure.events import consumers as h
 from rag.infrastructure.events import runtime
 from rag.infrastructure.persistence.pools import bind_tenant_scope, request_guc_provider
 
@@ -57,6 +58,8 @@ def test_six_queues_with_glue_decoding_on_the_iam_and_usage_queues() -> None:
     }
     assert {n for n, q in names.items() if q.glue} == {"membership-rag-q", "usage-rag-q"}
     assert len({q.consumer for q in runtime.QUEUES}) == 6  # one name each (EVT-6)
+    # the document queue's one consumer serves both of Ingestion's event types
+    assert names["llm-document-rag-q"].factory is h.document_events
 
 
 async def _noop(env: Any) -> None:

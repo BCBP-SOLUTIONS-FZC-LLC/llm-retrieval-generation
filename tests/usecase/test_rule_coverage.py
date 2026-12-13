@@ -59,6 +59,9 @@ REQUIRED: dict[str, object] = {
     "status": "active",
     "changed_at": "2026-12-01T10:00:00Z",
     "tender_id": UUID,
+    "document_version_id": UUID,
+    "is_current": True,
+    "reason": "hidden",
 }
 
 

@@ -40,7 +40,7 @@ ASYNCAPI_HTML = ROOT / "api" / "asyncapi.html"
 
 # queue -> consumed event types (runtime.QUEUES / §12.4)
 QUEUES: dict[str, list[str]] = {
-    "llm-document-rag-q": ["DocumentPurged"],
+    "llm-document-rag-q": ["DocumentPurged", "DocumentVisibilityChanged"],
     "domainprofile-llm-invalidate-q": ["DomainProfilePublished"],
     "membership-rag-q": ["MembershipRevoked", "TenantMembershipsPurged", "TenantStateChanged"],
     "tender-rag-q": sorted(

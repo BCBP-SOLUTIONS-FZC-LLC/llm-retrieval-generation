@@ -75,11 +75,11 @@ Emitted today: the corpus events, `ProfileCacheRefreshed`, `GenerationFailed` (s
 
 **Notification** (asked for, not provisioned) consumes `llm.generation.events` on `llm-generation-notification-q`, filtered on `EventType` to `OutlineReady`, `GenerationCompleted`, `ArtefactRegenerated`, `GenerationFailed` and `GenerationSuspended`; it owns the queue and the subscription (LLD §12.1, HLD v0.33).
 
-### 7.3 Consumed (15 types, 5 queues)
+### 7.3 Consumed (16 types, 5 queues)
 
 | Queue | Consumer ledger | Codec | Events |
 |---|---|---|---|
-| `llm-document-rag-q` | `purge_projection` | plain | `DocumentPurged` |
+| `llm-document-rag-q` | `purge_projection` (both types; `document_events` routes) | plain | `DocumentPurged`, `DocumentVisibilityChanged` (epoch bump only, no marker; the filter, Platform's, must list both) |
 | `domainprofile-llm-invalidate-q` | `pack_invalidation` | plain | `DomainProfilePublished` |
 | `membership-rag-q` | `membership` | Glue | `TenantMembershipsPurged`, `TenantStateChanged`, `MembershipRevoked` (eviction only; the subscription filter is ours to set at provisioning and must list all three, LLD OQ-119) |
 | `tender-rag-q` | `tender_lifecycle` | plain | `TenderRestricted`, `TenderDepartmentsChanged`, `TenderPurged`, the six terminal outcomes (`TenderRejected/Declined/Contracted/Lost/Lapsed/Withdrawn`, Tender 27 Nov 2026; `TenderWon` is ignored) |

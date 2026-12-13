@@ -26,6 +26,7 @@ from rag.application.events.consumers import (
     EvictRevokedMember,
     InvalidateProfileCache,
     ProjectDocumentPurge,
+    ProjectDocumentVisibility,
     PropagateTenderPurge,
     ResumeSuspendedRuns,
 )
@@ -238,6 +239,9 @@ class Bench:
             ),
             document_purge=ProjectDocumentPurge(
                 w.tx, w.repos, BumpPurgeEpoch(w.tx, w.repos), self.retrieval, self.cache
+            ),
+            document_visibility=ProjectDocumentVisibility(
+                w.tx, w.repos, BumpPurgeEpoch(w.tx, w.repos), self.cache
             ),
             profile_invalidation=InvalidateProfileCache(self.cache, self.events),
             quota_resume=ResumeSuspendedRuns(
