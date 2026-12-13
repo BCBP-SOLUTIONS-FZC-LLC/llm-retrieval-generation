@@ -188,6 +188,16 @@ make run          # API on :8080 (kills anything already listening there)
 
 `.env` is gitignored; its defaults match `docker-compose.yml`'s host ports.
 
+**A second copy beside a running one.** Every host port in `docker-compose.yml` reads a variable named `RG_<NAME>_PORT` with today's number as the default (`RG_PG_PORT` 5535, `RG_PGBOUNCER_PORT` 5536, `RG_VALKEY_PORT` 6381, `RG_QDRANT_REST_PORT` 6335, `RG_QDRANT_GRPC_PORT` 6336, `RG_FLOCI_PORT` 4568, `RG_FLOCI_UI_PORT` 4501, `RG_GATEWAY_PORT` 1975, and one per peer, for example `RG_PEER_PG_PORT` 18432). A team that wants its own copy (Ingestion, for a real-stack test) gives it a project name and other ports, and starts only what it needs:
+
+```bash
+export COMPOSE_PROJECT_NAME=ingestion-rg-stack      # without it, Compose adopts containers of the same folder name
+export RG_PG_PORT=25535 RG_PGBOUNCER_PORT=25536 RG_QDRANT_REST_PORT=26335 RG_QDRANT_GRPC_PORT=26336
+docker compose up -d --wait postgres pgbouncer qdrant
+```
+
+Then set `CORPUS_DATABASE_URL`, `GENERATION_DATABASE_URL`, `CORPUS_MIGRATION_DATABASE_URL`, `GENERATION_MIGRATION_DATABASE_URL`, `QDRANT_URL` and `APP_PORT` to match (the `.env-example` values assume the defaults). The container-side ports do not change. Not covered: `deploy/peers/wait-healthy.sh` and `tests/peers/` still use the default peer ports.
+
 ### Common commands
 
 | Command | What it does |
