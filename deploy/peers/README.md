@@ -19,6 +19,8 @@ Everything lives in the root `docker-compose.yml` as `peer-*` services. Images a
 | peer-usage-metering (server) | 18087 (`/livez`) | commercial-usage-metering:main `sha256:80a2b40d...` | d7f4388 |
 | peer-usage-ingest (`/ingest`, feed consumer) | 18088 (`/livez`) | same image | d7f4388 |
 | peer-usage-migrate (one-shot `/migrate`) | none | same image | d7f4388 |
+| peer-audit-log (IAM; server only) | 18090 | iam-audit-log:main `sha256:7bc06bf6...` | 33725fe |
+| peer-audit-floci (its own floci, 2.6.0-compat) | 18567 | | |
 | peer-postgres (postgres:17, one DB per peer) | 18432 (user `postgres`/`devpassword`) | | |
 | peer-valkey (9.2-alpine, shared by every peer; the gateway's own compose pins 9.2) | 18379 | | |
 | peer-floci (2.1.0-compat; one floci, both regions) | 18566 | | |
