@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from uuid import uuid4
 
 import pytest
+from tests.support_corpus import NATIVE_REF, PROFILE, TWO_PROFILES
 from tests.support_retrieval import (
     COLL,
     COLL_B,
@@ -146,7 +148,7 @@ async def test_the_original_query_is_always_searched_beside_the_refined_one() ->
     queries = [c[0] for c in rig.lexical.calls]
     assert queries[0] == REQ.query
     assert "crane erection access route" in queries and '"crane"' in queries
-    assert rig.gw.embeds[0] == ["crane erection access route"]
+    assert rig.gw.embeds[0] == ["search_query: crane erection access route"]  # the profile's
     assert out.refinement is not None and out.refinement.outcome is RefinerOutcome.SUCCESS
     assert out.refinement.refiner_version.startswith("qr-")
     assert out.plan.filters.document_roles == () and out.plan.refiner_roles == ("specification",)
@@ -233,16 +235,15 @@ async def test_embed_failure_falls_to_lexical_only(error, stage, reason) -> None
 
 
 async def test_a_wrong_size_vector_is_the_embed_stage_s_fault_not_the_dense_search() -> None:
-    """With a dimension configured the vector is checked (the fake embeds 3 numbers)."""
-    rig = Rig(config=PipelineConfig(embedding_dimension=4))
+    """The vector is checked against the profile's dimension (768 for the interim profile)."""
+    rig = Rig()
+    rig.gw.embed_dimension = 4
     out = await rig.pipeline.run(identity(), REQ)
     assert ("embed", "unavailable", "lexical_only") in marks(out)
     assert not [m for m in marks(out) if m[0] == "dense_search"]
     assert {c.source_half for c in out.chunks} == {"lexical"}
-    ok = await Rig(config=PipelineConfig(embedding_dimension=3)).pipeline.run(identity(), REQ)
+    ok = await Rig().pipeline.run(identity(), REQ)
     assert not [m for m in marks(ok) if m[0] in ("embed", "dense_search")]
-    unset = await Rig().pipeline.run(identity(), REQ)  # not configured: not checked
-    assert not [m for m in marks(unset) if m[0] == "embed"]
 
 
 async def test_dense_failure_falls_to_lexical_and_lexical_failure_to_dense() -> None:
@@ -495,7 +496,7 @@ async def test_embedding_cache_is_used_for_a_repeated_query() -> None:
     rig.provider.result = scope(epoch=5)  # bypass the retrieval-set cache
     await rig.pipeline.run(identity(), REQ)
     assert len(rig.gw.embeds) == 1
-    assert any(":qemb:dp-1:embed-default:" in k for k in rig.kv.data)  # type: ignore[union-attr]
+    assert any(":qemb:dp-1:en-nomic-embed-text@1:" in k for k in rig.kv.data)  # type: ignore[union-attr]
     assert not any("crane" in k for k in rig.kv.data if ":qemb:" in k)  # type: ignore[union-attr]
 
 
@@ -527,3 +528,81 @@ async def test_the_widened_retry_drops_the_refiner_roles_too() -> None:
     assert first is not None
     assert first.plan.filters.document_roles == ("drawing",)
     assert first.plan.refiner_roles == ("specification",)
+
+
+# --- the embedding profile of each collection (OQ-128) -----------------------------------------
+
+COLL_C = uuid4()
+
+
+async def test_a_query_is_embedded_once_per_profile_with_that_profiles_instruction() -> None:
+    """Mixed scope: A and C share a profile (one embed), B has another (native: no prefix)."""
+    rig = Rig(cache=True, profiles=TWO_PROFILES)
+    rig.provider.result = scope(
+        ids=(COLL, COLL_B, COLL_C), profiles={COLL_B: NATIVE_REF, COLL_C: PROFILE}
+    )
+    out = await rig.pipeline.run(identity(), REQ)
+    assert sorted(t for texts in rig.gw.embeds for t in texts) == [
+        REQ.query,
+        f"search_query: {REQ.query}",
+    ]
+    assert set(rig.dense.vectors[0]) == {PROFILE, NATIVE_REF}
+    keys = [k for k in rig.kv.data if ":qemb:" in k]  # type: ignore[union-attr]
+    assert sorted(k.split(":")[3] for k in keys) == sorted([PROFILE, NATIVE_REF])
+    assert not [m for m in marks(out) if m[0] == "embed"]
+
+
+async def test_a_collection_whose_profile_is_not_in_the_catalogue_stays_lexical_only() -> None:
+    """Never embedded with another model's profile: a marker, the others still go dense."""
+    rig = Rig()
+    rig.provider.result = scope(ids=(COLL, COLL_B), profiles={COLL_B: "ghost@9"})
+    out = await rig.pipeline.run(identity(), REQ)
+    assert len(rig.gw.embeds) == 1 and set(rig.dense.vectors[0]) == {PROFILE}
+    assert ("embed", "profile_unavailable", "lexical_only") in marks(out)
+    assert {c.source_half for c in out.chunks} & {"dense", "both"}  # A still goes dense
+
+
+@pytest.mark.parametrize("ref", ["ghost@9", None])
+async def test_no_known_profile_means_no_dense_half(ref: str | None) -> None:
+    """An unknown ref, or a scope that names none, sends nothing to the Gateway."""
+    rig = Rig()
+    rig.provider.result = scope(profiles={COLL: ref})
+    out = await rig.pipeline.run(identity(), REQ)
+    assert rig.gw.embeds == [] and rig.dense.vectors == []
+    assert ("embed", "profile_unavailable", "lexical_only") in marks(out)
+    assert {c.source_half for c in out.chunks} == {"lexical"}
+
+
+async def test_lexical_gets_the_langconfig_form_of_every_query() -> None:
+    """One normaliser (Ingestion R1): the lexical half sees the index-side folding."""
+    import langconfig
+
+    rig = Rig()
+    await rig.pipeline.run(
+        identity(), PipelineRequest("  Crane​  ERECTION\nAccess ", section_type="method_statement")
+    )
+    assert rig.lexical.calls
+    assert {c[0] for c in rig.lexical.calls} == {
+        langconfig.normalise("crane erection access", "en")
+    }
+
+
+async def test_cache_key_carries_the_langconfig_version_and_language() -> None:
+    import langconfig
+
+    rig = Rig(cache=True)
+    await rig.pipeline.run(identity(), REQ)
+    key = next(k for k in rig.kv.data if ":rset:" in k)  # type: ignore[union-attr]
+    assert f":lc{langconfig.LANGCONFIG_VERSION}en:" in key  # a new version is a new key
+
+
+async def test_unconfigured_pack_language_uses_the_default_language() -> None:
+    from types import SimpleNamespace
+
+    from rag.domain.packs.profile import LanguagePack
+
+    rig = Rig()
+    pick = rig.pipeline._lexical_language  # noqa: SLF001
+    assert pick(SimpleNamespace(language_pack=LanguagePack("en-GB", "p"))) == "en"  # type: ignore[arg-type]
+    # Arabic has no entry yet: the default, which is today's behaviour (no routing built)
+    assert pick(SimpleNamespace(language_pack=LanguagePack("ar-SA", "p"))) == "en"  # type: ignore[arg-type]

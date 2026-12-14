@@ -16,7 +16,7 @@ ROUTE = "/api/v1/internal/events"
 # mesh sidecar adds in a real deployment: `<namespace>/<service account>` of the SPIFFE URI.
 MESH_CERT = {
     "X-Forwarded-Client-Cert": "By=spiffe://cluster.local/ns/x/sa/y;"
-    "URI=spiffe://cluster.local/ns/llm-rag/sa/llm-retrieval-generation"
+    "URI=spiffe://cluster.local/ns/llm-retrieval-generation/sa/llm-retrieval-generation"
 }
 
 

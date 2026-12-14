@@ -22,7 +22,7 @@ import pytest
 from pgcommon.migrate import Runner
 from tests.repository.support import Db, as_tenant
 from tests.repository.test_corpus_repositories import REPOS, AppTx
-from tests.support_corpus import NOW, TENANT, TENDER
+from tests.support_corpus import NOW, PROFILE, TENANT, TENDER
 
 from rag.corpusscope import (
     PLATFORM,
@@ -234,7 +234,11 @@ async def seed_collection(
         await REPOS.generations.insert(
             tx,
             IndexGeneration.first(
-                collection_id=c.id, tenant_id=c.tenant_id, active=active, now=NOW
+                embedding_profile=PROFILE,
+                collection_id=c.id,
+                tenant_id=c.tenant_id,
+                active=active,
+                now=NOW,
             ),
         )
 
@@ -367,3 +371,31 @@ async def test_lexical_search_applies_the_whole_compound_and_is_current(dsn: str
     assert [h.chunk_id for h in hits] == ["v1:1"] and hits[0].source_half == "lexical"
     none = await search.search(scope, "crane", limit=10, filters=StructuralFilters(("drawing",)))
     assert none == []
+
+
+async def test_lexical_matches_text_folded_by_langconfig_on_both_sides(dsn: str) -> None:
+    """Index side folds chunk text with langconfig, query side folds the query: they meet."""
+    import langconfig
+    from rag.domain.retrieval.scope import ResolvedScope, ScopedCollectionInfo
+
+    mine = await seed_collection(dsn, TENANT, TENDER)
+    # Chunk text as Ingestion would index it: folded; the raw text has width, case, zero-width.
+    raw = "ＣＲＡＮＥ​  Erection"
+    await insert_chunk(dsn, mine, 1, langconfig.normalise(raw, "en"))
+    token = token_for(mine)
+    scope = ResolvedScope(
+        TENANT,
+        None,
+        (ScopedCollectionInfo(mine.id, "tender", GrantLevel.SEARCH, Decimal("1.00"), 1, 0),),
+        (TENDER,),
+        GrantLevel.SEARCH,
+        False,
+        token.resolution_hash,
+        NOW,
+        NOW,
+        handle=token,
+    )
+    search = PgLexicalSearch(AppTx(dsn, TENANT), "document_chunks", CircuitBreaker())
+    query = langconfig.normalise("Crane​ ERECTION", "en")
+    hits = await search.search(scope, query, limit=10, filters=StructuralFilters())
+    assert [h.chunk_id for h in hits] == ["v1:1"]

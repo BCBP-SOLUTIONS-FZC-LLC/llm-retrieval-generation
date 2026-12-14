@@ -202,6 +202,8 @@ class RegenerateDocument:
     async def execute(self, identity: RequestIdentity, cmd: RegenerateDocumentCommand) -> RunHandle:
         """``202`` for a new run, the existing handle (``replayed``) for a repeat."""
         d = self._d
+        self._starter.require_engine()  # first, as W-1 does: a replay must not skip them (RP3-035)
+        self._starter.require_plan(identity.plan)
         artefact = await authorized_artefact(d, identity, cmd.artefact_id)
         workflow_id = regeneration_workflow_id(cmd.base_version_id)
         existing = await d.tx.run_in_tx(lambda tx: self._find(tx, workflow_id), read_only=True)
@@ -209,8 +211,6 @@ class RegenerateDocument:
             return await self._existing(existing)
         rules.guard_document_base(artefact, cmd.base_version_id)  # REGEN-2
         rules.require_regenerable(artefact)
-        self._starter.require_engine()
-        self._starter.require_plan(identity.plan)
         dedicated = await self._starter.choose_dedicated(identity)
         instruction = (cmd.instruction or "").strip() or None
         request = AdmissionRequest(

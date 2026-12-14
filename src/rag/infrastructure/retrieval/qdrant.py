@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -100,12 +100,16 @@ class QdrantDenseSearch:
     async def search(
         self,
         scope: ResolvedScope,
-        vector: list[float],
+        vectors: Mapping[str, list[float]],
         *,
         limit: int,
         filters: StructuralFilters,
     ) -> list[Candidate]:
-        """Top ``limit`` current points, best first."""
+        """Top ``limit`` current points, best first.
+
+        Each collection is searched with the vector of its own embedding profile; one whose profile
+        has no vector is left out (the pipeline has marked it).
+        """
         reader = self._reader
         if reader is None:
             raise SearchHalfError("the vector store is not configured")
@@ -114,7 +118,7 @@ class QdrantDenseSearch:
         faulty: list[PhysicalCollectionMissing] = []
 
         async def fan_out() -> list[tuple[UUID, list[DenseHit]]]:
-            async def one(cid: UUID) -> tuple[UUID, list[DenseHit]]:
+            async def one(cid: UUID, vector: list[float]) -> tuple[UUID, list[DenseHit]]:
                 try:
                     hits = await reader.dense_search(
                         token,
@@ -133,7 +137,15 @@ class QdrantDenseSearch:
                     return cid, []
                 return cid, hits
 
-            return list(await asyncio.gather(*(one(c.id) for c in scope.searchable)))
+            return list(
+                await asyncio.gather(
+                    *(
+                        one(c.id, vectors[ref])
+                        for c in scope.searchable
+                        if (ref := c.embedding_profile) is not None and ref in vectors
+                    )
+                )
+            )
 
         try:
             per_collection = await self._breaker.call(

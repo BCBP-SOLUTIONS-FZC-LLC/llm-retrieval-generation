@@ -22,6 +22,7 @@ from rag.application.events.consumers import (
     EvictRevokedMember,
     InvalidateProfileCache,
     ProjectDocumentPurge,
+    ProjectDocumentVisibility,
     PropagateTenderPurge,
     ResumeSuspendedRuns,
 )
@@ -90,6 +91,12 @@ def build_consumer_services(
             repos,
             corpus.bump_purge_epoch,
             PgRetrievalSetRepository(),
+            ValkeyPlacementCache(valkey),
+        ),
+        document_visibility=ProjectDocumentVisibility(
+            container.corpus_tx,
+            repos,
+            corpus.bump_purge_epoch,
             ValkeyPlacementCache(valkey),
         ),
         profile_invalidation=InvalidateProfileCache(

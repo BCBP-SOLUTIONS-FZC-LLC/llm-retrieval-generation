@@ -14,6 +14,8 @@ from uuid import UUID
 from fastapicommon.config import PlatformSettings
 from pydantic import Field, SecretStr, field_validator, model_validator
 
+import langconfig
+
 COLLECTION_NAMESPACE_DEFAULT = "8d9d8e69-7546-4011-bf89-15ef4c822386"
 
 # A misconfigured value must stop the process at startup, not surface later as a wrong answer:
@@ -109,9 +111,10 @@ class Settings(PlatformSettings):
     # --- retrieval slice (design defaults, CFG-1; not LLD §17 variables) ---------------------
     refiner_query_enabled: bool = True  # flag ``llm.refiner.query`` (§10.5); on by default
     refiner_instruction_enabled: bool = True  # flag ``llm.refiner.instruction`` (§10.5)
-    embedding_profile: str = "embed-default"
-    # Assumption: no peer records the vector size, so it is a setting. Unset = not checked.
-    embedding_dimension: PosInt | None = None
+    # The profile NEW generations get (a catalogue ref, "<id>@<version>"); interim, OQ-128. The
+    # catalogue is a versioned JSON file shipped with the service; the path overrides it.
+    embedding_profile: str = "en-nomic-embed-text@1"
+    embedding_profiles_path: str = ""
     generation_context_window_tokens: PosInt = 128_000  # assumption: the Gateway catalogue has none
     mean_chunk_tokens: PosInt = 350
     candidate_overfetch: Overfetch = 1.5
@@ -130,6 +133,9 @@ class Settings(PlatformSettings):
     pipeline_chunker_version: str = "unrecorded"
     # Ingestion's lexical table is not in this repo (DEP-5): its name is an assumption.
     lexical_chunks_table: str = "document_chunks"
+    # Language routing is not built (LLD §5.7.16a row 5): a language with no langconfig entry, and
+    # a pack with no language, are normalised as this one. Must be a configured language.
+    lexical_default_language: str = "en"
 
     # --- Postgres: two instances (§4.1), PgBouncer transaction mode (§18.2) ---------------
     corpus_database_url: str = "postgresql://rag_app@localhost:5432/llm_corpus"
@@ -184,7 +190,8 @@ class Settings(PlatformSettings):
     """Commercial Entitlements (ENT-I1), read at a long run's start to choose its queue. Empty means
     the plan alone decides, with no alert. Set it in an environment only once Entitlements has
     deployed its admission of this service there and Platform has confirmed the mesh sidecar on
-    ``llm-rag`` (LLD OQ-118): until then every call would be refused."""
+    the Kubernetes namespace ``llm-retrieval-generation`` (LLD OQ-118): until then every call would
+    be refused."""
     entitlements_timeout_ms: PosInt = 800
     """ENT-I1 client timeout: short, because a run start waits on it (one read, no retry)."""
     # The Model Gateway's wire details live here, not in the code, so a different gateway is a
@@ -283,6 +290,13 @@ class Settings(PlatformSettings):
         if not re.fullmatch(r"[A-Za-z0-9-]+", value):
             raise ValueError("must be an HTTP header name (letters, digits and hyphens)")
         return value.lower()
+
+    @field_validator("lexical_default_language")
+    @classmethod
+    def _lexical_language_is_configured(cls, value: str) -> str:
+        if value not in langconfig.languages():
+            raise ValueError(f"must be one of {langconfig.languages()}")
+        return value
 
     @field_validator("collection_namespace")
     @classmethod

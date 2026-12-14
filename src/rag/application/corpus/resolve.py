@@ -9,6 +9,7 @@ from rag.application.corpus.dtos import PlacementDto, ResolveResultDto
 from rag.application.corpus.events import collection_provisioned
 from rag.application.corpus.mappers import to_placement
 from rag.application.corpus.ports import Clock, CorpusRepositories, ScopeInvalidator, utc_now
+from rag.application.shared.embedding import ProfileCatalogue
 from rag.application.shared.events import EventPublisher
 from rag.application.shared.ports import TransactionRunner, TxHandle
 from rag.domain.corpus.collection import (
@@ -26,7 +27,7 @@ from rag.domain.corpus.errors import (
     CollectionSlotConflict,
 )
 from rag.domain.corpus.index_generation import IndexGeneration
-from rag.domain.shared.enums import CollectionStatus, CollectionType
+from rag.domain.shared.enums import CollectionStatus, CollectionType, IndexGenerationStatus
 from rag.domain.shared.errors import DomainError, ErrorCode
 
 
@@ -39,12 +40,14 @@ class ResolveOrCreateCollection:
         repos: CorpusRepositories,
         events: EventPublisher,
         *,
+        profiles: ProfileCatalogue,
         namespace: UUID = COLLECTION_NAMESPACE,
         clock: Clock = utc_now,
         scope_cache: ScopeInvalidator | None = None,
     ) -> None:
         self._tx, self._r, self._events = tx, repos, events
         self._namespace, self._clock, self._scope_cache = namespace, clock, scope_cache
+        self._profiles = profiles
 
     async def execute(self, cmd: ResolveCollectionCommand) -> ResolveResultDto:
         """Refuse a frozen or purged tenant (TL-3), else return or create the row (COL-11).
@@ -70,7 +73,7 @@ class ResolveOrCreateCollection:
         owner = PLATFORM if type_ is CollectionType.REFERENCE else cmd.tenant_id
         row = await self._lookup(tx, owner, cmd.tender_id, type_)
         if row is not None:
-            return self._existing(row)
+            return await self._existing(tx, row)
         if type_ is CollectionType.REFERENCE:
             raise CollectionNotProvisioned()  # a cross-tenant corpus is a platform decision (COL-5)
 
@@ -79,7 +82,7 @@ class ResolveOrCreateCollection:
         await self._r.collections.lock_tender_slot(tx, owner, cmd.tender_id, type_)
         row = await self._lookup(tx, owner, cmd.tender_id, type_)
         if row is not None:
-            return self._existing(row)
+            return await self._existing(tx, row)
 
         new = Collection.create(
             tenant_id=cmd.tenant_id,
@@ -99,20 +102,20 @@ class ResolveOrCreateCollection:
                 raise DomainError(
                     ErrorCode.COLLECTION_SLOT_UNAVAILABLE, "The tender's collection slot is held."
                 )
-            return self._existing(row)
+            return await self._existing(tx, row)
 
         now = self._clock()
-        await self._r.generations.insert(
-            tx,
-            IndexGeneration.first(
-                collection_id=new.id,
-                tenant_id=new.tenant_id,
-                active=new.status is CollectionStatus.ACTIVE,
-                now=now,
-            ),
+        first = IndexGeneration.first(
+            collection_id=new.id,
+            tenant_id=new.tenant_id,
+            active=new.status is CollectionStatus.ACTIVE,
+            now=now,
+            embedding_profile=self._profiles.default_ref,  # interim: from configuration (OQ-128)
         )
+        await self._r.generations.insert(tx, first)
         await self._events.publish(tx, collection_provisioned(new))
-        return ResolveResultDto(to_placement(new), created=True)
+        placement = await placement_of(self._r, self._profiles, tx, new, active=first)
+        return ResolveResultDto(placement, created=True)
 
     async def _lookup(
         self, tx: TxHandle, owner: UUID, tender_id: UUID, type_: CollectionType
@@ -131,20 +134,46 @@ class ResolveOrCreateCollection:
             )
         return row
 
-    @staticmethod
-    def _existing(row: Collection) -> ResolveResultDto:
+    async def _existing(self, tx: TxHandle, row: Collection) -> ResolveResultDto:
         if row.status is CollectionStatus.FROZEN:
             raise CollectionFrozen()
         if row.status is CollectionStatus.PURGING:
             raise CollectionPurging()
-        return ResolveResultDto(to_placement(row), created=False)
+        placement = await placement_of(self._r, self._profiles, tx, row)
+        return ResolveResultDto(placement, created=False)
+
+
+async def placement_of(
+    repos: CorpusRepositories,
+    profiles: ProfileCatalogue,
+    tx: TxHandle,
+    c: Collection,
+    *,
+    active: IndexGeneration | None = None,
+) -> PlacementDto:
+    """The C-I1 / C-I2 body: the row plus the ACTIVE generation's profile and its dimension.
+
+    Both are ``None`` while no generation is active (a new tender collection). The dimension is
+    ``None`` as well where the catalogue does not know the ref (C-I4 would refuse it).
+    """
+    gen = active or await repos.generations.get_active(tx, c.id)
+    if gen is None or gen.status is not IndexGenerationStatus.ACTIVE:
+        return to_placement(c)
+    known = profiles.get(gen.embedding_profile)
+    return to_placement(
+        c,
+        embedding_profile=gen.embedding_profile,
+        embedding_dimension=known.dimension if known else None,
+    )
 
 
 class GetCollectionPlacement:
     """C-I2: answers in every status, `purging` included (COL-13)."""
 
-    def __init__(self, tx: TransactionRunner, repos: CorpusRepositories) -> None:
-        self._tx, self._r = tx, repos
+    def __init__(
+        self, tx: TransactionRunner, repos: CorpusRepositories, *, profiles: ProfileCatalogue
+    ) -> None:
+        self._tx, self._r, self._profiles = tx, repos, profiles
 
     async def execute(self, collection_id: UUID) -> PlacementDto:
         """The row's placement, or ``COLLECTION_NOT_FOUND``."""
@@ -153,6 +182,6 @@ class GetCollectionPlacement:
             row = await self._r.collections.get(tx, collection_id)
             if row is None:
                 raise CollectionNotFound(f"No collection {collection_id}.")
-            return to_placement(row)
+            return await placement_of(self._r, self._profiles, tx, row)
 
         return await self._tx.run_in_tx(work, read_only=True)

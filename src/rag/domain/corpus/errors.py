@@ -42,6 +42,13 @@ class GenerationNotVerified(DomainError):
         super().__init__(ErrorCode.GENERATION_NOT_VERIFIED, detail)
 
 
+class EmbeddingProfileMismatch(DomainError):
+    """``409 EMBEDDING_PROFILE_MISMATCH``: the generation's profile cannot be activated (C-I4)."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(ErrorCode.EMBEDDING_PROFILE_MISMATCH, detail)
+
+
 class OptimisticLockConflict(DomainError):
     """``409 OPTIMISTIC_LOCK_CONFLICT``, carrying the current version as ``recordVersion``."""
 

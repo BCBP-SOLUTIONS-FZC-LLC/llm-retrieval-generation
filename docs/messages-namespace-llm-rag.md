@@ -1,5 +1,7 @@
 # Namespace proposal `llm-rag`: draft messages
 
+> **Superseded on 11 December 2026 (LLD rev 2.195):** the shared `llm-rag` is dropped; each deployable has its own Kubernetes namespace (`llm-retrieval-generation` for this service). Kept as history.
+
 3 December 2026. DRAFTS, not sent. Proposal only: Platform assigns the namespace. Replace `<ingestion ServiceAccount>` once Ingestion confirms it.
 
 ## 1. To Platform (decision needed; Tender TND-Q66, our PL-11)

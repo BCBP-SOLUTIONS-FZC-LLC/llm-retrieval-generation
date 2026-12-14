@@ -10,6 +10,7 @@ import pytest
 from tests.support_corpus import (
     NOW,
     OTHER_TENANT,
+    PROFILES,
     TENANT,
     TENDER,
     USER,
@@ -60,7 +61,7 @@ from rag.domain.shared.enums import IndexGenerationStatus as G
 
 
 def _resolve(w: World) -> ResolveOrCreateCollection:
-    return ResolveOrCreateCollection(w.tx, w.repos, w.events, clock=lambda: NOW)
+    return ResolveOrCreateCollection(w.tx, w.repos, w.events, profiles=PROFILES, clock=lambda: NOW)
 
 
 def _cmd(restricted: bool | None = None, tender=TENDER, tenant=TENANT) -> ResolveCollectionCommand:  # type: ignore[no-untyped-def]
@@ -228,21 +229,21 @@ async def test_placement_answers_in_every_status(status: C) -> None:
     """C-I2: purging included (COL-13)."""
     w = World()
     c = w.add_collection(status=status)
-    p = await GetCollectionPlacement(w.tx, w.repos).execute(c.id)
+    p = await GetCollectionPlacement(w.tx, w.repos, profiles=PROFILES).execute(c.id)
     assert (p.status, p.physical_collection) == (status.value, c.physical_collection)
 
 
 async def test_placement_unknown_is_404() -> None:
     """COLLECTION_NOT_FOUND."""
     with pytest.raises(CollectionNotFound):
-        await GetCollectionPlacement(World().tx, World().repos).execute(uuid4())
+        await GetCollectionPlacement(World().tx, World().repos, profiles=PROFILES).execute(uuid4())
 
 
 # --- C-I4 -----------------------------------------------------------------------------------
 
 
 def _activate(w: World) -> ActivateIndexGeneration:
-    return ActivateIndexGeneration(w.tx, w.repos, w.events, clock=lambda: NOW)
+    return ActivateIndexGeneration(w.tx, w.repos, w.events, profiles=PROFILES, clock=lambda: NOW)
 
 
 async def test_first_activation_flips_provisioning_to_active_and_previous_is_null() -> None:

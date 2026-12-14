@@ -127,6 +127,17 @@ spec:
         - name: stub-openai
       timeouts:
         request: 120s
+    # ocr: Ingestion's lane B (HLD §6.3, LLD §22.1, OQ-129). A chat call whose user message carries
+    # page images (OpenAI schema, image_url parts). STAND-IN: the stub answers, it reads no image.
+    - matches:
+        - headers:
+            - type: Exact
+              name: x-ai-eg-model
+              value: ocr
+      backendRefs:
+        - name: stub-openai
+      timeouts:
+        request: 300s
     # rerank: Cohere's v2 API is the only rerank schema the gateway speaks
     - matches:
         - headers:

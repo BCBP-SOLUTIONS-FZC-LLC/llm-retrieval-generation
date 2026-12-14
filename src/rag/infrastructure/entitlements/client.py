@@ -1,7 +1,7 @@
 """ENT-I1 client: ``GET /api/v1/internal/tenants/{id}/entitlements`` (Entitlements LLD rev 1.39).
 
 The caller is this service's mesh identity, not a user: Entitlements admits the ServiceAccount
-``llm-retrieval-generation`` in the namespace ``llm-rag`` (proposed: given to us on 4 December 2026,
+``llm-retrieval-generation`` in the Kubernetes namespace ``llm-retrieval-generation`` (proposed,
 not confirmed by Platform, PL-11) to this one route and refuses every other, and it
 reads no ``x-user-id`` or ``x-tenant-roles``. The call therefore carries ``x-tenant-id`` and the
 request's ids and trace, and no user identity, whatever request it is made inside. The scope that

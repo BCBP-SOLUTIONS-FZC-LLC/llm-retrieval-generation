@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 from tests.api.test_lifespan import FakePool
+from tests.support_corpus import PROFILE
 from tests.support_scope import T0, TENANT, principal, resolver, row
 
 from rag.application.retrieval.ports import SearchHalfError
@@ -138,7 +139,7 @@ async def test_dense_search_merges_collections_by_score_and_applies_weights_and_
     }
     search = QdrantDenseSearch(reader, CircuitBreaker(), clock=lambda: T0)  # type: ignore[arg-type]
     hits = await search.search(
-        scope, [0.1], limit=5, filters=StructuralFilters(("specification",), "en")
+        scope, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters(("specification",), "en")
     )
     assert [h.chunk_id for h in hits] == ["v2:2", "v1:1"]  # the malformed point is dropped
     assert {h.collection_id: h.weight for h in hits} == {
@@ -151,12 +152,37 @@ async def test_dense_search_merges_collections_by_score_and_applies_weights_and_
     assert len(reader.calls) == 2
 
 
+async def test_each_collection_is_searched_with_the_vector_of_its_own_profile() -> None:
+    """OQ-128: a mixed scope sends each collection its profile's vector; none without one."""
+    scope = await scope_of(row("tender"), row("tenant"), row("reference"))
+    refs = ["p@1", "q@1", None]
+    scope = replace(
+        scope,
+        collections=tuple(
+            replace(c, embedding_profile=r) for c, r in zip(scope.collections, refs, strict=True)
+        ),
+    )
+    seen: dict[Any, list[float]] = {}
+
+    class Reader(StubReader):
+        async def dense_search(self, token, cid, vector, limit, **kw):  # type: ignore[no-untyped-def]
+            seen[cid] = vector
+            return []
+
+    search = QdrantDenseSearch(Reader(), CircuitBreaker(), clock=lambda: T0)  # type: ignore[arg-type]
+    vectors = {"p@1": [1.0], "q@1": [2.0]}
+    await search.search(scope, vectors, limit=5, filters=StructuralFilters())
+    first, second, third = (c.id for c in scope.collections)
+    assert seen == {first: [1.0], second: [2.0]}  # the third has no profile: not searched
+    assert third not in seen
+
+
 async def test_dense_search_skips_empty_collections() -> None:
     """SCOPE-12: no search is issued against a collection with no generation."""
     scope = await scope_of(row("tender", generation=None), row("tenant"))
     reader = StubReader()
     await QdrantDenseSearch(reader, CircuitBreaker()).search(  # type: ignore[arg-type]
-        scope, [0.1], limit=5, filters=StructuralFilters()
+        scope, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters()
     )
     assert len(reader.calls) == 1
 
@@ -172,15 +198,15 @@ async def test_dense_failure_and_missing_reader_are_search_half_errors_and_the_b
     search = QdrantDenseSearch(reader, breaker)  # type: ignore[arg-type]
     for _ in range(5):
         with pytest.raises(SearchHalfError):
-            await search.search(scope, [0.1], limit=5, filters=StructuralFilters())
+            await search.search(scope, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters())
     assert breaker.is_open
     seen = len(reader.calls)
     with pytest.raises(SearchHalfError):
-        await search.search(scope, [0.1], limit=5, filters=StructuralFilters())
+        await search.search(scope, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters())
     assert len(reader.calls) == seen  # no call while open
     with pytest.raises(SearchHalfError):
         await QdrantDenseSearch(None, CircuitBreaker()).search(
-            scope, [0.1], limit=5, filters=StructuralFilters()
+            scope, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters()
         )
 
 
@@ -247,7 +273,7 @@ async def test_an_unloaded_reference_collection_is_an_empty_corpus_not_a_failed_
     breaker = CircuitBreaker()
     search = QdrantDenseSearch(reader, breaker, clock=lambda: T0)  # type: ignore[arg-type]
     for _ in range(10):  # more than the breaker's five: none of them counts as a failure
-        hits = await search.search(scope, [0.1], limit=5, filters=StructuralFilters())
+        hits = await search.search(scope, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters())
         assert [h.chunk_id for h in hits] == ["v1:1"]
     assert not breaker.is_open
 
@@ -256,7 +282,7 @@ async def test_a_scope_of_only_the_unloaded_reference_searches_to_nothing() -> N
     scope = await scope_of(row("reference"))
     (ref,) = scope.collections
     search = QdrantDenseSearch(MissingStub(scope, ref.id), CircuitBreaker())  # type: ignore[arg-type]
-    assert await search.search(scope, [0.1], limit=5, filters=StructuralFilters()) == []
+    assert await search.search(scope, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters()) == []
 
 
 @pytest.mark.parametrize("kind", ["tender"])
@@ -266,7 +292,7 @@ async def test_a_missing_collection_of_anything_else_is_still_a_failed_search(ki
     (broken,) = [c for c in scope.collections if c.type == kind]
     search = QdrantDenseSearch(MissingStub(scope, broken.id), CircuitBreaker())  # type: ignore[arg-type]
     with pytest.raises(SearchHalfError):
-        await search.search(scope, [0.1], limit=5, filters=StructuralFilters())
+        await search.search(scope, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters())
 
 
 async def test_the_entity_count_treats_an_unloaded_reference_as_zero_and_nothing_else() -> None:
@@ -301,11 +327,11 @@ async def test_the_missing_reference_is_logged_once_a_minute_not_once_a_search(
     (ref,) = scope.collections
     search = QdrantDenseSearch(MissingStub(scope, ref.id), CircuitBreaker())  # type: ignore[arg-type]
     for _ in range(3):
-        await search.search(scope, [0.1], limit=5, filters=StructuralFilters())
+        await search.search(scope, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters())
     assert [e for e, _ in lines] == ["reference_collection_not_loaded"]
     assert lines[0][1] == {"collection_id": str(ref.id)}  # an id and nothing else (OBS-2)
     clock[0] += 61
-    await search.search(scope, [0.1], limit=5, filters=StructuralFilters())
+    await search.search(scope, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters())
     assert len(lines) == 2
 
 

@@ -304,6 +304,8 @@ def test_w8_is_on_the_operator_prefix_and_needs_platform_operator(h: Harness) ->
     problem(h.post(path, {"ticket_ref": "OPS-1"}), 403, "OPERATOR_REQUIRED")
     assert h.post(path, {}, OPERATOR).status_code == 400  # ticket_ref required
     assert h.post(path, {"ticket_ref": "T" * 129}, OPERATOR).status_code == 400
+    for blank in ("   ", "\t\n", " " * 5):  # RP2c-011: used to reach the use case and answer 500
+        assert h.post(path, {"ticket_ref": blank}, OPERATOR).status_code == 400
     r = h.post(path, {"ticket_ref": "OPS-1234", "reason": "restore"}, OPERATOR)
     assert r.status_code == 202
     body = r.json()

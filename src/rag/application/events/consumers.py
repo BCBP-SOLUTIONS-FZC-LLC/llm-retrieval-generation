@@ -50,6 +50,68 @@ class ForgedEvent(Exception):
     """The event names something outside the envelope tenant's own data: refused (EVT-14)."""
 
 
+async def bump_collection_epoch(
+    corpus_tx: TransactionRunner,
+    repos: CorpusRepositories,
+    bump: BumpPurgeEpoch,
+    placement: PlacementCache,
+    tenant_id: UUID,
+    collection_id: UUID,
+    event_type: str,
+) -> None:
+    """TX-1 of a document event: refuse a foreign collection, bump the epoch, evict the placement.
+
+    ``ForgedEvent`` for a collection that is absent or not the tenant's (EVT-14).
+    """
+    collection = await corpus_tx.run_in_tx(
+        lambda tx: repos.collections.get(tx, collection_id), read_only=True
+    )
+    if collection is None or collection.tenant_id != tenant_id:
+        raise ForgedEvent(f"{event_type} names a collection outside the envelope's tenant")
+    try:
+        await bump.execute(collection_id)
+    except CollectionNotFound as exc:
+        raise ForgedEvent(str(exc)) from exc
+    try:
+        await placement.evict(tenant_id, collection_id)
+    except Exception:  # noqa: BLE001 - the purge epoch is the invalidation; this is a bonus
+        log.warning("placement_cache_eviction_failed", exc_info=True)
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectDocumentVisibility:
+    """``DocumentVisibilityChanged`` -> the epoch bump and nothing else (§5.7.16a row 2, §12.4).
+
+    A hidden, shown, superseded or revived version changes what a search can see, so a cached
+    retrieval set bound to the old epoch must miss. The content is not erased, so there is no
+    ``retrieval_set_purges`` marker (LLD §12.4: "bump the epoch only"). The ledger row is written
+    in a transaction of its own, after the bump; a crash between the two redelivers and the bump
+    is harmless to repeat (it is the same fail-safe order as ``ProjectDocumentPurge``).
+    """
+
+    corpus_tx: TransactionRunner
+    repos: CorpusRepositories
+    bump: BumpPurgeEpoch
+    placement: PlacementCache
+
+    async def execute(self, *, tenant_id: UUID, collection_id: UUID, once: LedgerTx) -> None:
+        """Bump, then ledger; ``ForgedEvent`` for a collection that is not the tenant's."""
+        await bump_collection_epoch(
+            self.corpus_tx,
+            self.repos,
+            self.bump,
+            self.placement,
+            tenant_id,
+            collection_id,
+            "DocumentVisibilityChanged",
+        )
+
+        async def ledger_only(tx: TxHandle) -> None:
+            return None
+
+        await once(ledger_only)
+
+
 @dataclass(frozen=True, slots=True)
 class ProjectDocumentPurge:
     """``purge_projection``: ``DocumentPurged`` -> epoch bump, then retrieval-set markers (§13.4).
@@ -83,19 +145,15 @@ class ProjectDocumentPurge:
         once: LedgerTx,
     ) -> None:
         """Run both transactions; ``ForgedEvent`` for a collection that is not the tenant's."""
-        collection = await self.corpus_tx.run_in_tx(
-            lambda tx: self.repos.collections.get(tx, collection_id), read_only=True
+        await bump_collection_epoch(
+            self.corpus_tx,
+            self.repos,
+            self.bump,
+            self.placement,
+            tenant_id,
+            collection_id,
+            "DocumentPurged",
         )
-        if collection is None or collection.tenant_id != tenant_id:
-            raise ForgedEvent("DocumentPurged names a collection outside the envelope's tenant")
-        try:
-            await self.bump.execute(collection_id)  # TX-1
-        except CollectionNotFound as exc:
-            raise ForgedEvent(str(exc)) from exc
-        try:
-            await self.placement.evict(tenant_id, collection_id)
-        except Exception:  # noqa: BLE001 - the purge epoch is the invalidation; this is a bonus
-            log.warning("placement_cache_eviction_failed", exc_info=True)
 
         async def markers(tx: TxHandle) -> None:  # TX-2
             await self.sets.purge_for_document(

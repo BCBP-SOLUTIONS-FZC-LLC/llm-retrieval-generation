@@ -126,3 +126,19 @@ async def test_generation_runner_maps_an_unreachable_database_to_its_503_code(
     with pytest.raises(DomainError) as e2:  # a domain answer passes through untouched
         await runner.run_in_tx(AsyncMock(), read_only=True)
     assert e2.value.code is ErrorCode.RETRIEVAL_SET_NOT_FOUND
+
+
+async def test_dr_mode_starts_no_consumer_and_logs_one_warning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """LLD 18.9: under DR_MODE nothing polls, so messages wait in the queue (not the DLQ)."""
+    built = MagicMock()
+    monkeypatch.setattr(runtime, "build_consumer", built)
+    monkeypatch.setattr(runtime, "SQSDLQPublisher", built)
+    warned: list[tuple[str, dict[str, object]]] = []
+    monkeypatch.setattr(runtime.log, "warning", lambda event, **kw: warned.append((event, kw)))
+    settings = Settings(tender_queue_url="http://q/tender-rag-q", dr_mode=True)
+    running = runtime.start_consumers(settings, MagicMock(), MagicMock())
+    assert running.consumers == {} and running.tasks == [] and running.forwarders == []
+    built.assert_not_called()
+    assert warned == [("dr_mode_consumers_paused", {"queues": ["tender-rag-q"]})]

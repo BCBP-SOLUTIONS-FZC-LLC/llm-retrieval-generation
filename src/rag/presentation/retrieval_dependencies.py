@@ -18,10 +18,12 @@ from rag.application.retrieval.refiner import QueryRefiner
 from rag.application.retrieval.required_input import CheckRequiredInputs, RequiredInputChecker
 from rag.application.retrieval.scope import ScopeProvider
 from rag.application.retrieval.search import SearchDocuments
+from rag.application.shared.embedding import ProfileCatalogue
 from rag.application.shared.gateway import ModelGateway, TokenCounter
 from rag.application.shared.ports import TransactionRunner
 from rag.infrastructure.cache.valkey import ValkeyCache
 from rag.infrastructure.config import Settings
+from rag.infrastructure.embedding.catalogue import load_catalogue
 from rag.infrastructure.gateway.client import HttpModelGateway
 from rag.infrastructure.observability.metrics import build_observer
 from rag.infrastructure.persistence.generation.repositories import (
@@ -69,6 +71,7 @@ def build_retrieval_services(
     scope: ScopeServices,
     *,
     provider: ScopeProvider | None = None,
+    profiles: ProfileCatalogue | None = None,
 ) -> RetrievalServices:
     """Construct the module. The Gateway and Tender clients are lazy: no I/O until a request."""
     observer = build_observer(settings)
@@ -111,9 +114,9 @@ def build_retrieval_services(
             mean_chunk_tokens=settings.mean_chunk_tokens,
             candidate_overfetch=settings.candidate_overfetch,
             excerpt_chars=settings.provenance_excerpt_chars,
-            embedding_profile=settings.embedding_profile,
-            embedding_dimension=settings.embedding_dimension,
+            lexical_default_language=settings.lexical_default_language,
         ),
+        profiles or load_catalogue(settings),
         observer,
     )
     recorder = RecordRetrievalSet(

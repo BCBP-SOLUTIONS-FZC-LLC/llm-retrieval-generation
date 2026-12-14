@@ -25,6 +25,8 @@ class ScopedCollectionInfo:
     weight: Decimal
     index_generation: int | None
     purge_epoch: int
+    embedding_profile: str | None = None
+    """The active generation's profile ref (OQ-128), bound with it in the token (SCOPE-5)."""
 
     @property
     def empty(self) -> bool:

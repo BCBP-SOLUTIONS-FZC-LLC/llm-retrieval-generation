@@ -33,10 +33,12 @@ from rag.application.corpus.ports import (
 from rag.application.corpus.queries import GetCollection, ListCollections, ListGrants
 from rag.application.corpus.resolve import GetCollectionPlacement, ResolveOrCreateCollection
 from rag.application.corpus.retention import GetRetention, PutRetention
+from rag.application.shared.embedding import ProfileCatalogue
 from rag.application.shared.events import EventPublisher
 from rag.application.shared.ports import TransactionRunner
 from rag.infrastructure.config import Settings
 from rag.infrastructure.corpus_placeholders import FailClosedScopeResolver, UnavailablePointCounter
+from rag.infrastructure.embedding.catalogue import load_catalogue
 from rag.infrastructure.events.publisher import OutboxEventPublisher
 from rag.infrastructure.gateway.model_catalogue import HttpModelCatalogue
 from rag.infrastructure.persistence.corpus.repositories import (
@@ -85,6 +87,7 @@ def build_corpus_services(
     catalogue: ModelCatalogue | None = None,
     scope_cache: ScopeInvalidator | None = None,
     tenant_cache: TenantCacheEvictor | None = None,
+    profiles: ProfileCatalogue | None = None,
 ) -> CorpusServices:
     """Wire the use cases over ``tx`` (the ``llm_corpus`` runner).
 
@@ -107,12 +110,15 @@ def build_corpus_services(
     scope = scope or FailClosedScopeResolver()
     points = points or UnavailablePointCounter()
     namespace = UUID(settings.collection_namespace)
+    profiles = profiles or load_catalogue(settings)
     return CorpusServices(
         resolve=ResolveOrCreateCollection(
-            tx, repos, events, namespace=namespace, scope_cache=scope_cache
+            tx, repos, events, profiles=profiles, namespace=namespace, scope_cache=scope_cache
         ),
-        placement=GetCollectionPlacement(tx, repos),
-        activate=ActivateIndexGeneration(tx, repos, events, scope_cache=scope_cache),
+        placement=GetCollectionPlacement(tx, repos, profiles=profiles),
+        activate=ActivateIndexGeneration(
+            tx, repos, events, profiles=profiles, scope_cache=scope_cache
+        ),
         bump_purge_epoch=BumpPurgeEpoch(tx, repos, scope_cache=scope_cache),
         migration_result=ReportMigrationResult(tx, repos, events, points, scope_cache=scope_cache),
         get_retention=GetRetention(tx, repos),
@@ -129,7 +135,7 @@ def build_corpus_services(
             tx, repos, soak_days=settings.tenant_purge_soak_days, dr_mode=settings.dr_mode
         ),
         restrict_tender=RestrictTender(
-            tx, repos, events, namespace=namespace, scope_cache=scope_cache
+            tx, repos, events, profiles=profiles, namespace=namespace, scope_cache=scope_cache
         ),
         tender_departments=ApplyTenderDepartments(tx, repos, events, scope_cache=scope_cache),
         begin_tender_purge=BeginTenderPurge(tx, repos, events, scope_cache=scope_cache),

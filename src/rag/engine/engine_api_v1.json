@@ -1,5 +1,5 @@
 {
-  "engine_api_version": "1.7.0",
+  "engine_api_version": "1.8.0",
   "engine_types": {
     "Blocks": {
       "admit": "AdmitGeneration",
@@ -179,7 +179,7 @@
     "record_facts": "(ctx: 'RunContext', facts: 'Sequence[FactDraft]') -> 'int'",
     "refine_instruction": "(ctx: 'RunContext', *, section_text: 'str', section_type: 'str', mandatory_clauses: 'Sequence[str]', facts: 'Sequence[FactLike]', bundle: 'PackBundle') -> 'RefineRun | None'",
     "reresolve": "(ctx: 'RunContext', level: 'GrantLevel' = <GrantLevel.GENERATE: 'generate'>) -> 'ScopeSnapshot'",
-    "retrieve": "(ctx: 'RunContext', query: 'str', *, section_type: 'str | None' = None, limit: 'int | None' = None) -> 'Retrieved'",
+    "retrieve": "(ctx: 'RunContext', query: 'str', *, section_type: 'str | None' = None, limit: 'int | None' = None, section_ref: 'str' = 'run', attempt: 'int' = 1) -> 'Retrieved'",
     "run_extraction": "(ctx: 'RunContext') -> 'ExtractionResult'",
     "run_scope": "(services: 'EngineServices', run_input: 'Mapping[str, Any]') -> 'AsyncIterator[RunContext]'",
     "run_state": "(ctx: 'RunContext') -> 'RunState'",

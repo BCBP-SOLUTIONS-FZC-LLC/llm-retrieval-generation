@@ -7,7 +7,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from tests.support_corpus import NOW, TENANT, TENDER, World
+from tests.support_corpus import NOW, PROFILES, TENANT, TENDER, World
 
 from rag.application.corpus.commands import ResolveCollectionCommand
 from rag.application.corpus.events import (
@@ -145,10 +145,10 @@ def test_status_reasons_are_the_lld_six() -> None:
 async def test_every_event_a_use_case_publishes_is_routed_to_the_index_topic() -> None:
     """§18.3: the relay routes these PascalCase names to llm-index-events."""
     w = World()
-    await ResolveOrCreateCollection(w.tx, w.repos, w.events).execute(
+    await ResolveOrCreateCollection(w.tx, w.repos, w.events, profiles=PROFILES).execute(
         ResolveCollectionCommand(TENANT, TENDER)
     )
-    await RestrictTender(w.tx, w.repos, w.events).execute(TENANT, TENDER)
+    await RestrictTender(w.tx, w.repos, w.events, profiles=PROFILES).execute(TENANT, TENDER)
     await ApplyTenantState(w.tx, w.repos, w.events).execute(TENANT, "suspended")
     assert w.state.outbox
     assert {e.type for e in w.state.outbox} <= INDEX_EVENT_TYPES

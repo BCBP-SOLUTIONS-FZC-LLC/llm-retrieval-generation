@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from tests.support_corpus import PROFILE
 from tests.support_scope import T0, row
 from tests.unit.test_retrieval_wiring import MissingStub, scope_of
 
@@ -19,7 +20,9 @@ async def test_67_a_search_over_only_an_unindexed_tenant_collection_is_empty() -
     breaker = CircuitBreaker()
     search = QdrantDenseSearch(MissingStub(scope, own.id), breaker, clock=lambda: T0)  # type: ignore[arg-type]
     for _ in range(6):
-        assert await search.search(scope, [0.1], limit=5, filters=StructuralFilters()) == []
+        assert (
+            await search.search(scope, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters()) == []
+        )
     assert not breaker.is_open
 
 
@@ -43,7 +46,7 @@ async def test_43_five_missing_tender_collections_never_open_the_breaker(what: s
     for _ in range(6):
         with pytest.raises(SearchHalfError):
             if what == "search":
-                await search.search(scope, [0.1], limit=5, filters=StructuralFilters())
+                await search.search(scope, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters())
             else:
                 await inspector.count(scope, document_role="drawing")
     assert not breaker.is_open
@@ -66,8 +69,8 @@ async def test_43_a_tender_missing_collection_does_not_cut_off_another_tenants_s
     search = QdrantDenseSearch(reader, breaker, clock=lambda: T0)  # type: ignore[arg-type]
     for _ in range(6):
         with pytest.raises(SearchHalfError):
-            await search.search(broken, [0.1], limit=5, filters=StructuralFilters())
-    hits = await search.search(healthy, [0.1], limit=5, filters=StructuralFilters())
+            await search.search(broken, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters())
+    hits = await search.search(healthy, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters())
     assert [h.chunk_id for h in hits] == ["v1:1"]
 
 
@@ -80,7 +83,7 @@ async def test_43_five_real_qdrant_errors_still_open_the_breaker() -> None:
     search = QdrantDenseSearch(reader, breaker)  # type: ignore[arg-type]
     for _ in range(5):
         with pytest.raises(SearchHalfError):
-            await search.search(scope, [0.1], limit=5, filters=StructuralFilters())
+            await search.search(scope, {PROFILE: [0.1]}, limit=5, filters=StructuralFilters())
     assert breaker.is_open and own
 
 

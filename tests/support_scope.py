@@ -63,6 +63,7 @@ def row(
         weight_override=weight,
         owning_departments=() if restricted or announced else departments,
         restricted_announced_at=T0 if announced else None,
+        active_embedding_profile=None if generation is None else "en-nomic-embed-text@1",
     )
 
 

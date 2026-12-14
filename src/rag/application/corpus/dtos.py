@@ -21,6 +21,10 @@ class PlacementDto:
     purge_epoch: int
     restricted: bool
     record_version: int
+    embedding_profile: str | None = None
+    embedding_dimension: int | None = None
+    """Of the ACTIVE generation (OQ-128); ``None`` while none is active, and the dimension also
+    where the catalogue no longer knows the profile."""
 
 
 @dataclass(frozen=True, slots=True)

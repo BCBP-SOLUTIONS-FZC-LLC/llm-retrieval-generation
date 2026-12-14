@@ -1,4 +1,4 @@
-"""Error taxonomy of LLD §24: the 36 domain codes, their HTTP status and title.
+"""Error taxonomy of LLD §24: the 38 domain codes, their HTTP status and title.
 
 This module is the single source of the table. The five platform codes (``VALIDATION_FAILED``,
 ``UNAUTHORIZED``, ``INTERNAL_ERROR``, ``REQUEST_TIMEOUT``, ``FORBIDDEN``) belong to
@@ -35,6 +35,7 @@ class ErrorCode(StrEnum):
     TENDER_CLOSED = "TENDER_CLOSED"
     GENERATION_NOT_VERIFIED = "GENERATION_NOT_VERIFIED"
     MIGRATION_MISMATCH = "MIGRATION_MISMATCH"
+    EMBEDDING_PROFILE_MISMATCH = "EMBEDDING_PROFILE_MISMATCH"
     MIGRATION_INCOMPLETE = "MIGRATION_INCOMPLETE"
     USER_INPUT_OVER_BUDGET = "USER_INPUT_OVER_BUDGET"
     PACK_INVALID = "PACK_INVALID"
@@ -43,6 +44,7 @@ class ErrorCode(StrEnum):
     REQUIRED_INPUT_MISSING = "REQUIRED_INPUT_MISSING"
     QUOTA_EXHAUSTED = "QUOTA_EXHAUSTED"
     ARTEFACT_STORE_UNWRITABLE = "ARTEFACT_STORE_UNWRITABLE"
+    ARTEFACT_STORE_BUSY = "ARTEFACT_STORE_BUSY"
     ARTEFACT_CONTENT_UNAVAILABLE = "ARTEFACT_CONTENT_UNAVAILABLE"
     RETRIEVAL_FAILED = "RETRIEVAL_FAILED"
     SCOPE_STORE_UNAVAILABLE = "SCOPE_STORE_UNAVAILABLE"
@@ -90,6 +92,7 @@ _ROWS: tuple[ErrorSpec, ...] = (
     ErrorSpec(E.TENDER_CLOSED, 409, "Tender closed"),
     ErrorSpec(E.GENERATION_NOT_VERIFIED, 409, "Index generation not verified"),
     ErrorSpec(E.MIGRATION_MISMATCH, 409, "Migration mismatch"),
+    ErrorSpec(E.EMBEDDING_PROFILE_MISMATCH, 409, "Embedding profile mismatch"),
     ErrorSpec(E.MIGRATION_INCOMPLETE, 409, "Migration incomplete"),
     ErrorSpec(E.USER_INPUT_OVER_BUDGET, 413, "User input over budget"),
     ErrorSpec(E.PACK_INVALID, 422, "Pack invalid"),
@@ -98,6 +101,7 @@ _ROWS: tuple[ErrorSpec, ...] = (
     ErrorSpec(E.REQUIRED_INPUT_MISSING, 422, "Required input missing"),
     ErrorSpec(E.QUOTA_EXHAUSTED, 429, "Quota exhausted"),
     ErrorSpec(E.ARTEFACT_STORE_UNWRITABLE, 503, "Artefact store unwritable"),
+    ErrorSpec(E.ARTEFACT_STORE_BUSY, 503, "Artefact store busy"),
     ErrorSpec(E.ARTEFACT_CONTENT_UNAVAILABLE, 503, "Artefact content unavailable"),
     ErrorSpec(E.RETRIEVAL_FAILED, 503, "Retrieval failed"),
     ErrorSpec(E.SCOPE_STORE_UNAVAILABLE, 503, "Scope store unavailable"),
@@ -120,7 +124,7 @@ class DomainError(Exception):
 
     ``detail`` is a sentence the service wrote (never exception text, SQL or tenant data);
     ``extensions`` are RFC 9457 extension members (``recordVersion``, ``pointsExpected``,
-    ``pointsReported``); ``retry_after_seconds`` becomes ``Retry-After`` on a 429.
+    ``pointsReported``); ``retry_after_seconds`` becomes ``Retry-After`` (a 429 or a 503).
     """
 
     def __init__(

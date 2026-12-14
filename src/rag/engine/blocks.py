@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
+from fastapicommon.logging import get_logger
+
 from llm_models.workers import ExtractionResult
 from rag.application.generation.extract import EXTRACT_CAPABILITY, ExtractStructured
 from rag.application.generation.flow import AdmissionRequest, AdmitGeneration, Admitted
@@ -76,6 +78,8 @@ from rag.engine.errors import (
 )
 
 TASK_DRAFT = "draft"
+
+log = get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,7 +206,8 @@ def gateway_context(
 ) -> GatewayContext:
     """Routing inputs for a Gateway call, with ``run:section:attempt`` as its correlation id.
 
-    ``capability`` is sent as ``x-capability`` only when non-empty; the engine never invents one.
+    ``x-capability`` is ``capability`` where given, else the run's own (the value the caller
+    sent, LLD OQ-117); it is omitted only when both are empty. The engine never invents one.
     """
     inp = ctx.input
     return GatewayContext(
@@ -210,7 +215,7 @@ def gateway_context(
         inp.residency_mode,
         tenant_id=ctx.tenant_id,
         correlation_id=f"{inp.generation_run_id}:{section_ref}:{attempt}",
-        capability=capability,
+        capability=capability or inp.capability,
     )
 
 
@@ -243,10 +248,21 @@ async def reresolve(ctx: RunContext, level: GrantLevel = GrantLevel.GENERATE) ->
 
 
 async def retrieve(
-    ctx: RunContext, query: str, *, section_type: str | None = None, limit: int | None = None
+    ctx: RunContext,
+    query: str,
+    *,
+    section_type: str | None = None,
+    limit: int | None = None,
+    section_ref: str = "run",
+    attempt: int = 1,
 ) -> Retrieved:
-    """The retrieval pipeline over the run's pinned pack, and the set that records it."""
+    """The retrieval pipeline over the run's pinned pack, and the set that records it.
+
+    ``section_ref`` and ``attempt`` make the correlation id of its Gateway calls
+    (``run:section:attempt``, as ``call_model`` does); the run's capability rides every call.
+    """
     b = _blocks(ctx)
+    gw = gateway_context(ctx, section_ref, attempt)
     identity = await _identity(ctx)
     try:
         outcome = await b.pipeline.run(
@@ -259,6 +275,8 @@ async def retrieve(
                 required_level=GrantLevel.GENERATE,
                 pinned_pack_version=ctx.input.domain_profile_version,
                 domain=ctx.input.domain,
+                gateway_capability=gw.capability,
+                gateway_correlation_id=gw.correlation_id or "",
             ),
         )
         recorded = await b.recorder.record(
@@ -330,8 +348,19 @@ async def call_model(
             finish = chunk.finish_reason or finish
             if chunk.prompt_tokens or chunk.completion_tokens:
                 usage = (chunk.prompt_tokens, chunk.completion_tokens)
-        return ModelAnswer("".join(parts), model, tier or "primary", usage[0], usage[1], finish)
+        text = "".join(parts)
+        if not text.strip():  # as short-form does (§5.7.2): an empty section is never a result
+            raise GatewayError("the model returned no text")
+        return ModelAnswer(text, model, tier or "primary", usage[0], usage[1], finish)
     except (DomainError, GatewayError, TimeoutError) as exc:
+        if isinstance(exc, DomainError) and exc.code is ErrorCode.CONTENT_CHECK_FAILED:
+            log.warning(  # a worker has no response to carry the finding: record it (LLD 15.3)
+                "content_check_failed",
+                layer=exc.extensions.get("layer", ""),
+                rule=exc.extensions.get("rule", ""),
+                run_id=str(ctx.run_id),
+                section_ref=section_ref,
+            )
         raise translate(exc) from exc
 
 

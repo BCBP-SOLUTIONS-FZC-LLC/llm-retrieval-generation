@@ -45,6 +45,7 @@ from rag.application.events.consumers import (
     ForgedEvent,
     InvalidateProfileCache,
     ProjectDocumentPurge,
+    ProjectDocumentVisibility,
     PropagateTenderPurge,
     ResumeSuspendedRuns,
 )
@@ -78,6 +79,7 @@ class ConsumerServices:
     close_tender: CloseTenderCorpus
     tender_purge: PropagateTenderPurge
     document_purge: ProjectDocumentPurge
+    document_visibility: ProjectDocumentVisibility
     profile_invalidation: InvalidateProfileCache
     quota_resume: ResumeSuspendedRuns
     stream_forward: Handler | None = None
@@ -116,7 +118,7 @@ def _once(store: Store, env: Envelope[Any]) -> LedgerTx:
     return once
 
 
-# --- the six consumers ----------------------------------------------------------------------
+# --- the six consumers: the document queue's handler serves two event types ---------------
 # Each factory returns a handler that already carries its ledger (see the module docstring).
 
 
@@ -127,6 +129,10 @@ def purge_projection(svc: ConsumerServices, store: Store) -> Handler:
         if env.type != c.DOCUMENT_PURGED:
             return _ignore(env)
         p: c.DocumentPurged = _parse(env)
+        if (
+            not 0 <= p.document_version < 2**31
+        ):  # int4 marker column: TX-1 would bump the epoch, TX-2 fail
+            raise Poison(f"{env.type} document_version {p.document_version} is out of range")
         tenant = tenant_of(env, p.tenant_id)
         with bind_tenant_scope(tenant):
             if await _seen(store, env):
@@ -139,6 +145,43 @@ def purge_projection(svc: ConsumerServices, store: Store) -> Handler:
                 event_id=UUID(env.id),
                 once=_once(store, env),
             )
+
+    return handle
+
+
+def visibility_projection(svc: ConsumerServices, store: Store) -> Handler:
+    """``llm-document-rag-q``: ``DocumentVisibilityChanged`` -> epoch bump only (§5.7.16a row 2)."""
+
+    async def handle(env: Envelope[Any]) -> None:
+        if env.type != c.DOCUMENT_VISIBILITY_CHANGED:
+            return _ignore(env)
+        p: c.DocumentVisibilityChanged = _parse(env)
+        for name in ("index_generation", "document_version"):
+            value = getattr(p, name)
+            if value is not None and not 1 <= value < 2**31:  # Ingestion's schema: minimum 1
+                raise Poison(f"{env.type} {name} {value} is out of range")
+        tenant = tenant_of(env, p.tenant_id)
+        with bind_tenant_scope(tenant):
+            if await _seen(store, env):
+                return
+            await svc.document_visibility.execute(
+                tenant_id=tenant, collection_id=p.collection_id, once=_once(store, env)
+            )
+
+    return handle
+
+
+def document_events(svc: ConsumerServices, store: Store) -> Handler:
+    """The one handler of ``llm-document-rag-q``: a queue has one consumer, so it routes by type.
+
+    Both types share the ledger name ``purge_projection``; event ids are unique, so they do not
+    collide. Any other type is acked and logged by the handler it falls to.
+    """
+    visibility = visibility_projection(svc, store)
+    purge = purge_projection(svc, store)
+
+    async def handle(env: Envelope[Any]) -> None:
+        await (visibility if env.type == c.DOCUMENT_VISIBILITY_CHANGED else purge)(env)
 
     return handle
 
@@ -348,6 +391,10 @@ def poison_safe(handler: Handler, dlq: DLQPublisher) -> Handler:
 
     async def guarded(env: Envelope[Any]) -> None:
         try:
+            try:
+                UUID(env.id)  # the ledger key: a bad id can never succeed, so no retries (RP4-043)
+            except ValueError:
+                raise Poison("envelope id is not a uuid") from None
             await handler(env)
         except (Poison, ForgedEvent) as exc:
             log.error(

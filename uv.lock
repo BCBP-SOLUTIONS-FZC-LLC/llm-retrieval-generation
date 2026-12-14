@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.15"
 
 [[package]]
@@ -397,7 +397,7 @@ wheels = [
 
 [[package]]
 name = "eventcommon"
-version = "0.6.0"
+version = "0.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aioboto3" },
@@ -407,9 +407,9 @@ dependencies = [
     { name = "prometheus-client" },
     { name = "structlog" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/95/ef/26fc566ed1175b97f1b67e7ea5b655ca818263a904fef5ad2962c689c66f/eventcommon-0.6.0.tar.gz", hash = "sha256:0adb7c6fb03580145265d19f0f94b00af9da075fac2d557917d958977ec07676", size = 839733, upload-time = "2026-12-02T14:03:17.342Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/55/8c/99b4bdc43d35064642b8ae6cd15b11da1b24a806f87776ef6542500e7ba3/eventcommon-0.7.0.tar.gz", hash = "sha256:a49b98e3de15aefe26204a150dfd5534fd358054c0f2e282b80fa46ff154a1a5", size = 849823, upload-time = "2026-12-13T10:02:09.373Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/80/a9/6ded3e178ece7a3c340ea0ce7c7361299b55342dc014704efcf5d593d907/eventcommon-0.6.0-py3-none-any.whl", hash = "sha256:3c256a0fb289575ceb420ea76dbb5de881a0821c1134c45275f2100e3e956f28", size = 254869, upload-time = "2026-12-02T14:03:15.692Z" },
+    { url = "https://files.pythonhosted.org/packages/a4/13/4d8906a8a96ba370c43313de28ccb12a9f21acfe8af590fdd69a2fec7327/eventcommon-0.7.0-py3-none-any.whl", hash = "sha256:f3d2c468b65bb2ac7341ac3267c313edbcdd9574ac8689130e1630f97e8607d5", size = 257899, upload-time = "2026-12-13T10:02:07.702Z" },
 ]
 
 [[package]]
@@ -890,16 +890,16 @@ wheels = [
 
 [[package]]
 name = "pgcommon"
-version = "0.4.1"
+version = "0.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "asyncpg" },
     { name = "opentelemetry-api" },
     { name = "prometheus-client" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/07/eb/008e3906bef8e35bc0b1ae846011defde335d74ad99aa5619f8780c35618/pgcommon-0.4.1.tar.gz", hash = "sha256:24e60a69772a0f1b4853fae48ec44e8793f04d356ed161651d5881eadcfeb9da", size = 845890, upload-time = "2026-10-20T09:31:23.02Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ec/d1/13fa55dc40024be5bcc1d2a4b1e5439d80aad73db02518dc3eb751c7cb3f/pgcommon-0.5.0.tar.gz", hash = "sha256:2a9f858e810c6a27a7f039ef347b6e5ae895e766b207178af100d285dd0b0d52", size = 864604, upload-time = "2026-12-13T06:40:04.522Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/1e/92/c08bb9499d8522e1169b12c2467398276a2a74e168bda3e072fcb03375fa/pgcommon-0.4.1-py3-none-any.whl", hash = "sha256:9af508e17dbdbbea9b7c327ad5990c1d28dd5483ea163125a8a0a4358131f81d", size = 204083, upload-time = "2026-10-20T09:31:21.053Z" },
+    { url = "https://files.pythonhosted.org/packages/81/49/586a665e2d0b8393b31573924954fee4d7a09f1dc4c728242945522b29dc/pgcommon-0.5.0-py3-none-any.whl", hash = "sha256:335e868ae38b5620ce8eb4a9541f247580d87c99fcc84e9c5120a438b9e0a416", size = 207125, upload-time = "2026-12-13T06:40:03.113Z" },
 ]
 
 [package.optional-dependencies]
@@ -912,7 +912,7 @@ structlog = [
 
 [[package]]
 name = "platform-fastapicommon"
-version = "0.8.0"
+version = "0.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "fastapi" },
@@ -927,9 +927,9 @@ dependencies = [
     { name = "starlette" },
     { name = "structlog" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/46/ac/f849e665895491656189633870e6a07872e351995bc65233e13e2046d860/platform_fastapicommon-0.8.0.tar.gz", hash = "sha256:d6804e2df5ed50bd947d5ec2324a03cb0494430050fe91fa20d5553513391553", size = 601360, upload-time = "2026-12-02T09:41:23.115Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9b/c0/53c74bdcafb9315db04c18cb8a5627aaa481e7d8ece93d03297aea0acd68/platform_fastapicommon-0.9.0.tar.gz", hash = "sha256:3daee7cb1984e5ba32a466993c7d94cbfe1ae2632e59b56d2770604511036d2c", size = 653133, upload-time = "2026-12-13T06:54:35.315Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8f/03/918a7609587d447cf5f9ddfca806f8f57b688550cee3ea98d670e7e43c9a/platform_fastapicommon-0.8.0-py3-none-any.whl", hash = "sha256:27ea954994ea7f3a7af78446d6c7f3e3cacfddc47c37c9837c69bfe3c39713b1", size = 145792, upload-time = "2026-12-02T09:41:21.763Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/8b/92f263f6057bf3a1ff8b29df06142e6063ff39725a1e65aa24feacf0cc4b/platform_fastapicommon-0.9.0-py3-none-any.whl", hash = "sha256:d8f8f55702c470a41bed6d5ee4a17c421f422cc984903d71dbdbdb03440ba40d", size = 167286, upload-time = "2026-12-13T06:54:33.946Z" },
 ]
 
 [[package]]
@@ -1270,11 +1270,11 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = ">=1.40.61" },
-    { name = "eventcommon", specifier = ">=0.6.0,<0.7" },
+    { name = "eventcommon", specifier = ">=0.7.0,<0.8" },
     { name = "fastapi", specifier = ">=0.115.10" },
     { name = "httpx", specifier = ">=0.27" },
-    { name = "pgcommon", extras = ["fastapi", "structlog"], specifier = ">=0.4.1,<0.5" },
-    { name = "platform-fastapicommon", specifier = ">=0.8.0,<0.9" },
+    { name = "pgcommon", extras = ["fastapi", "structlog"], specifier = ">=0.5.0,<0.6" },
+    { name = "platform-fastapicommon", specifier = ">=0.9.0,<0.10" },
     { name = "pydantic-settings", specifier = ">=2.2" },
     { name = "qdrant-client", specifier = ">=1.9" },
     { name = "redis", specifier = ">=5.0" },

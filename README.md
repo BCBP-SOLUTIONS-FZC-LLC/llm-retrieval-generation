@@ -96,7 +96,7 @@ Reserved, not mounted: `C-I3`, `C-I9`. Retired: `C-T1`, `C-T2`.
 
 ### Errors
 
-RFC 9457 `application/problem+json` through `fastapicommon`: `errorCode` (upper snake case), `traceId`, `tenantId`, `timestamp`, `validationErrors`. 36 domain codes (`src/rag/domain/shared/errors.py`, LLD §24), mapped to statuses in `presentation/errors.py`.
+RFC 9457 `application/problem+json` through `fastapicommon`: `errorCode` (upper snake case), `traceId`, `tenantId`, `timestamp`, `validationErrors`. 37 domain codes (`src/rag/domain/shared/errors.py`, LLD §24), mapped to statuses in `presentation/errors.py`.
 
 ---
 
@@ -113,6 +113,7 @@ src/rag/
   corpusscope/     scope resolution + every Qdrant filter (vendored library; sole importer of qdrant_client)
   engine/          the public, versioned API the Worker Pool imports (writes, building blocks, bootstrap; nothing else imports it)
 src/llm_models/    plain types of the Worker Pool boundary (standard library only)
+src/langconfig/    the shared lexical normaliser (standard library only; own pyproject in packages/langconfig)
 migrations/{corpus,generation}/   numbered SQL sets, one per database
 schemas/events/                   JSON Schemas derived from the event contracts
 ```
@@ -154,7 +155,7 @@ schemas/events/                   JSON Schemas derived from the event contracts
 1. **Tender** calls the public routes (R-, A-, W-, P-), serves Domain Profile / Language Pack resolution (pulled, cache-fronted), publishes `TenderRestricted` / `TenderPurged` and the six terminal outcomes, and consumes `llm-generation-events`.
 2. **Ingestion** calls the C-I routes. It creates the Qdrant collections, builds and verifies index generations, and reports each state to this service, which writes it. Promotion point-copy (C-I7) and source purge (C-I10) are *required of Ingestion*, not routes here.
 3. **IAM** is called for principal memberships (`GET /users/:id/memberships`), the user LLM context, and the Tender ACL overlay (TAC-4); it publishes `TenantStateChanged`, `TenantMembershipsPurged` and `MembershipRevoked` (consumed as cache eviction only; the subscription filter is ours to set at provisioning and must list all three types, LLD OQ-119).
-4. **Model Gateway** (Agent Router, formerly Envoy AI Gateway; run by this team) is the only path to inference: seven task classes (`embed`, `rerank`, `draft`, `judge`, `extract`, `refine-query`, `refine-instruction`). `preferred_model` is a hint; `x-residency-mode` and `x-payer` (`tenant`, or `platform` when the call has no tenant) are sent on every call.
+4. **Model Gateway** (Agent Router, formerly Envoy AI Gateway; run by this team) is the only path to inference: seven task classes (`embed`, `rerank`, `draft`, `judge`, `extract`, `refine-query`, `refine-instruction`)), plus `ocr` for Ingestion's lane B (stand-in route, LLD OQ-129). `preferred_model` is a hint; `x-residency-mode` and `x-payer` (`tenant`, or `platform` when the call has no tenant) are sent on every call.
 5. **Worker Pool** runs long-form workflows and their LangGraph steps; the contract is [`docs/worker-pool-contract.md`](docs/worker-pool-contract.md).
 6. **Usage & Metering** emits `TenantQuotaRestored`, which resumes suspended runs.
 7. **Notification** (asked for, 5 December 2026, C-LLM-1 and C-LLM-2) consumes `llm.generation.events` on its own queue `llm-generation-notification-q`, filtered to `OutlineReady`, `GenerationCompleted`, `ArtefactRegenerated`, `GenerationFailed` and `GenerationSuspended`. It owns the queue and the subscription; nothing here changes for it. Not provisioned, and this service is not deployed.
@@ -165,7 +166,7 @@ Peer contracts that the LLD does not fix (Tender pack JSON, IAM bodies, Gateway 
 
 Published (18): `llm-generation-events` — `GenerationStarted`, `GenerationGapReported`, `OutlineReady`, `SectionCompleted`, `GenerationProgressed`, `GenerationCompleted`, `GenerationFailed`, `GenerationCancelled`, `GenerationSuspended`, `ArtefactRegenerated`, `ExtractionCompleted`; `llm-index-events` — `IndexGenerationActivated`, `IndexGenerationFailed`, `CorpusConflictDetected`, `CollectionProvisioned`, `CollectionPromoted`, `CollectionStatusChanged`, `ProfileCacheRefreshed`.
 
-Consumed (15 types on 5 queues): `llm-document-rag-q`, `domainprofile-llm-invalidate-q`, `membership-rag-q`, `tender-rag-q`, `usage-rag-q`. Poison messages go to the queue's DLQ at the fourth receive and are acknowledged.
+Consumed (16 types on 5 queues): `llm-document-rag-q`, `domainprofile-llm-invalidate-q`, `membership-rag-q`, `tender-rag-q`, `usage-rag-q`. Poison messages go to the queue's DLQ at the fourth receive and are acknowledged.
 
 Events are written to the outbox **in the same transaction** as the state change (EVT-8) and relayed by one claim loop per database through a routing publisher. An unregistered type or an off-schema payload fails closed inside that transaction.
 
@@ -187,6 +188,16 @@ make run          # API on :8080 (kills anything already listening there)
 ```
 
 `.env` is gitignored; its defaults match `docker-compose.yml`'s host ports.
+
+**A second copy beside a running one.** Every host port in `docker-compose.yml` reads a variable named `RG_<NAME>_PORT` with today's number as the default (`RG_PG_PORT` 5535, `RG_PGBOUNCER_PORT` 5536, `RG_VALKEY_PORT` 6381, `RG_QDRANT_REST_PORT` 6335, `RG_QDRANT_GRPC_PORT` 6336, `RG_FLOCI_PORT` 4568, `RG_FLOCI_UI_PORT` 4501, `RG_GATEWAY_PORT` 1975, and one per peer, for example `RG_PEER_PG_PORT` 18432). A team that wants its own copy (Ingestion, for a real-stack test) gives it a project name and other ports, and starts only what it needs:
+
+```bash
+export COMPOSE_PROJECT_NAME=ingestion-rg-stack      # without it, Compose adopts containers of the same folder name
+export RG_PG_PORT=25535 RG_PGBOUNCER_PORT=25536 RG_QDRANT_REST_PORT=26335 RG_QDRANT_GRPC_PORT=26336
+docker compose up -d --wait postgres pgbouncer qdrant
+```
+
+Then set `CORPUS_DATABASE_URL`, `GENERATION_DATABASE_URL`, `CORPUS_MIGRATION_DATABASE_URL`, `GENERATION_MIGRATION_DATABASE_URL`, `QDRANT_URL` and `APP_PORT` to match (the `.env-example` values assume the defaults). The container-side ports do not change. Not covered: `deploy/peers/wait-healthy.sh` and `tests/peers/` still use the default peer ports.
 
 ### Common commands
 
@@ -307,7 +318,7 @@ Names are the upper-cased `Settings` fields (`src/rag/infrastructure/config.py`)
 | Behaviour | the LLD §17 set: `SCOPE_TOKEN_TTL_SECONDS`, `RRF_K`, `RERANK_*`, `FANOUT_MAX_*`, `IDEMPOTENCY_TTL_SECONDS`, `REQUEST_TIMEOUT_SECONDS`, `DR_MODE`, … |
 | Platform | `APP_ENV`, `APP_NAME`, `OBSERVABILITY_DOMAIN`, `ENABLE_METRICS`, `ENABLE_TRACING`, `PROBLEM_TYPE_BASE` |
 
-`DR_MODE=true` disables the four destructive sweeps and tenant purge in the use case itself.
+`DR_MODE=true` disables the four destructive sweeps and tenant purge in the use case itself. It also starts no SQS consumer (nothing is received; messages wait in the queue; one `dr_mode_consumers_paused` warning at startup). Relays are unchanged.
 
 ---
 
@@ -348,6 +359,7 @@ Logs, spans and metrics go through `fastapicommon` and nothing else. Every log l
 |---|---|
 | `validate-test` | `make test-ci` (unit + integration, Docker), the 95% coverage gate, then `make test-e2e` |
 | `validate-quality` | lockfile check, `uv sync --locked`, `uv pip check`, the RLS-6 grep check, format, lint, `mypy --strict`, `pip-audit` |
+| `validate-dependencies` | OWASP Dependency-Check on the locked runtime dependencies, blocking at CVSS 7 (needs the `NVD_API_KEY` secret) |
 | `build-image` / `trivy` / `smoke` | `Build image (cache)` lints the Dockerfile (Hadolint) and builds the image into the GHA and registry caches; `Trivy CVE scan` fails on a CRITICAL or HIGH finding with a fix (same settings as `release.yml` and `make trivy`); `Smoke tests` migrate, start and require `/ready` = 200 against Postgres + PgBouncer (`.github/scripts/image-boot-check.sh`) |
 | `changelog-check` | A PR changing `src/`, `migrations/` or `schemas/` must update `CHANGELOG.md` |
 
@@ -385,13 +397,13 @@ For Claude Code, `.claude/settings.json` registers two hooks (`format-python.sh`
 | Outbound, sync | Temporal | Start and signal | Async routes `503 WORKFLOW_ENGINE_UNAVAILABLE`; admission rows stay `pending` and a repeat of the same key restarts them |
 | Outbound, sync | Qdrant, Valkey, S3 | Vectors, caches, section text | Qdrant: scope store refuses (`503`); Valkey: cache miss; S3: content `503` |
 | Inbound | Tender, Ingestion, Worker Pool, operators | Public, C-I, activity writes, W-8 | — |
-| Async | SNS / SQS | 18 published, 15 consumed event types | Outbox retries; poison messages dead-letter |
+| Async | SNS / SQS | 18 published, 16 consumed event types | Outbox retries; poison messages dead-letter |
 
 ---
 
 ## Out of scope
 
-- **The workflows, the orchestration activities and every LangGraph graph** — the Worker Pool (scope cut S-1; its design is `docs/lld/llm-lld-workers-service.md` in the `llm-retrieval-generation-workers` repo, which owns it). It calls this service's `rag.engine` for every table write and building block. No worker exists yet, so outline, stage and coherence steps, `OutlineReady`, gate expiry and the suspend path are untested end to end.
+- **The workflows, the orchestration activities and every LangGraph graph** — the Worker Pool (scope cut S-1; its design is `docs/lld/llm-lld-retrieval-generation-workers-service.md` in the `llm-retrieval-generation-workers` repo, which owns it). It calls this service's `rag.engine` for every table write and building block. No worker exists yet, so outline, stage and coherence steps, `OutlineReady`, gate expiry and the suspend path are untested end to end.
 - **Ingestion's write path** — parsing, chunking, embedding, Qdrant writes, the lexical table (S-2, DEP-5).
 - **Model Gateway configuration** — only the HTTP client and adapter live here (S-3).
 - **Output content safety** — Tender's, not ours (§15.3).

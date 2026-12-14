@@ -1,0 +1,21 @@
+{
+  "catalogue_version": 1,
+  "note": "Interim values. The model choice is PROPOSED, not decided (LLD OQ-128): the owner and the Lead decide it, and the Gateway owner holds the real catalogue.",
+  "profiles": [
+    {
+      "profile_id": "en-nomic-embed-text",
+      "version": 1,
+      "status": "proposed",
+      "language": "en",
+      "expected_model": "nomic-embed-text",
+      "dimension": 768,
+      "distance": "cosine",
+      "normalised": true,
+      "max_input_tokens": 2048,
+      "truncation": "none",
+      "query_instruction": "search_query: ",
+      "document_instruction": "search_document: ",
+      "instruction_mode": "prepend"
+    }
+  ]
+}

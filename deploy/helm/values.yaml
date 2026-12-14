@@ -59,6 +59,8 @@ env:
   # tenant GUC would otherwise be session-scoped and leak across pooled backends).
   PG_BOUNCER_MODE: "true"
   PG_MAX_CONNS: "10"
+  # The lexical half of search reads Ingestion's view, not a table of ours (Ingestion LLD ID-29, proposed; the grant is theirs).
+  LEXICAL_CHUNKS_TABLE: "ingestion.v_chunk_read_v1"
   # pgcommon's own tuning (durations carry a unit); a bad value becomes its default plus a warning.
   PG_STATEMENT_TIMEOUT: "30s"
   PG_LOCK_TIMEOUT: "5s"
@@ -91,7 +93,7 @@ env:
   USER_PROFILE_BASE_URL: "http://iam-user-profile.iam.svc.cluster.local:8080"
   # Commercial Entitlements (ENT-I1), read once at a long run's start to choose its queue. Empty: the
   # plan alone decides, with no alert. Set it per environment only after Entitlements has deployed
-  # its admission of this service there AND Platform has confirmed the mesh sidecar on `llm-rag`
+  # its admission of this service there AND Platform has confirmed the mesh sidecar on the Kubernetes namespace `llm-retrieval-generation`
   # (LLD OQ-118): without the sidecar every call is refused and the run falls back to the plan.
   ENTITLEMENTS_BASE_URL: ""
   # The Workflow Stream Gateway, for the progress forwarder (LD-110). Empty: no forwarder. Set it
@@ -157,7 +159,7 @@ secretValues:
   GENERATION_SWEEP_DATABASE_URL: ""
   GENERATION_TOPIC_ARN: ""
   INDEX_TOPIC_ARN: ""
-  DOCUMENT_QUEUE_URL: ""
+  DOCUMENT_QUEUE_URL: ""  # llm-document-rag-q; its subscription filter (Platform's) lists EventType DocumentPurged and DocumentVisibilityChanged
   DOMAINPROFILE_QUEUE_URL: ""
   IAM_MEMBERSHIP_QUEUE_URL: ""
   TENDER_QUEUE_URL: ""
@@ -314,12 +316,22 @@ networkPolicy:
 
 # In-cluster callers of the internal routes (assumed namespaces and labels: confirm with each
 # team). Empty podSelector admits the whole namespace: set one wherever the callers are known.
+# At launch the C-I routes are called only by the Ingestion workers (LLD rev 2.195): the ingest
+# workers (C-I1, C-I4, C-I8) and the erase workers (C-I2, C-I6). The Ingestion service itself is
+# not a caller. Namespace and pod labels below are PROPOSALS (pod label = deployment name);
+# confirm when Ingestion's LLD states them, then change the values here, one line each.
 callers:
-  - name: ingestion        # the C-I routes
+  - name: ingestion-workers-ingest
     namespaceSelector:
-      kubernetes.io/metadata.name: ingestion
-    podSelector: {}
-  - name: tender           # the generation and query routes
+      kubernetes.io/metadata.name: llm-ingestion-workers
+    podSelector:
+      app.kubernetes.io/name: llm-ingestion-workers-ingest
+  - name: ingestion-workers-erase
+    namespaceSelector:
+      kubernetes.io/metadata.name: llm-ingestion-workers
+    podSelector:
+      app.kubernetes.io/name: llm-ingestion-workers-erase
+  - name: tender           # the generation and query routes (namespace is a guess, not confirmed by Tender)
     namespaceSelector:
       kubernetes.io/metadata.name: tender
     podSelector: {}

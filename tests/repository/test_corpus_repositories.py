@@ -21,7 +21,7 @@ import pytest
 from eventcommon.outbox import apply_schema
 from pgcommon import Config, Pool, constraint_name, is_unique_violation
 from pgcommon.migrate import Runner
-from tests.support_corpus import NOW, TENANT, TENDER, USER
+from tests.support_corpus import NOW, PROFILE, PROFILES, TENANT, TENDER, USER
 
 from rag.application.corpus.commands import ActivateGenerationCommand, ResolveCollectionCommand
 from rag.application.corpus.generations import ActivateIndexGeneration
@@ -178,7 +178,11 @@ async def _seed(
         await REPOS.generations.insert(
             tx,
             IndexGeneration.first(
-                collection_id=c.id, tenant_id=tenant, active=c.status is C.ACTIVE, now=NOW
+                embedding_profile=PROFILE,
+                collection_id=c.id,
+                tenant_id=tenant,
+                active=c.status is C.ACTIVE,
+                now=NOW,
             ),
         )
 
@@ -192,7 +196,7 @@ async def _seed(
 async def test_resolve_creates_the_row_and_a_verified_generation_one(dsn: str) -> None:
     """COL-11 / IG-3: derived id stored, generation 1 verified, written by rag_app."""
     rec = Recorder()
-    result = await ResolveOrCreateCollection(app(dsn), REPOS, rec).execute(
+    result = await ResolveOrCreateCollection(app(dsn), REPOS, rec, profiles=PROFILES).execute(
         ResolveCollectionCommand(TENANT, TENDER)
     )
     assert result.created and result.placement.status == "provisioning"
@@ -221,7 +225,7 @@ async def test_two_concurrent_first_documents_create_one_row(dsn: str) -> None:
     """COL-11: both calls compute the same primary key; one 201, one 200, one row."""
     results = await asyncio.gather(
         *(
-            ResolveOrCreateCollection(app(dsn), REPOS, Recorder()).execute(
+            ResolveOrCreateCollection(app(dsn), REPOS, Recorder(), profiles=PROFILES).execute(
                 ResolveCollectionCommand(TENANT, TENDER)
             )
             for _ in range(2)
@@ -270,8 +274,10 @@ async def test_every_table_isolates_by_tenant(dsn: str) -> None:
     await app(dsn).run_in_tx(fill)
 
     async def counts(tx: Any) -> list[int]:
+        # the PLATFORM sentinel's generation is readable by every tenant (`platform_read`, 0009)
+        platform = "WHERE tenant_id <> '00000000-0000-7000-8000-4c4c4d000003'"
         return [
-            int(await tx.fetchval(f"SELECT count(*) FROM {t}"))
+            int(await tx.fetchval(f"SELECT count(*) FROM {t} {platform}"))
             for t in ("index_generations", "retention_policies", "tenant_lifecycle")
         ]
 
@@ -516,13 +522,11 @@ async def test_activation_writes_state_and_event_row_in_one_transaction(dsn: str
     async def register(tx: Any) -> None:
         await REPOS.generations.insert(
             tx,
-            IndexGeneration(
-                c.id, 2, TENANT, "emb-m3-1024", "c-1.9.0", G.VERIFIED, NOW, verified_at=NOW
-            ),
+            IndexGeneration(c.id, 2, TENANT, PROFILE, "c-1.9.0", G.VERIFIED, NOW, verified_at=NOW),
         )
 
     await app(dsn).run_in_tx(register)
-    use = ActivateIndexGeneration(app(dsn), REPOS, OutboxEventPublisher())
+    use = ActivateIndexGeneration(app(dsn), REPOS, OutboxEventPublisher(), profiles=PROFILES)
     first = await use.execute(ActivateGenerationCommand(TENANT, c.id, 2, 1))
     assert (first.active_index_generation, first.previous) == (2, 1)
     again = await use.execute(ActivateGenerationCommand(TENANT, c.id, 2, 99))

@@ -49,6 +49,8 @@ class PlacementResponse(BaseModel):
     purge_epoch: int
     restricted: bool
     record_version: int
+    embedding_profile: str | None
+    embedding_dimension: int | None
 
     @classmethod
     def of(cls, dto: PlacementDto) -> Self:
@@ -57,9 +59,10 @@ class PlacementResponse(BaseModel):
 
 
 class ActivateRequest(BaseModel):
-    """C-I4: the collection's ``record_version``."""
+    """C-I4: the collection's ``record_version``, and the model Ingestion observed (optional)."""
 
     record_version: StrictInt = Field(ge=1, le=OFFSET_MAX)  # a bigint column; no "2" or 2.0
+    observed_embedding_model: NoNul | None = Field(default=None, min_length=1, max_length=256)
 
 
 class ActivateResponse(BaseModel):

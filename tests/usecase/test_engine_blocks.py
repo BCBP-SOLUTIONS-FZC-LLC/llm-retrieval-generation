@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from tests.support_generate import SCHEMA, TENANT, TENDER, GenRig
+from tests.support_logs import RecordingLog
 from tests.support_retrieval import FakePacks, FakeScopeProvider, bundle, identity, scope
 from tests.usecase.test_extract import CMD, rig
 
@@ -167,6 +168,38 @@ def test_the_gateway_context_carries_run_section_attempt_as_the_correlation_id()
     assert (g.plan, g.residency_mode, g.tenant_id) == ("enterprise", "strict", TENANT)
 
 
+def test_the_gateway_context_carries_the_runs_capability() -> None:
+    """RP3-070: worker calls sent no x-capability; the run's own is the caller's value."""
+    g = b.gateway_context(ctx_with(None, winput()), "1", 1)
+    assert g.capability == "technical_proposal"
+    assert b.gateway_context(ctx_with(None, winput()), "1", 1, "answer").capability == "answer"
+
+
+async def test_retrieval_gateway_calls_carry_the_correlation_id_and_capability() -> None:
+    """RP3-069/070: embed, rerank, refine-query and tokenize went out with neither header."""
+    seen: dict[str, Any] = {}
+
+    class Pipeline:
+        async def run(self, ident: Any, req: Any) -> Any:
+            seen["req"] = req
+            return "outcome"
+
+    class Recorder:
+        async def record(self, *a: Any, **k: Any) -> Any:
+            return type("R", (), {"retrieval_set_id": "rs"})()
+
+    class Directory:
+        async def identity_for(self, *a: Any, **k: Any) -> Any:
+            return identity()
+
+    inp = winput()
+    c = ctx_with(blocks_with(pipeline=Pipeline(), recorder=Recorder(), directory=Directory()), inp)
+    await b.retrieve(c, "q", section_type="methodology", section_ref="2", attempt=3)
+    req = seen["req"]
+    assert req.gateway_correlation_id == f"{inp.generation_run_id}:2:3"
+    assert req.gateway_capability == "technical_proposal"
+
+
 @pytest.mark.parametrize(
     ("pack", "expected"),
     [(FakePacks(down=True), ProfileUnavailable), (FakePacks(missing=True), ProfileVersionNotFound)],
@@ -296,6 +329,26 @@ async def test_a_draft_streams_and_is_collected_and_a_json_task_is_one_completio
     assert gw.calls == [("stream", "draft", f"{run}:3:2"), ("complete", "extract", f"{run}:3:1")]
 
 
+@pytest.mark.parametrize("deltas", [[], [""], ["  ", "\n"]])
+async def test_a_draft_with_no_text_is_inference_unavailable_not_an_empty_section(
+    deltas: list[str],
+) -> None:
+    """RP3-085: an empty answer used to be saved, so a long-form run ended complete with no text."""
+
+    class Empty(Gateway):
+        def generate_stream(self, *a: Any, **k: Any) -> AsyncIterator[StreamChunk]:
+            async def gen() -> AsyncIterator[StreamChunk]:
+                for d in deltas:
+                    yield StreamChunk(d, model="m-1", serving_tier="primary")
+                yield StreamChunk(finish_reason="stop")
+
+            return gen()
+
+    c = ctx_with(blocks_with(gateway=Empty(), packs=FakePacks()))
+    with pytest.raises(InferenceUnavailable):
+        await b.call_model(c, "draft", prompt(), section_ref="1", attempt=1, deadline_seconds=5)
+
+
 @pytest.mark.parametrize("task", ["draft", "extract", "refine-query"])
 async def test_a_quota_refusal_is_typed_from_every_model_calling_block(task: str) -> None:
     c = ctx_with(blocks_with(gateway=Gateway(error=GatewayQuotaRefused()), packs=FakePacks()))
@@ -317,9 +370,11 @@ def flagged(text: str) -> Any:
 
 @pytest.mark.parametrize("task", ["draft", "extract", "refine-query"])
 async def test_every_model_call_screens_the_pinned_packs_content_rules_before_dispatch(
-    task: str,
+    task: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A worker's prompts reach the Gateway only through call_model, so screening lives here."""
+    rec = RecordingLog()
+    monkeypatch.setattr(b, "log", rec)
     gw = Gateway()
     rules = packs_with(ContentRule("no-secrets", r"top secret", ("user_prompt",)))
     c = ctx_with(blocks_with(gateway=gw, packs=rules))
@@ -330,6 +385,10 @@ async def test_every_model_call_screens_the_pinned_packs_content_rules_before_di
     assert gw.calls == []  # nothing was dispatched
     assert "top secret" not in str(raised.value) and raised.value.args == ("content_check_failed",)
     assert (raised.value.layer, raised.value.rule) == ("user_prompt", "no-secrets")
+    # RP3-020 (LLD 15.3): the finding is recorded with its layer and rule, never the text
+    [fields] = rec.find("content_check_failed", "warning")
+    assert (fields["layer"], fields["rule"]) == ("user_prompt", "no-secrets")
+    assert fields["run_id"] == str(c.run_id) and "top secret" not in str(fields)
 
 
 async def test_a_clean_prompt_passes_screening_and_is_dispatched() -> None:

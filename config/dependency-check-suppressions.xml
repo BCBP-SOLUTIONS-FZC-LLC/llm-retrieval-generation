@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  OWASP Dependency-Check suppressions. The only place a finding may be suppressed (same rules as
+  platform-gincommon, platform-pades-augmenter and platform-sealing). Every entry needs: a
+  <notes> element with the reason, the owner (the AI team of the LLM subsystem) and an expiry
+  (the until attribute); an entry without an expiry is refused in review. Re-check each entry at
+  its expiry. List CVEs one by one, so a new CVE on the same package still fails the scan.
+
+  The scan reads the installed distributions of the locked runtime set (see
+  .github/scripts/dependency-check.sh) and matches CPEs by name, so a finding on a package this
+  service does not call, or on a different product with the same name, is suppressed here with
+  the reason; a real finding is fixed by updating the lock (update the lock with `uv lock -P <package>`).
+
+  No suppression is needed today.
+-->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+</suppressions>

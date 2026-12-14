@@ -78,6 +78,8 @@ def test_resolve_201_then_200_with_the_same_body(h: Harness) -> None:
         "shard_key",
         "type",
         "knowledge_level",
+        "embedding_profile",
+        "embedding_dimension",
         "status",
         "active_index_generation",
         "purge_epoch",
@@ -177,6 +179,46 @@ def _activate(h: Harness, c: Any, gen: int, version: int) -> Any:
         json={"record_version": version},
         headers=INTERNAL,
     )
+
+
+def test_c_i4_refuses_an_unknown_profile_and_a_wrong_observed_model(h: Harness) -> None:
+    """OQ-128: 409 EMBEDDING_PROFILE_MISMATCH; the observed model is optional."""
+    c = h.world.add_collection(status=C.ACTIVE)
+    h.world.add_generation(c, 2, G.VERIFIED)
+    h.world.add_generation(c, 3, G.VERIFIED, "ghost@1")
+    url = f"/api/v1/internal/collections/{c.id}/index-generations"
+    bad = h.client.post(
+        f"{url}/2/activate",
+        json={"record_version": 1, "observed_embedding_model": "other"},
+        headers=INTERNAL,
+    )
+    assert (bad.status_code, bad.json()["errorCode"]) == (409, "EMBEDDING_PROFILE_MISMATCH")
+    ghost = h.client.post(f"{url}/3/activate", json={"record_version": 1}, headers=INTERNAL)
+    assert (ghost.status_code, ghost.json()["errorCode"]) == (409, "EMBEDDING_PROFILE_MISMATCH")
+    empty = h.client.post(
+        f"{url}/2/activate",
+        json={"record_version": 1, "observed_embedding_model": ""},
+        headers=INTERNAL,
+    )
+    assert empty.status_code == 400
+    ok = h.client.post(
+        f"{url}/2/activate",
+        json={"record_version": 1, "observed_embedding_model": "nomic-embed-text"},
+        headers=INTERNAL,
+    )
+    assert (ok.status_code, ok.json()["active_index_generation"]) == (200, 2)
+
+
+def test_c_i2_returns_the_active_profile_and_dimension(h: Harness) -> None:
+    c = h.world.add_collection(status=C.ACTIVE)
+    body = h.client.get(f"/api/v1/internal/collections/{c.id}", headers=INTERNAL).json()
+    assert (body["embedding_profile"], body["embedding_dimension"]) == (
+        "en-nomic-embed-text@1",
+        768,
+    )
+    pending = h.world.add_collection(status=C.PROVISIONING, tender_id=uuid4())
+    body = h.client.get(f"/api/v1/internal/collections/{pending.id}", headers=INTERNAL).json()
+    assert (body["embedding_profile"], body["embedding_dimension"]) == (None, None)
 
 
 def test_activate_200_body_and_409s(h: Harness) -> None:

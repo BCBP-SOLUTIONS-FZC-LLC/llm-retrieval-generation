@@ -12,6 +12,8 @@ channels:
     messages:
       DocumentPurged:
         $ref: '#/components/messages/DocumentPurged'
+      DocumentVisibilityChanged:
+        $ref: '#/components/messages/DocumentVisibilityChanged'
   llm-generation-events:
     address: llm-generation-events
     description: SNS topic `llm-generation-events` (Glue-framed JSON Schema payloads).
@@ -175,6 +177,16 @@ components:
       tags:
       - $ref: '#/components/tags/consumed'
       title: DocumentPurged
+    DocumentVisibilityChanged:
+      contentType: application/json
+      name: DocumentVisibilityChanged
+      payload:
+        $ref: '#/components/schemas/DocumentVisibilityChanged'
+      summary: Ingestion's hide, show, supersede, revive or role correction of a version (§5.7.16a row
+        2).
+      tags:
+      - $ref: '#/components/tags/consumed'
+      title: DocumentVisibilityChanged
     DomainProfilePublished:
       contentType: application/json
       name: DomainProfilePublished
@@ -771,6 +783,76 @@ components:
       - document_version
       - collection_id
       title: DocumentPurged
+      type: object
+    DocumentVisibilityChanged:
+      description: 'Ingestion''s hide, show, supersede, revive or role correction of a version (§5.7.16a
+        row 2).
+
+
+        Only ``collection_id`` is acted on (the epoch bump); the rest is validated so that a payload
+
+        off Ingestion''s schema is poison. ``reason`` stays free text: a value Ingestion adds later must
+
+        not wedge the queue. ``changed_at`` is not used to order deliveries, because the bump is
+
+        idempotent per envelope id and order does not matter to it.'
+      properties:
+        changed_at:
+          format: date-time
+          title: Changed At
+          type: string
+        collection_id:
+          format: uuid
+          title: Collection Id
+          type: string
+        document_id:
+          format: uuid
+          title: Document Id
+          type: string
+        document_version:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Document Version
+        document_version_id:
+          format: uuid
+          title: Document Version Id
+          type: string
+        index_generation:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Index Generation
+        is_current:
+          title: Is Current
+          type: boolean
+        reason:
+          title: Reason
+          type: string
+        tenant_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          default: null
+          title: Tenant Id
+        tender_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          default: null
+          title: Tender Id
+      required:
+      - document_id
+      - document_version_id
+      - collection_id
+      - is_current
+      - reason
+      - changed_at
+      title: DocumentVisibilityChanged
       type: object
     DomainProfilePublished:
       description: 'A republished profile: clears this service''s cache, never a pinned workflow (EVT-4).'
@@ -2188,7 +2270,7 @@ operations:
     action: receive
     channel:
       $ref: '#/channels/llm-document-rag-q'
-    summary: Consume DocumentPurged.
+    summary: Consume DocumentPurged, DocumentVisibilityChanged.
   consume-membership-rag-q:
     action: receive
     channel:

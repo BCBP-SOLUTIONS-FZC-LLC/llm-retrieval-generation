@@ -15,9 +15,10 @@ consumer must apply frames idempotently by envelope id. Every event must name it
 Outcomes: a 2xx acks. A timeout, a connection error, a 408, a 425, a 429 or a 5xx raises, so the
 message is retried and the queue's redrive is the backstop. Any other 4xx can never succeed for
 this message and is dead-lettered. The gateway answers 403 until Platform sets the namespace of this
-service's ServiceAccount (proposed ``llm-rag``, not confirmed; PL-11) and its routing file names
-that caller: that is logged as an alert and dead-lettered, so a premature go-live is loud and the
-messages wait in the DLQ to be redriven, not lost. The payload is never logged (OBS-2).
+service's ServiceAccount (proposed Kubernetes namespace ``llm-retrieval-generation``, not
+confirmed; PL-11) and its routing file names that caller: that is logged as an alert and
+dead-lettered, so a premature go-live is loud and the messages wait in the DLQ to be redriven,
+not lost. The payload is never logged (OBS-2).
 """
 
 from __future__ import annotations

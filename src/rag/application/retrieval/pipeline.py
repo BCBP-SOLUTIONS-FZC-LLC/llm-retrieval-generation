@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, replace
 
+import langconfig
 from rag.application.packs.ports import PackResolver
 from rag.application.packs.resolve import resolve_or_default
 from rag.application.retrieval.cache_codec import outcome_from_json, outcome_to_json
@@ -24,6 +25,7 @@ from rag.application.retrieval.ports import (
 from rag.application.retrieval.refiner import QueryRefiner, RefineResult
 from rag.application.retrieval.required_input import RequiredInputChecker
 from rag.application.retrieval.scope import ScopeProvider
+from rag.application.shared.embedding import ProfileCatalogue
 from rag.application.shared.gateway import (
     GatewayContext,
     GatewayDeadlineExceeded,
@@ -69,8 +71,17 @@ class PipelineConfig:
     mean_chunk_tokens: int = 350
     candidate_overfetch: float = 1.5
     excerpt_chars: int = 240
-    embedding_profile: str = "embed-default"
-    embedding_dimension: int | None = None  # None: not checked (no peer records one)
+    lexical_default_language: str = "en"  # langconfig; routing by query language is not built
+
+
+class EmbeddingProfileUnavailable(GatewayError):
+    """A collection's embedding profile is not in the catalogue (or the scope names none).
+
+    A query is never embedded with another model's profile (OQ-128): the collection is searched
+    lexically only, with a marker.
+    """
+
+    reason = "profile_unavailable"
 
 
 class RetrievalPipeline:
@@ -92,8 +103,10 @@ class RetrievalPipeline:
         required: RequiredInputChecker,
         cache: KeyValueCache | None,
         config: PipelineConfig,
+        profiles: ProfileCatalogue,
         observer: PipelineObserver | None = None,
     ) -> None:
+        self._profiles = profiles
         self._scope, self._packs, self._gw, self._tokens = scope, packs, gateway, tokens
         self._dense, self._lexical, self._refiner, self._required = (
             dense,
@@ -120,6 +133,7 @@ class RetrievalPipeline:
             identity.residency_mode.value,
             tenant_id=identity.tenant_id,
             capability=req.gateway_capability,
+            correlation_id=req.gateway_correlation_id or None,
         )
         async with obs.stage("pack"):
             bundle, markers = await resolve_or_default(
@@ -256,30 +270,67 @@ class RetrievalPipeline:
         )
 
     async def _embed(
-        self, text: str, tenant: str, pack_version: str, ctx: GatewayContext
+        self, text: str, tenant: str, pack_version: str, ref: str | None, ctx: GatewayContext
     ) -> list[float]:
-        key = (
-            f"{tenant}:qemb:{pack_version}:{self._cfg.embedding_profile}:"
-            f"{digest(normalise_query(text))}"
-        )
-        want = self._cfg.embedding_dimension
+        """The query vector under the profile ``ref`` (its instruction, its dimension, its key)."""
+        profile = self._profiles.get(ref) if ref else None
+        if profile is None:
+            raise EmbeddingProfileUnavailable(f"embedding profile {ref!r} is not in the catalogue")
+        sent = profile.query_text(text)
+        key = f"{tenant}:qemb:{pack_version}:{profile.ref}:{digest(normalise_query(text))}"
+        want = profile.dimension
         if self._cache:
             hit = await self._cache.get(key)
             if hit:
                 try:
                     cached = [float(x) for x in hit.split(",")]
-                    if want is None or len(cached) == want:
+                    if len(cached) == want:
                         return cached
                 except ValueError:
                     pass
-        vectors = await self._gw.embed([text], ctx=ctx)
+        vectors = await self._gw.embed([sent], ctx=ctx)
         if len(vectors) != 1 or not vectors[0]:
             raise GatewayError("embed returned no vector")
-        if want is not None and len(vectors[0]) != want:  # the embed stage's fault, not Qdrant's
+        if len(vectors[0]) != want:  # the embed stage's fault, not Qdrant's
             raise GatewayUnavailable(f"embed returned {len(vectors[0])} dimensions, not {want}")
         if self._cache:
             await self._cache.set(key, ",".join(repr(x) for x in vectors[0]), EMBED_TTL_SECONDS)
         return vectors[0]
+
+    async def _embed_scope(
+        self,
+        scope: ResolvedScope,
+        text: str,
+        pack_version: str,
+        ctx: GatewayContext,
+        markers: list[DegradationMarker],
+    ) -> dict[str, list[float]]:
+        """One query vector per distinct profile of the searchable collections.
+
+        A profile that cannot be embedded drops only its collections from the dense half (they stay
+        lexical, with a marker). Where none can, the first failure is raised: the dense half is out.
+        """
+        refs = sorted({c.embedding_profile for c in scope.searchable}, key=lambda r: r or "")
+        tenant = str(scope.tenant_id)
+        results = await asyncio.gather(
+            *(self._embed(text, tenant, pack_version, r, ctx) for r in refs),
+            return_exceptions=True,
+        )
+        vectors: dict[str, list[float]] = {}
+        failures: list[GatewayError] = []
+        for ref, res in zip(refs, results, strict=True):
+            if isinstance(res, GatewayError):
+                failures.append(res)
+            elif isinstance(res, BaseException):
+                raise res
+            elif ref is not None:
+                vectors[ref] = res
+        if not vectors and failures:
+            raise failures[0]
+        for reason in dict.fromkeys(f.reason for f in failures):
+            markers.append(DegradationMarker("embed", reason, "lexical_only"))
+            self._obs.marker("embed", reason)
+        return vectors
 
     async def _attempt(
         self,
@@ -324,18 +375,22 @@ class RetrievalPipeline:
         dense_filters = refined_filters if use else plan.filters
 
         async def dense_half() -> list[Candidate]:
-            vector = await self._embed(
-                searched, str(scope.tenant_id), bundle.domain_profile.version, ctx
+            vectors = await self._embed_scope(
+                scope, searched, bundle.domain_profile.version, ctx, markers
             )
-            return await self._dense.search(scope, vector, limit=depth, filters=dense_filters)
+            return await self._dense.search(scope, vectors, limit=depth, filters=dense_filters)
 
-        lexical_queries = [("lexical_original", original)]
+        # One normaliser for index and query (langconfig): the lexical text is folded the way
+        # Ingestion folds chunk text before it builds ``tsv``.
+        lang = self._lexical_language(bundle)
+        lexical_queries = [("lexical_original", langconfig.normalise(original, lang))]
         if use and use.refined_query and use.refined_query != original:
-            lexical_queries.append(("lexical_refined", use.refined_query))
-        if use and use.exact_terms:  # exact terms bypass refinement: phrase predicates
             lexical_queries.append(
-                ("lexical_exact", " ".join(f'"{t}"' for t in use.exact_terms if '"' not in t))
+                ("lexical_refined", langconfig.normalise(use.refined_query, lang))
             )
+        if use and use.exact_terms:  # exact terms bypass refinement: phrase predicates
+            exact = " ".join(f'"{t}"' for t in use.exact_terms if '"' not in t)
+            lexical_queries.append(("lexical_exact", langconfig.normalise(exact, lang)))
         async with obs.stage("search"):
             results = await asyncio.gather(
                 dense_half(),
@@ -471,17 +526,23 @@ class RetrievalPipeline:
             reranker_ran=reranked,
         )
 
+    def _lexical_language(self, bundle: PackBundle) -> str:
+        """The pack's primary language if langconfig has it, else the default (no routing yet)."""
+        lang = langconfig.primary_subtag(bundle.language_pack.language)
+        return lang if lang in langconfig.languages() else self._cfg.lexical_default_language
+
     # --- the retrieval-set cache (§11.1, §11.3) --------------------------------------------
 
     def _cache_key(self, scope: ResolvedScope, req: PipelineRequest, bundle: PackBundle) -> str:
         packs = f"{bundle.domain_profile.version}+{bundle.language_pack.version}"
         epochs = digest(scope.generation_epoch_digest())  # generation and purge epoch (LD-16)
         shape = digest(req.section_type or "-", req.language or "-", str(req.required_level))
+        lex = f"lc{langconfig.LANGCONFIG_VERSION}{self._lexical_language(bundle)}"
         if req.document_ids:  # absent adds nothing, so existing keys stay valid
             shape = digest(shape, *sorted(map(str, req.document_ids)))
         return (
             f"{scope.tenant_id}:rset:{scope.resolution_hash[:20]}:{epochs}:"
-            f"{digest(normalise_query(req.query))}:{packs}:{shape}"
+            f"{digest(normalise_query(req.query))}:{packs}:{lex}:{shape}"
         )
 
     async def _cache_get(self, key: str, scope: ResolvedScope) -> RetrievalOutcome | None:

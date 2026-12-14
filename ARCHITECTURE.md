@@ -77,6 +77,7 @@ graph TD
 | `presentation/` | FastAPI routers, request/response models, dependencies, error mapping, identity, SSE, docs routes, the app factory | `application`, `domain`, infrastructure config |
 | `corpusscope/` | Scope tokens and resolver, every Qdrant filter, scoped reader | Standard library, pydantic, `qdrant_client`, itself |
 | `engine/` | The Worker Pool's only door in: run, outline, section, fact and version writes, building blocks, the composition root. Public and versioned (`ENGINE_API_VERSION`); nothing in the service imports it and it never imports Temporal | `application`, `domain`, `infrastructure`; `presentation` from `bootstrap` only |
+| `langconfig/` | The shared lexical normaliser: `normalise(text, language, version)`, one call for the index side and the query side; English only | Standard library only |
 | `llm_models/` | The plain types of that boundary (`llm_models.workers`); a Temporal workflow imports them in its sandbox | Standard library only |
 
 ---

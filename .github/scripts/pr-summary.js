@@ -15,6 +15,7 @@ const rows = [
   ['Tests & race detector', 'validate-test'],
   ['Coverage ≥ 95%',         'validate-test'],
   ['Code quality',           'validate-quality'],
+  ['OWASP dependency check', 'validate-dependencies'],
   ['Image build',            'build-image'],
   ['Trivy CVE scan',         'trivy'],
   ['Smoke tests',            'smoke'],

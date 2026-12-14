@@ -241,10 +241,12 @@ def test_a_pack_without_generation_fields_defaults_to_generatable_and_flag() -> 
 
 
 class Conn:
-    def __init__(self, value: object) -> None:
-        self.value = value
+    def __init__(self, value: object, delay: float = 0) -> None:
+        self.value, self.delay = value, delay
 
     async def fetchval(self, sql: str, *args: object) -> object:
+        if self.delay:
+            await asyncio.sleep(self.delay)
         return self.value
 
 
@@ -252,11 +254,9 @@ class Runner:
     def __init__(
         self, value: object = "off", error: Exception | None = None, delay: float = 0
     ) -> None:
-        self.conn, self.error, self.delay = Conn(value), error, delay
+        self.conn, self.error, self.delay = Conn(value, delay), error, delay  # delay = slow query
 
     async def run_in_tx(self, fn, *, read_only: bool = False):  # type: ignore[no-untyped-def]
-        if self.delay:
-            await asyncio.sleep(self.delay)
         if self.error:
             raise self.error
         return await fn(self.conn)
@@ -268,6 +268,33 @@ async def test_the_store_probe_refuses_a_read_only_or_unreachable_or_slow_store(
         with pytest.raises(DomainError) as exc:
             await PgStoreProbe(runner).require_writable()  # type: ignore[arg-type]
         assert exc.value.code is ErrorCode.ARTEFACT_STORE_UNWRITABLE
+
+
+class _FlakyOnce(Runner):
+    """The first query is slow, the next one is served."""
+
+    def __init__(self) -> None:
+        super().__init__("off")
+        self.calls = 0
+
+    async def run_in_tx(self, fn, *, read_only: bool = False):  # type: ignore[no-untyped-def]
+        self.calls += 1
+        self.conn.delay = 1 if self.calls == 1 else 0
+        return await fn(self.conn)
+
+
+async def test_the_store_probe_retries_a_slow_query_once() -> None:
+    """RP2a-008 / OV-001: one 100 ms try failed 13 of 20 same-key bursts. A store that is really
+    down (or read-only) still fails closed, after at most two tries."""
+    flaky = _FlakyOnce()
+    await PgStoreProbe(flaky, 0.05).require_writable()  # type: ignore[arg-type]
+    assert flaky.calls == 2
+    down = Runner(error=OSError("down"))
+    with pytest.raises(DomainError):
+        await PgStoreProbe(down, 0.05).require_writable()  # type: ignore[arg-type]
+    ro = Runner("on")  # an answer, not a timeout: never retried into a pass
+    with pytest.raises(DomainError):
+        await PgStoreProbe(ro, 0.05).require_writable()  # type: ignore[arg-type]
 
 
 async def test_the_tender_gate_refuses_a_closed_tender() -> None:
@@ -381,3 +408,41 @@ async def test_the_store_probe_bound_is_the_one_it_is_given() -> None:
     for bad in (0, -1, 5.1, float("inf"), float("nan")):
         with pytest.raises(ValidationError):
             Settings(store_probe_timeout_seconds=bad)
+
+
+class _SlowPool(Runner):
+    """The connection wait is long (a busy pool) and the query is fast."""
+
+    async def run_in_tx(self, fn, *, read_only: bool = False):  # type: ignore[no-untyped-def]
+        await asyncio.sleep(0.3)  # waiting for a pool connection: not the probe's 100 ms
+        return await fn(self.conn)
+
+
+async def test_the_pool_wait_is_not_counted_against_the_probe_bound() -> None:
+    """RC-04: the 100 ms wrapped the connection acquire; a busy pool read as an unwritable store."""
+    await PgStoreProbe(_SlowPool("off"), 0.05).require_writable()  # type: ignore[arg-type]
+
+
+async def test_a_pool_acquire_timeout_is_its_own_503_with_retry_after_and_is_not_retried() -> None:
+    from pgcommon import AcquireTimeoutError
+
+    class Starved(Runner):
+        calls = 0
+
+        async def run_in_tx(self, fn, *, read_only: bool = False):  # type: ignore[no-untyped-def]
+            Starved.calls += 1
+            raise AcquireTimeoutError("pool saturated")
+
+    with pytest.raises(DomainError) as exc:
+        await PgStoreProbe(Starved("off")).require_writable()  # type: ignore[arg-type]
+    assert exc.value.code is ErrorCode.ARTEFACT_STORE_BUSY
+    assert exc.value.retry_after_seconds == 1 and Starved.calls == 1
+
+
+async def test_each_retry_logs_a_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rag.infrastructure.persistence.generation import probes
+
+    seen: list[tuple[str, dict[str, object]]] = []
+    monkeypatch.setattr(probes.log, "warning", lambda event, **kw: seen.append((event, kw)))
+    await PgStoreProbe(_FlakyOnce(), 0.05).require_writable()  # type: ignore[arg-type]
+    assert seen == [("store_probe_failed", {"attempt": 1, "error_type": "TimeoutError"})]

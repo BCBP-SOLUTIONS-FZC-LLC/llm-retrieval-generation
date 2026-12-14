@@ -1,0 +1,99 @@
+# Reusable workflow — OWASP Dependency-Check on the service's locked runtime dependencies, the
+# same scanner and the same rules as platform-gincommon's, platform-pades-augmenter's and
+# platform-sealing's validate-dependencies.yml. Blocking on CVSS 7 or higher. Suppressions only
+# through config/dependency-check-suppressions.xml (reason, owner, expiry).
+# Trivy and pip-audit (ci.yml, validate-quality.yml) stay the primary gates: Dependency-Check
+# matches CPEs by name, so this is a second opinion.
+# Called by ci.yml (pull requests and pushes) and release.yml. Ported from platform-fastapicommon v0.9.0.
+# Needs the secret NVD_API_KEY: without it the scan fails by design.
+name: Validate / Dependencies
+
+"on":
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Git ref to check out (leave empty to use the caller ref)'
+        type: string
+        required: false
+        default: ''
+    secrets:
+      # The only secrets this workflow reads. Callers pass them explicitly — no
+      # `secrets: inherit`, so PR test code never runs with other secrets in scope.
+      CI_REPO_READ_TOKEN:
+        required: false
+      NVD_API_KEY:
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+jobs:
+  dependency-scan:
+    name: dependency-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # Dependabot and fork pull requests get no repository secrets: the scan cannot run there
+      # (NVD needs the key), so it is skipped with a notice instead of failing every dependency
+      # PR. Pushes to main and releases always run it (and fail without the key, by design).
+      SCAN_POSSIBLE: ${{ secrets.NVD_API_KEY != '' || github.event_name != 'pull_request' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          persist-credentials: false
+          token: ${{ secrets.CI_REPO_READ_TOKEN || github.token }}
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
+        with:
+          # The uv and Python the other workflows use (validate-quality.yml).
+          version: '0.13.6'
+          python-version: '3.15.2'
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      # Restore here and save in an `always()` step below (a plain actions/cache saves only after
+      # a successful job): a failed NVD update keeps what it downloaded for the next attempt.
+      - name: Restore the NVD data
+        uses: actions/cache/restore@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: ${{ runner.temp }}/dependency-check/data
+          key: nvd-${{ github.run_id }}
+          restore-keys: nvd-
+
+      - name: Skipped (no NVD_API_KEY on this pull request)
+        if: ${{ env.SCAN_POSSIBLE != 'true' }}
+        run: echo "::notice title=Dependency-Check skipped::this pull request has no access to NVD_API_KEY (Dependabot or a fork); main and release runs scan"
+
+      - name: OWASP Dependency-Check
+        if: ${{ env.SCAN_POSSIBLE == 'true' }}
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: bash .github/scripts/dependency-check.sh
+
+      # Pull requests only restore: a ~1 GB save per push would evict the uv and buildx caches
+      # (10 GB repo cap), and a PR must not write the cache main and releases restore.
+      - name: Save the NVD data
+        uses: actions/cache/save@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        if: ${{ always() && github.event_name != 'pull_request' && env.SCAN_POSSIBLE == 'true' }}
+        with:
+          path: ${{ runner.temp }}/dependency-check/data
+          key: nvd-${{ github.run_id }}
+
+      - name: Upload the report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: dependency-check-report-${{ github.sha }}
+          path: target/dependency-check-report.*
+          if-no-files-found: ignore
+          retention-days: 30

@@ -32,4 +32,4 @@ Also written, not one of the 21: `LLMSweepJobFailed` (`kube_job_status_failed`; 
 
 Also written, not one of the 21: `LLMCacheFailureRate` (`cache_failure_total{op}`; the LLD gives no severity or threshold, so sev3 and 10 min sustained are an assumption, a TL decision).
 
-Assumptions: the `service="retrieval-generation"` label of the platform series is `settings.app_name` (verified on a local `/metrics`); the rules carry no namespace label (rev 2.185), so they match the Jobs in any namespace, `llm-rag` included; a counter's first increment after a deploy may not register in `increase()` (a series that starts at 1), so `LLMRetrievalFailedVerdict` can miss the first failed verdict after a restart.
+Assumptions: the `service="retrieval-generation"` label of the platform series is `settings.app_name` (verified on a local `/metrics`); the rules carry no namespace label (rev 2.185), so they match the Jobs in any namespace, the proposed `llm-retrieval-generation` included; a counter's first increment after a deploy may not register in `increase()` (a series that starts at 1), so `LLMRetrievalFailedVerdict` can miss the first failed verdict after a restart.

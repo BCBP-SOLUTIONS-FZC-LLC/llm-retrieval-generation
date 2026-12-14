@@ -415,9 +415,10 @@ async def test_w2_established_facts_are_the_current_ones() -> None:
 async def test_w2_unknown_run_and_empty_scope_are_the_same_404() -> None:
     r = WfRig()
     _, run, _ = seed_document(r.world)
-    await raises(r.state.execute(ID, uuid4()), ErrorCode.ARTEFACT_NOT_FOUND)
+    absent = await raises(r.state.execute(ID, uuid4()), ErrorCode.ARTEFACT_NOT_FOUND)
     r.scope.error = revoked()
-    await raises(r.state.execute(ID, run.id), ErrorCode.ARTEFACT_NOT_FOUND)  # API-10
+    hidden = await raises(r.state.execute(ID, run.id), ErrorCode.ARTEFACT_NOT_FOUND)  # API-10
+    assert hidden.detail == absent.detail  # OV-005: the text is no oracle for an existing run
     assert r.world.runs[run.id].status is RunStatus.AWAITING_OUTLINE_APPROVAL  # a read ends nothing
 
 

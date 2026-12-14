@@ -3,7 +3,7 @@
 From: AI team (Retrieval and Generation service, the API)
 To: IAM team
 
-> **10 December 2026:** the Worker Pool repository is now `llm-retrieval-generation-workers`. The ServiceAccount, pod label and namespace named below are still `llm-workers` in the chart; they change when IAM and Platform confirm the new names (R-6, R-7 of the rename handoff).
+> **10 December 2026:** the Worker Pool repository is now `llm-retrieval-generation-workers`. The ServiceAccount, pod label and namespace named below are still `llm-workers` in the chart; they change when IAM and Platform confirm the new names (R-6, R-7 of the rename handoff). **11 December 2026:** the proposed Kubernetes namespace is `llm-retrieval-generation-workers` (LLD rev 2.195); IAM still lists the workers in `llm-workers`, and its open PR #84 admits Ingestion's `llm-ingestion` service on I-17 where Ingestion says the caller is the erase workers (`llm-ingestion-workers-erase`). Those are IAM's files; this table records them as they are.
 
 Five items (item 4 is from the Worker Pool, `llm-workers`; item 5 is our reply to IAM's note). Each says what we need IAM to do. Read against the `main` of each IAM repository.
 
@@ -14,10 +14,10 @@ IAM's note to the workers admits the workers only and asks for our namespace, la
 | Item | Value |
 | --- | --- |
 | Caller identity | `llm-system`, on all three routes, and nothing else |
-| Namespace | **`llm-rag` (given to us 4 Dec 2026; proposed, not confirmed by Platform, PL-11).** `tender-app` is withdrawn (Tender TND-Q66). Earlier text said `tender-app` (shared with the Tender Service, so admit by ServiceAccount and pod label, never by namespace) |
+| Namespace | **Kubernetes namespace `llm-retrieval-generation` (11 Dec 2026, LLD rev 2.195; proposed, not confirmed or created by Platform, PL-11).** It replaces the shared `llm-rag` (4 Dec 2026), which is dropped; `tender-app` is withdrawn (Tender TND-Q66). Admit by ServiceAccount and pod label, never by namespace alone. IAM's files still list us in `tender-app`: stale, IAM's to change |
 | ServiceAccount | `llm-retrieval-generation` |
 | Pod label | `app.kubernetes.io/name: llm-retrieval-generation` (API pods only; our migration and sweep jobs share the ServiceAccount and must not be admitted) |
-| Istio principal (staging, production) | `cluster.local/ns/llm-rag/sa/llm-retrieval-generation` (namespace given to us 4 Dec 2026, proposed and not confirmed or created by Platform; was `tender-app`) |
+| Istio principal (staging, production) | `cluster.local/ns/llm-retrieval-generation/sa/llm-retrieval-generation` (proposed and not confirmed or created by Platform; was `llm-rag`, earlier `tender-app`) |
 | Egress | TCP 8080 to `iam-org-membership`, `iam-tender-acl`, `iam-user-profile` in namespace `iam` |
 
 **Do:** add this identity to the Org & Membership, Tender ACL and User Profile charts, and replace the User Profile placeholder (`rag-generation` in namespace `ai`, `values.yaml:366-369`).

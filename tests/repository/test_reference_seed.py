@@ -26,7 +26,7 @@ from tests.repository.test_corpus_repositories import (  # noqa: F401  (fixtures
 
 from rag.corpusscope import Level, ScopeRequest, ScopeResolver
 from rag.domain.corpus.collection import PLATFORM, REFERENCE, Collection
-from rag.domain.corpus.index_generation import INITIAL_GENERATION, UNSPECIFIED_PROFILE
+from rag.domain.corpus.index_generation import INITIAL_GENERATION, UNSPECIFIED_CHUNKER
 from rag.infrastructure.scope.store import PgCollectionStore
 
 pytestmark = pytest.mark.integration
@@ -63,12 +63,17 @@ async def test_the_seeded_generation_is_active_and_verified(dsn: str) -> None:
             "SELECT * FROM index_generations WHERE collection_id = $1", EXPECTED.id
         )
 
-    # A reference generation carries the PLATFORM tenant, so a tenant session cannot see it.
-    assert await app(dsn, TENANT).run_in_tx(read) is None
+    # A reference generation carries the PLATFORM tenant: migration 0009's `platform_read` lets a
+    # tenant session read it (SELECT only), so its profile is known (OQ-128).
+    seen = await app(dsn, TENANT).run_in_tx(read)
+    assert seen is not None and seen["embedding_profile"] == "en-nomic-embed-text@1"
     row = await app(dsn, PLATFORM).run_in_tx(read)
     assert (row["generation"], row["status"], row["tenant_id"]) == (1, "active", PLATFORM)
     assert row["verified_at"] is not None and row["activated_at"] is not None
-    assert (row["embedding_profile"], row["chunker_version"]) == (UNSPECIFIED_PROFILE,) * 2
+    assert (row["embedding_profile"], row["chunker_version"]) == (
+        "en-nomic-embed-text@1",
+        UNSPECIFIED_CHUNKER,
+    )
 
 
 async def test_every_tenant_sees_it_with_its_active_generation_and_none_can_write_it(
@@ -78,6 +83,7 @@ async def test_every_tenant_sees_it_with_its_active_generation_and_none_can_writ
         rows = await PgCollectionStore(app(dsn, tenant)).load(tenant)
         (ref,) = [r for r in rows if r.type == "reference"]
         assert (ref.id, ref.status, ref.active_generation) == (EXPECTED.id, "active", 1)
+        assert ref.active_embedding_profile == "en-nomic-embed-text@1"
 
     async def write(tx: Any) -> str:
         return str(
@@ -85,6 +91,12 @@ async def test_every_tenant_sees_it_with_its_active_generation_and_none_can_writ
         )
 
     assert await app(dsn, TENANT).run_in_tx(write) == "UPDATE 0"
+
+    async def write_generation(tx: Any) -> str:
+        # `platform_read` is SELECT only: the tenant policy still decides every write
+        return str(await tx.execute("UPDATE index_generations SET chunker_version = 'x'"))
+
+    assert await app(dsn, TENANT).run_in_tx(write_generation) == "UPDATE 0"
 
 
 async def test_a_tenant_with_no_collection_of_its_own_still_resolves_the_reference(
@@ -104,8 +116,12 @@ async def test_a_tenant_with_no_collection_of_its_own_still_resolves_the_referen
 async def test_running_the_seed_again_changes_nothing(dsn: str) -> None:
     conn = await asyncpg.connect(dsn)
     try:
-        await conn.execute(SEED.read_text())
-        await conn.execute(SEED.read_text())
+        # 0009 refuses the placeholder 0005 wrote, so the re-run carries the ref 0009 gave the row
+        seed = SEED.read_text().replace(
+            "'unspecified', 'unspecified'", "'en-nomic-embed-text@1', 'unspecified'"
+        )
+        await conn.execute(seed)
+        await conn.execute(seed)
         counts = [
             await conn.fetchval(f"SELECT count(*) FROM {t}")  # noqa: S608
             for t in ("collections", "index_generations")
@@ -169,5 +185,23 @@ async def test_the_seed_is_atomic_when_the_runner_splits_it_after_every_semicolo
         )
         assert enabled == "O"
         assert await conn.fetchval("SELECT count(*) FROM collections WHERE type = 'reference'") == 0
+    finally:
+        await conn.close()
+
+
+async def test_the_database_refuses_the_placeholder_profile(dsn: str) -> None:
+    """``ck_gen_profile_real`` (0009): no path can write ``unspecified`` or an empty ref."""
+    conn = await asyncpg.connect(dsn)
+    try:
+        for bad in ("unspecified", ""):
+            with pytest.raises(asyncpg.CheckViolationError):
+                await conn.execute(
+                    "INSERT INTO index_generations (collection_id, generation, tenant_id, "
+                    "embedding_profile, chunker_version, status) "
+                    "VALUES ($1, 9, $2, $3, 'x', 'registered')",
+                    EXPECTED.id,
+                    PLATFORM,
+                    bad,
+                )
     finally:
         await conn.close()

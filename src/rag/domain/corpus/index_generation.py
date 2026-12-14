@@ -11,9 +11,10 @@ from rag.domain.corpus.errors import GenerationNotVerified, InvalidTransition
 from rag.domain.shared.enums import IndexGenerationStatus as S
 
 INITIAL_GENERATION = 1
-UNSPECIFIED_PROFILE = "unspecified"
-"""Placeholder for ``embedding_profile`` / ``chunker_version`` on generation 1, which C-I1 creates
-before Ingestion has reported either (the columns are ``NOT NULL``, IG-2)."""
+UNSPECIFIED_CHUNKER = "unspecified"
+"""Placeholder for ``chunker_version`` on generation 1, which C-I1 creates before Ingestion has
+reported one (the column is ``NOT NULL``, IG-2). ``embedding_profile`` has no placeholder: a
+generation always names a catalogue profile (OQ-128; the database refuses ``unspecified``)."""
 
 _EDGES: frozenset[tuple[S, S]] = frozenset(
     {
@@ -56,10 +57,12 @@ class IndexGeneration:
         tenant_id: UUID,
         active: bool,
         now: datetime,
-        embedding_profile: str = UNSPECIFIED_PROFILE,
-        chunker_version: str = UNSPECIFIED_PROFILE,
+        embedding_profile: str,
+        chunker_version: str = UNSPECIFIED_CHUNKER,
     ) -> IndexGeneration:
         """Generation 1 from C-I1: ``verified`` (tender), ``active`` (tenant, reference)."""
+        if not embedding_profile or embedding_profile == "unspecified":
+            raise ValueError("a generation needs a real embedding profile ref")
         return cls(
             collection_id=collection_id,
             generation=INITIAL_GENERATION,

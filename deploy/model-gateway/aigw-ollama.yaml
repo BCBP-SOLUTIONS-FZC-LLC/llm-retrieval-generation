@@ -4,6 +4,7 @@
 #     rewritten to a real model name (modelNameOverride on the route's backendRef), which is what a production
 #     route does when a task class is a virtual name for a Model Profile;
 #   - rerank still goes to the model stub (Ollama has no rerank API; see the plan in docs);
+#   - ocr is not routed here (no vision model is loaded); aigw.yaml carries the stand-in route;
 #   - /tokenize has no Ollama equivalent, so the client's over-estimate fallback answers.
 # Models: ollama-a (qwen2.5:1.5b) draft and the two refiners; ollama-b (llama3.2:1b) judge and
 # extract; ollama-embed (nomic-embed-text). Small on purpose: they fit a 4 GB Docker VM on CPU.

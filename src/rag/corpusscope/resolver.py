@@ -366,4 +366,5 @@ class ScopeResolver:
             tender_id=row.tender_id,
             index_generation=row.active_generation,
             purge_epoch=row.purge_epoch,
+            embedding_profile=row.active_embedding_profile,
         )

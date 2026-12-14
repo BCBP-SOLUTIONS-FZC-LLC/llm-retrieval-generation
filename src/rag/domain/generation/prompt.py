@@ -15,10 +15,13 @@ from __future__ import annotations
 
 import hashlib
 import re
+import re._constants as _sre  # type: ignore[import-not-found]  # private, no stubs
+import re._parser as _sre_parser  # type: ignore[import-not-found]
 import secrets
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
 from rag.domain.packs.generation import ContentRule
@@ -206,19 +209,56 @@ def compose_prompt(
     )
 
 
+def _subpatterns(av: object) -> list[Any]:
+    """The parsed sub-patterns inside one parse node's argument (groups, branches, lookarounds)."""
+    if isinstance(av, _sre_parser.SubPattern):
+        return [av]
+    if isinstance(av, (tuple, list)):
+        return [sub for item in av for sub in _subpatterns(item)]
+    return []
+
+
+def _nested_unbounded(parsed: Any, repeating: bool = False) -> bool:
+    """Whether an unbounded repeat sits inside a body that itself repeats: ``(a+)+``, ``(a|b*)*``.
+
+    That shape backtracks exponentially, and ``re`` cannot be interrupted, so one such rule held
+    the event loop (RP3-016). Atomic groups and possessive repeats cannot backtrack and are skipped.
+    ponytail: the nested-quantifier shape only; an overlapping alternation like ``(a|a)+`` slips
+    through. Upgrade: a linear-time engine (``re2``) if packs ever need arbitrary patterns.
+    """
+    for op, av in parsed:
+        if op in (_sre.MAX_REPEAT, _sre.MIN_REPEAT):
+            _, high, body = av
+            if repeating and high == _sre.MAXREPEAT:
+                return True
+            if _nested_unbounded(body, repeating or high > 1):
+                return True
+        elif op != _sre.ATOMIC_GROUP and any(
+            _nested_unbounded(sub, repeating) for sub in _subpatterns(av)
+        ):
+            return True
+    return False
+
+
 def screen_layers(layers: Mapping[str, str], rules: Sequence[ContentRule]) -> None:
     """Input screening on layers 2 to 5 against pack-declared policy (§15.3), fail closed.
 
     A positive finding raises
     ``422 CONTENT_CHECK_FAILED`` naming the layer and the rule and never the text; a rule that
-    does not compile is a pack fault (``422 PACK_INVALID``), not a pass.
+    does not compile, or can backtrack catastrophically, is a pack fault (``422 PACK_INVALID``),
+    not a pass.
     """
     for rule in rules:
         name, only = rule.name, rule.layers
         try:
             compiled = re.compile(rule.pattern, re.IGNORECASE)
+            unsafe = _nested_unbounded(_sre_parser.parse(rule.pattern, re.IGNORECASE))
         except re.error as exc:
             raise DomainError(ErrorCode.PACK_INVALID, f"Content rule {name} is not valid.") from exc
+        if (
+            unsafe
+        ):  # refused before it touches any text: a pack fault, as a rule that will not compile
+            raise DomainError(ErrorCode.PACK_INVALID, f"Content rule {name} is not valid.")
         for layer, text in layers.items():
             if (not only or layer in only) and compiled.search(text):
                 raise DomainError(

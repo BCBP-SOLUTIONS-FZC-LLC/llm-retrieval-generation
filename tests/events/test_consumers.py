@@ -796,6 +796,31 @@ async def test_a_tx2_failure_leaves_the_bump_and_the_redelivery_completes_the_ma
     assert len({p.event_id for p in bench.retrieval.views[v.retrieval_set.id].purges}) == 1
 
 
+async def test_a_purge_whose_version_cannot_be_stored_is_poison_before_any_write() -> None:
+    """RP4-141: 2**31 passed TX-1 (the epoch bump), failed TX-2 on the int column and was retried,
+    bumping the epoch on every redelivery."""
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.purge_projection)
+    for bad in (2**31, -1):
+        await rig.send(envelope(c.DOCUMENT_PURGED, purge_payload(col.id, uuid4(), bad)))
+    assert len(rig.dlq.sent) == 2 and all(m.reason.startswith("poison") for m in rig.dlq.sent)
+    assert bench.world.state.collections[col.id].purge_epoch == 0 and bench.cache.evicted == []
+    assert rig.ledger.done == set()
+
+
+async def test_an_envelope_id_that_is_not_a_uuid_is_poison_not_a_retry() -> None:
+    """RP4-043: UUID(env.id) raised ValueError, which looked transient: three minutes to the DLQ."""
+    from dataclasses import replace
+
+    bench = Bench()
+    rig = Rig(bench, h.purge_projection)
+    env = envelope(c.DOCUMENT_PURGED, purge_payload(uuid4(), uuid4()))
+    await rig.send(replace(env, id="not-a-uuid-at-all"))
+    [sent] = rig.dlq.sent
+    assert sent.reason.startswith("poison") and rig.ledger.done == set()
+
+
 async def test_a_forged_purge_naming_another_tenants_collection_is_refused() -> None:
     """EVT-14: under the claimed tenant that collection is not visible / not theirs."""
     bench = Bench()
@@ -820,6 +845,142 @@ async def test_a_placement_cache_failure_never_fails_the_purge() -> None:
     rig = Rig(bench, h.purge_projection)
     await rig.send(envelope(c.DOCUMENT_PURGED, purge_payload(col.id, uuid4())))
     assert bench.world.state.collections[col.id].purge_epoch == 1 and rig.dlq.sent == []
+
+
+# --- visibility_projection / document_events ------------------------------------------------
+def visibility_payload(collection: UUID, **extra: Any) -> dict[str, Any]:
+    """Ingestion's required fields (schemas/events/document_visibility_changed.json)."""
+    return {
+        "collection_id": str(collection),
+        "document_id": str(uuid4()),
+        "document_version_id": str(uuid4()),
+        "is_current": False,
+        "reason": "hidden",
+        "changed_at": "2026-12-13T10:00:00Z",
+        **extra,
+    }
+
+
+async def test_visibility_change_bumps_the_epoch_once_and_writes_no_marker() -> None:
+    """§5.7.16a row 2: epoch only, ledger row after it; a redelivery is a no-op (EVT-6)."""
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    v = view(col.id, uuid4())
+    bench.retrieval.views = {v.retrieval_set.id: v}
+    rig = Rig(bench, h.visibility_projection)
+    env = envelope(
+        c.DOCUMENT_VISIBILITY_CHANGED, visibility_payload(col.id, tender_id=str(uuid4()))
+    )
+    await rig.send(env)
+    assert bench.world.state.collections[col.id].purge_epoch == 1
+    assert bench.cache.evicted == [(TENANT, col.id)]
+    assert bench.retrieval.views[v.retrieval_set.id].purges == ()  # no retrieval_set_purges row
+    assert rig.ledger.done == {uuid_of(env)} and rig.dlq.sent == []
+    await rig.send(env)
+    assert bench.world.state.collections[col.id].purge_epoch == 1
+
+
+async def test_a_visibility_ledger_failure_leaves_the_bump_and_the_redelivery_finishes() -> None:
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.visibility_projection)
+    rig.ledger.fail_next_effect = True
+    env = envelope(c.DOCUMENT_VISIBILITY_CHANGED, visibility_payload(col.id))
+    with pytest.raises(RuntimeError):
+        await rig.send(env)
+    assert bench.world.state.collections[col.id].purge_epoch == 1 and rig.ledger.done == set()
+    await rig.send(env)
+    assert rig.ledger.done == {uuid_of(env)}
+
+
+async def test_a_visibility_change_naming_another_tenants_collection_is_refused() -> None:
+    bench = Bench()
+    victim = bench.world.add_collection(status=CollectionStatus.ACTIVE, tenant_id=OTHER_TENANT)
+    rig = Rig(bench, h.visibility_projection)
+    await rig.send(envelope(c.DOCUMENT_VISIBILITY_CHANGED, visibility_payload(victim.id)))
+    assert len(rig.dlq.sent) == 1
+    assert bench.world.state.collections[victim.id].purge_epoch == 0 and rig.ledger.done == set()
+
+
+async def test_a_visibility_change_for_a_missing_collection_is_refused_too() -> None:
+    rig = Rig(Bench(), h.visibility_projection)
+    await rig.send(envelope(c.DOCUMENT_VISIBILITY_CHANGED, visibility_payload(uuid4())))
+    assert len(rig.dlq.sent) == 1 and rig.ledger.done == set()
+
+
+async def test_a_visibility_payload_tenant_that_disagrees_is_refused() -> None:
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.visibility_projection)
+    payload = visibility_payload(col.id, tenant_id=str(OTHER_TENANT))
+    await rig.send(envelope(c.DOCUMENT_VISIBILITY_CHANGED, payload))
+    assert len(rig.dlq.sent) == 1 and bench.world.state.collections[col.id].purge_epoch == 0
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"collection_id": "not-a-uuid"},
+        {"document_version_id": None},
+        {"is_current": "maybe"},
+        {"changed_at": "yesterday"},
+        {"document_version": 2**31},
+        {"document_version": 0},
+        {"index_generation": -1},
+    ],
+)
+async def test_a_malformed_visibility_payload_is_poison_before_any_write(
+    bad: dict[str, Any],
+) -> None:
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.visibility_projection)
+    payload = {**visibility_payload(col.id), **bad}
+    await rig.send(envelope(c.DOCUMENT_VISIBILITY_CHANGED, payload))
+    [sent] = rig.dlq.sent
+    assert sent.reason.startswith("poison") and rig.ledger.done == set()
+    assert bench.world.state.collections[col.id].purge_epoch == 0 and bench.cache.evicted == []
+
+
+async def test_a_visibility_payload_missing_a_required_field_is_poison() -> None:
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.visibility_projection)
+    payload = visibility_payload(col.id)
+    del payload["reason"]
+    await rig.send(envelope(c.DOCUMENT_VISIBILITY_CHANGED, payload))
+    assert len(rig.dlq.sent) == 1 and bench.world.state.collections[col.id].purge_epoch == 0
+
+
+async def test_visibility_handler_ignores_other_types_and_extra_fields_and_new_reasons() -> None:
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.visibility_projection)
+    await rig.send(envelope(c.DOCUMENT_PURGED, purge_payload(col.id, uuid4())))
+    assert bench.world.state.collections[col.id].purge_epoch == 0 and rig.ledger.done == set()
+    extra = visibility_payload(col.id, reason="some_future_reason", role_version=3, more="x")
+    await rig.send(envelope(c.DOCUMENT_VISIBILITY_CHANGED, extra))  # additionalProperties: true
+    assert bench.world.state.collections[col.id].purge_epoch == 1 and rig.dlq.sent == []
+
+
+async def test_purge_handler_ignores_a_visibility_event() -> None:
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.purge_projection)
+    await rig.send(envelope(c.DOCUMENT_VISIBILITY_CHANGED, visibility_payload(col.id)))
+    assert bench.world.state.collections[col.id].purge_epoch == 0 and rig.ledger.done == set()
+
+
+async def test_the_document_queue_handler_routes_both_types_and_acks_the_rest() -> None:
+    """One queue, one consumer: ``document_events`` is what ``runtime.QUEUES`` registers."""
+    bench = Bench()
+    col = bench.world.add_collection(status=CollectionStatus.ACTIVE)
+    rig = Rig(bench, h.document_events)
+    await rig.send(envelope(c.DOCUMENT_VISIBILITY_CHANGED, visibility_payload(col.id)))
+    await rig.send(envelope(c.DOCUMENT_PURGED, purge_payload(col.id, uuid4())))
+    await rig.send(envelope("DocumentSomethingElse", {}))
+    assert bench.world.state.collections[col.id].purge_epoch == 2
+    assert len(rig.ledger.done) == 2 and rig.dlq.sent == []
 
 
 # --- pack_invalidation ----------------------------------------------------------------------
