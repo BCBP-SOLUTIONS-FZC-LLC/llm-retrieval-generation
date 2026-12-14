@@ -11,7 +11,7 @@ Everything lives in the root `docker-compose.yml` as `peer-*` services. Images a
 |---|---|---|---|
 | peer-org-membership (IAM) | 18081 | iam-org-membership:main `sha256:5567fb7c...` | 4d53237 |
 | peer-tender-acl (IAM) | 18082 | iam-tender-acl:main `sha256:bdcdca1a...` | ca96b94 |
-| peer-user-profile (IAM) | 18083 | iam-user-profile:main `sha256:391cad84...` | 9de2af1 |
+| peer-user-profile (IAM) | 18083 | iam-user-profile:main `sha256:c7ec8152...` | 64af749 |
 | peer-entitlements (Commercial) | 18084 | commercial-entitlements:main `sha256:99560376...` | 6ec122c |
 | peer-stream-gateway | 18085 | workflow-stream-gateway:latest = 0.1.1 `sha256:be4c2893...` | 67c7bca |
 | peer-mesh-proxy (nginx test double of the mesh sidecar, in front of peer-stream-gateway) | 18089 | nginx:1.29-alpine | n/a |

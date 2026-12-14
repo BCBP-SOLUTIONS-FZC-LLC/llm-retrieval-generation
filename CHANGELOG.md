@@ -8,6 +8,7 @@ This service has never been deployed to any environment — there is no released
 
 - **PgBouncer now accepts `rag_activity_login` on a fresh stack.** The image wrote a user list with only `rag_app_login`, so the Worker Pool's engine got "bouncer config error" until someone edited the list inside the container by hand. `deploy/pgbouncer/userlist.txt` (dev passwords) is mounted by `docker-compose.yml`; tested on a fresh copy: both logins connect through the pooler.
 - **Every host port in `docker-compose.yml` is configurable** (`RG_<NAME>_PORT`, default unchanged), so a second copy of the stack, such as Ingestion's real-stack test, runs beside a running one with its own `COMPOSE_PROJECT_NAME`. README shows how. The peer helpers (`wait-healthy.sh`, `tests/peers/`) still assume the default peer ports.
+- **The user-profile peer is now pinned at `64af749`** (image `sha256:c7ec8152...`). Its newer binary resolves `UserProvisioned` and `UserUpdated` by their definition in the `iam-events` Glue registry and panics at start if the registered one is older; the two vendored schema files are refreshed so a fresh stack registers the right ones. On an already-running peer floci, register version 2 of each (set the schema's compatibility to NONE for the call, then back to BACKWARD): floci reads an added optional property of a closed schema as narrowing.
 - **LLD header re-based on HLD v0.38 (rev 2.197).** The Base HLD row lists the changes of v0.36, v0.37 and v0.38; none touches §7 or §8.
 ### Added
 

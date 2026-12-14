@@ -385,10 +385,10 @@ services:
       peer-catalog-admin: {condition: service_started}
       peer-org-membership: {condition: service_started}
 
-  # --- iam-user-profile @ 9de2af1 (image :main) ---------------------------------------------------
+  # --- iam-user-profile @ 64af749 (image :main) ---------------------------------------------------
   peer-user-profile:
     <<: *peer
-    image: ghcr.io/bcbp-solutions-fzc-llc/iam-user-profile@sha256:391cad84f1734f869c8a72bc39829fe166eabf21eeffd5aca69cfcbe32d17b93
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-user-profile@sha256:c7ec815268813b961739d059bcb2dc5ff0053b7820fd10762d71f2ca5dd19e40
     ports: ["${RG_PEER_USER_PROFILE_PORT:-18083}:8080"]
     environment:
       APP_ENV: dev
