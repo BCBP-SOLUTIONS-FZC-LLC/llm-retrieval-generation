@@ -29,8 +29,12 @@ subscribe() { # queue topic [filter-policy-json]
     --attributes "{\"RedrivePolicy\":\"{\\\"deadLetterTargetArn\\\":\\\"${dlq_arn}\\\",\\\"maxReceiveCount\\\":\\\"5\\\"}\"}" \
     --query QueueUrl --output text)
   q_arn=$(aws_ sqs get-queue-attributes --queue-url "$q_url" --attribute-names QueueArn --query Attributes.QueueArn --output text)
-  local attrs="RawMessageDelivery=true"
-  [ -n "$filter" ] && attrs="${attrs},FilterPolicy=${filter}"
+  # JSON form: the AWS CLI's shorthand parser rejects an inline JSON FilterPolicy
+  # (floci 2.6's CLI), and JSON is accepted by every version.
+  local attrs
+  attrs=$(python3 -c 'import json,sys; a={"RawMessageDelivery": "true"}
+if sys.argv[1]: a["FilterPolicy"] = sys.argv[1]
+print(json.dumps(a))' "$filter")
   aws_ sns subscribe --topic-arn "$(topic_arn "$topic")" --protocol sqs \
     --notification-endpoint "$q_arn" --attributes "$attrs" >/dev/null
 }

@@ -9,14 +9,14 @@ Everything lives in the root `docker-compose.yml` as `peer-*` services. Images a
 
 | service | host port | image (pinned by digest in the compose file) | source commit |
 |---|---|---|---|
-| peer-org-membership (IAM) | 18081 | iam-org-membership:main `sha256:5567fb7c...` | 4d53237 |
-| peer-tender-acl (IAM) | 18082 | iam-tender-acl:main `sha256:bdcdca1a...` | ca96b94 |
+| peer-org-membership (IAM) | 18081 | iam-org-membership:main `sha256:762024ec...` | d29eb10 |
+| peer-tender-acl (IAM) | 18082 | iam-tender-acl:main `sha256:db3744f2...` | 68ece9d |
 | peer-user-profile (IAM) | 18083 | iam-user-profile:main `sha256:c7ec8152...` | 64af749 |
-| peer-entitlements (Commercial) | 18084 | commercial-entitlements:main `sha256:99560376...` | 6ec122c |
+| peer-entitlements (Commercial) | 18084 | commercial-entitlements:main `sha256:1aef9368...` | 9673d55 |
 | peer-stream-gateway | 18085 | workflow-stream-gateway:latest = 0.1.1 `sha256:be4c2893...` | 67c7bca |
 | peer-mesh-proxy (nginx test double of the mesh sidecar, in front of peer-stream-gateway) | 18089 | nginx:1.29-alpine | n/a |
-| peer-catalog-admin (IAM) | 18086 | iam-catalog-admin:main `sha256:61a61108...` | 5db53b6 |
-| peer-usage-metering (server) | 18087 (`/livez`) | commercial-usage-metering:main `sha256:80a2b40d...` | d7f4388 |
+| peer-catalog-admin (IAM) | 18086 | iam-catalog-admin:main `sha256:b78ede33...` | 6d8a202 |
+| peer-usage-metering (server) | 18087 (`/livez`) | commercial-usage-metering:main `sha256:28bb5117...` | 18fd5eb |
 | peer-usage-ingest (`/ingest`, feed consumer) | 18088 (`/livez`) | same image | d7f4388 |
 | peer-usage-migrate (one-shot `/migrate`) | none | same image | d7f4388 |
 | peer-audit-log (IAM; server only) | 18090 | iam-audit-log:main `sha256:7bc06bf6...` | 33725fe |

@@ -296,10 +296,10 @@ services:
       retries: 40
       start_period: 10s
 
-  # --- iam-org-membership @ 4d53237 (image :main) -------------------------------------------------
+  # --- iam-org-membership @ d29eb10 (image :main) -------------------------------------------------
   peer-org-membership:
     <<: *peer
-    image: ghcr.io/bcbp-solutions-fzc-llc/iam-org-membership@sha256:5567fb7c3da5ae7ed44c3f93fc57f3348c62fa5e7dc7bdecc290926a9ba4996d
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-org-membership@sha256:762024ec593372dbc5a570f7cc9937375d7737ee3a9461f41d3888605cd6dae1
     ports: ["${RG_PEER_ORG_MEMBERSHIP_PORT:-18081}:8080"]
     environment:
       APP_ENV: dev
@@ -347,10 +347,10 @@ services:
       peer-floci: {condition: service_healthy}
       peer-catalog-admin: {condition: service_started}
 
-  # --- iam-tender-acl @ ca96b94 (image :main) -----------------------------------------------------
+  # --- iam-tender-acl @ 68ece9d (image :main) -----------------------------------------------------
   peer-tender-acl:
     <<: *peer
-    image: ghcr.io/bcbp-solutions-fzc-llc/iam-tender-acl@sha256:bdcdca1a5f781c49b82e4922cbad5cb4d4c48c6507a995381fa15aa3b3213d3f
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-tender-acl@sha256:db3744f2a06b0a1336635370198da56e02204c98a111dcacb9ded660b15c6927
     ports: ["${RG_PEER_TENDER_ACL_PORT:-18082}:8080"]
     environment:
       HTTP_PORT: "8080"
@@ -440,10 +440,10 @@ services:
       peer-valkey: {condition: service_healthy}
       peer-floci: {condition: service_healthy}
 
-  # --- commercial-entitlements @ 6ec122c (image :main; repo commercial-entitlements-service) -------
+  # --- commercial-entitlements @ 9673d55 (image :main; repo commercial-entitlements-service) -------
   peer-entitlements:
     <<: *peer
-    image: ghcr.io/bcbp-solutions-fzc-llc/commercial-entitlements@sha256:9956037614e6c940f7f0259d91e8dca52eaddafb67694be7ffacd1f95532a644
+    image: ghcr.io/bcbp-solutions-fzc-llc/commercial-entitlements@sha256:1aef9368bcb04e59bc1ada8f81b1cbaf179702c9d9c1258959b4706f9c887e6d
     ports: ["${RG_PEER_ENTITLEMENTS_PORT:-18084}:8080"]
     environment:
       APP_ENV: dev
@@ -486,10 +486,10 @@ services:
       peer-floci: {condition: service_healthy}
       peer-org-membership: {condition: service_started}
 
-  # --- iam-catalog-admin @ 5db53b6 (image :main); migrates itself on start -----------------------
+  # --- iam-catalog-admin @ 6d8a202 (image :main); migrates itself on start -----------------------
   peer-catalog-admin:
     <<: *peer
-    image: ghcr.io/bcbp-solutions-fzc-llc/iam-catalog-admin@sha256:61a61108b750a9d28106a9644239728cd9893e085746f245237c726ea084c39c
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-catalog-admin@sha256:b78ede33e727a25cd858842685499eab35152eed57b079c7f7e0e5bf4c5acf54
     ports: ["${RG_PEER_CATALOG_ADMIN_PORT:-18086}:8080"]
     environment:
       APP_ENV: dev
@@ -519,11 +519,11 @@ services:
       peer-valkey: {condition: service_healthy}
       peer-floci: {condition: service_healthy}
 
-  # --- commercial-usage-metering @ d7f4388 (image :main) ------------------------------------------
+  # --- commercial-usage-metering @ 18fd5eb (image :main) ------------------------------------------
   # Migrations are a one-shot (/migrate in the same image; its README: `make migrate`).
   peer-usage-migrate:
     <<: *peer
-    image: &usage-image ghcr.io/bcbp-solutions-fzc-llc/commercial-usage-metering@sha256:80a2b40d7034cd05ba189400ce5a811bfc1d0f696c34c8b104a5916b931faeff
+    image: &usage-image ghcr.io/bcbp-solutions-fzc-llc/commercial-usage-metering@sha256:28bb511772ed5d5e22fb51ce18e9af74cc2e3a7509f70a4e4e18979482d597d9
     entrypoint: ["/migrate"]
     environment:
       APP_ENV: dev

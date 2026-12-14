@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: catalog_admin_app
       POSTGRES_PASSWORD: changeme
@@ -8,7 +8,7 @@ services:
     ports:
       - "5535:5432"
     volumes:
-      - catalog_admin_pg:/var/lib/postgresql/data
+      - catalog_admin_pg:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U catalog_admin_app -d catalog_admin"]
       interval: 5s
@@ -16,7 +16,7 @@ services:
       retries: 5
 
   valkey:
-    image: valkey/valkey:8-alpine
+    image: valkey/valkey:9.2.1-alpine
     ports:
       - "6381:6379"
     healthcheck:
@@ -33,7 +33,7 @@ services:
     # Includes Glue Schema Registry too: init-floci.sh creates the
     # iam-catalog-events registry and registers DepartmentCatalogChanged, so
     # the app publishes the real Glue wire format locally.
-    image: floci/floci:2.1.0-compat
+    image: floci/floci:2.6.0-compat
     ports:
       # Host 4568 → container 4566. 4566 is claimed by iam-user-profile2's
       # emulator, 4567 by iam-org-membership's — offset so all three can
@@ -76,7 +76,7 @@ services:
     # after a CAT-1/CAT-2 write. Use the AWS CLI for message bodies:
     #   aws --endpoint-url http://localhost:4568 --region ap-south-1 \
     #     sqs receive-message --queue-url http://localhost:4568/000000000000/catalog-orgm-q
-    image: floci/floci-ui:0.5.0
+    image: floci/floci-ui:0.10.0
     ports:
       # Host 4501 → container 4500. 4500 is claimed by iam-org-membership's
       # floci-ui so both can run side-by-side.

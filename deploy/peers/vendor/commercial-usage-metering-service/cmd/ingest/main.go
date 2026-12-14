@@ -154,6 +154,12 @@ func run() error {
 		return err
 	}
 
+	classes := make([]string, 0, len(taskClasses))
+	for _, c := range taskClasses {
+		classes = append(classes, c)
+	}
+	metrics.SetTaskClasses(classes)
+
 	host, _ := os.Hostname()
 	obs := &progressObserver{Observer: metrics.Ingest{}, tx: postgres.NewTxRunner(pool), store: postgres.IngestProgressStore{},
 		consumer: envx.String("HOSTNAME", host), every: 5 * time.Second, now: time.Now}
@@ -196,16 +202,26 @@ func run() error {
 		}()
 	}
 
+	// A consumer that stops while the process lives would leave /livez and
+	// /readyz green and count nothing: fail the process so it restarts.
+	consumerDone := make(chan error, 1)
 	go func() {
-		if err := consumer.Start(ctx); err != nil {
+		err := consumer.Start(ctx)
+		if err != nil {
 			log.Error("usage-feed consumer stopped", map[string]interface{}{"error": err.Error()})
 		}
+		consumerDone <- err
 	}()
 	log.Info("ingest started", map[string]interface{}{"queue": queueURL, "version": cfg.BuildVersion})
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
+	var consumerErr error
+	select {
+	case <-quit:
+	case err := <-consumerDone:
+		consumerErr = fmt.Errorf("usage-feed consumer stopped: %v", err)
+	}
 	log.Info("ingest: draining", nil)
 	_ = consumer.Stop() // in-flight batches commit or roll back first
 	sdCtx, cancel := context.WithTimeout(context.Background(), drainTimeout)
@@ -216,5 +232,8 @@ func run() error {
 		log.Error("pool drain error", map[string]interface{}{"error": err.Error()})
 	}
 	shutdownTracing()
-	return gincommon.Shutdown(log)
+	if err := gincommon.Shutdown(log); err != nil && consumerErr == nil {
+		return err
+	}
+	return consumerErr
 }
