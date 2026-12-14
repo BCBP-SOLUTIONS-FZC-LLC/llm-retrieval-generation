@@ -359,6 +359,7 @@ Logs, spans and metrics go through `fastapicommon` and nothing else. Every log l
 |---|---|
 | `validate-test` | `make test-ci` (unit + integration, Docker), the 95% coverage gate, then `make test-e2e` |
 | `validate-quality` | lockfile check, `uv sync --locked`, `uv pip check`, the RLS-6 grep check, format, lint, `mypy --strict`, `pip-audit` |
+| `validate-dependencies` | OWASP Dependency-Check on the locked runtime dependencies, blocking at CVSS 7 (needs the `NVD_API_KEY` secret) |
 | `build-image` / `trivy` / `smoke` | `Build image (cache)` lints the Dockerfile (Hadolint) and builds the image into the GHA and registry caches; `Trivy CVE scan` fails on a CRITICAL or HIGH finding with a fix (same settings as `release.yml` and `make trivy`); `Smoke tests` migrate, start and require `/ready` = 200 against Postgres + PgBouncer (`.github/scripts/image-boot-check.sh`) |
 | `changelog-check` | A PR changing `src/`, `migrations/` or `schemas/` must update `CHANGELOG.md` |
 

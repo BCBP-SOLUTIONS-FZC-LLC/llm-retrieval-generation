@@ -244,7 +244,7 @@ fix(events): fail closed on an unregistered event type at enqueue (EVT-9)
 **On push to `main` and on pull requests** (`.github/workflows/ci.yml`, skipped for Markdown-only changes):
 
 1. `validate-test` runs `make test-ci` (unit + integration), the 95% coverage gate, then `make test-e2e`.
-2. `validate-quality` runs the lockfile check, `uv sync --locked`, `uv pip check`, the RLS-6 grep, format, lint, `mypy --strict` and `pip-audit`, in parallel with `validate-test`.
+2. `validate-quality` runs the lockfile check, `uv sync --locked`, `uv pip check`, the RLS-6 grep, format, lint, `mypy --strict` and `pip-audit`, in parallel with `validate-test`. `validate-dependencies` runs OWASP Dependency-Check on the locked runtime dependencies, blocking at CVSS 7; it needs the `NVD_API_KEY` secret, and a suppression goes only in `config/dependency-check-suppressions.xml` (reason, owner, expiry).
 3. `build-image` (`Build image (cache)`: Hadolint, then the cached build), then `trivy` (`Trivy CVE scan`, CRITICAL/HIGH with a fix fails) and `smoke` (`Smoke tests`: migrate, start, `/ready` = 200 against Postgres + PgBouncer).
 4. `pr-summary` posts the results on pull requests.
 

@@ -155,7 +155,7 @@ def test_ci4_activates_a_verified_generation_and_replays(stack: Stack) -> None:
         await c.execute(
             "INSERT INTO index_generations (collection_id, generation, tenant_id, "
             "embedding_profile, chunker_version, status, verified_at) "
-            "VALUES ($1, 2, $2, 'e', 'c', 'verified', now())",
+            "VALUES ($1, 2, $2, 'en-nomic-embed-text@1', 'c', 'verified', now())",
             UUID(cid),
             TENANT_A,
         )
