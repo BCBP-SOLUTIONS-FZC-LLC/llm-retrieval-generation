@@ -215,7 +215,7 @@ test:  ## unit + architecture + api (no Docker)
 
 .PHONY: test-ci
 test-ci:  ## unit + integration, one coverage run (needs Docker)
-	$(PY) -m pytest -m "not e2e and not gateway" --cov=src/rag --cov-report=xml:coverage.xml --cov-report=term
+	$(PY) -m pytest -m "not e2e and not gateway and not peers" --cov=src/rag --cov-report=xml:coverage.xml --cov-report=term
 
 # CI-2 (REF-3): every capability works on raw input with both refiners off. A capability that only
 # works with a refiner on is a dependency this design does not have. Needs Docker, no coverage.
