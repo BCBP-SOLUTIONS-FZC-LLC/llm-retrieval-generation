@@ -4,6 +4,7 @@
 #   - rerank goes to vLLM (Cohere v2 schema, /v2/rerank), rewritten to
 #     cross-encoder/ms-marco-MiniLM-L-6-v2 (a one-label cross-encoder, which vLLM can score);
 #   - draft, judge, extract and both refiners stay on the model stub (no chat model is loaded);
+#   - ocr is not routed here (no vision model is loaded); aigw.yaml carries the stand-in route;
 #   - /tokenize is not tested here: no generative model is served.
 # CPU only and small on purpose (laptop). Not a quality or speed test, and not Bedrock.
 apiVersion: gateway.networking.k8s.io/v1
