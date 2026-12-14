@@ -282,13 +282,15 @@ gateway-up:
 gateway-up-ollama:  ## the gateway over real local models (Ollama); pulls ~3 GB of models the first time
 	docker compose --profile gateway --profile ollama up -d --build model-stub ollama
 	docker compose --profile ollama run --rm ollama-pull
+	docker compose --profile vllm up -d --wait vllm-rerank
 	AIGW_CONFIG=aigw-ollama.yaml docker compose --profile gateway up -d --force-recreate agent-router
-	@echo "gateway on :1975 now answers chat and embeddings from Ollama (rerank stays on the stub)"
+	@echo "gateway on :1975 now answers chat and embeddings from Ollama and rerank from vLLM"
 	@echo "chat with them: make chat-up (http://localhost:3000)"
 
 .PHONY: ollama-down
 ollama-down:  ## stop Ollama and put the gateway back on the stub (models stay in the ollama_data volume)
 	docker compose --profile ollama stop ollama
+	docker compose --profile vllm stop vllm-rerank
 	docker compose --profile gateway up -d --force-recreate agent-router
 
 .PHONY: gateway-up-vllm

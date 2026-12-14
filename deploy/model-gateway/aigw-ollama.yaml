@@ -3,7 +3,8 @@
 #   - embed, draft, judge, extract, refine-query, refine-instruction go to Ollama, each class
 #     rewritten to a real model name (modelNameOverride on the route's backendRef), which is what a production
 #     route does when a task class is a virtual name for a Model Profile;
-#   - rerank still goes to the model stub (Ollama has no rerank API; see the plan in docs);
+#   - rerank goes to vLLM (cross-encoder/ms-marco-MiniLM-L-6-v2, Cohere v2 schema), because Ollama has no
+#     rerank API; `make gateway-up-ollama` starts the vllm-rerank container with it;
 #   - ocr is not routed here (no vision model is loaded); aigw.yaml carries the stand-in route;
 #   - /tokenize has no Ollama equivalent, so the client's over-estimate fallback answers.
 # Models: ollama-a (qwen2.5:1.5b) draft and the two refiners; ollama-b (llama3.2:1b) judge and
@@ -143,14 +144,26 @@ spec:
               name: x-ai-eg-model
               value: rerank
       backendRefs:
-        - name: stub-cohere
+        - name: vllm-rerank
+          modelNameOverride: cross-encoder/ms-marco-MiniLM-L-6-v2
       timeouts:
-        request: 30s
+        request: 60s
   llmRequestCosts:
     - metadataKey: llm_input_token
       type: InputToken
     - metadataKey: llm_output_token
       type: OutputToken
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: Backend
+metadata:
+  name: vllm-rerank
+  namespace: default
+spec:
+  endpoints:
+    - fqdn:
+        hostname: vllm-rerank
+        port: 8000
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: Backend
@@ -233,14 +246,14 @@ spec:
 apiVersion: aigateway.envoyproxy.io/v1beta1
 kind: AIServiceBackend
 metadata:
-  name: stub-cohere
+  name: vllm-rerank
   namespace: default
 spec:
   schema:
     name: Cohere
     version: v2
   backendRef:
-    name: model-stub
+    name: vllm-rerank
     kind: Backend
     group: gateway.envoyproxy.io
     namespace: default
