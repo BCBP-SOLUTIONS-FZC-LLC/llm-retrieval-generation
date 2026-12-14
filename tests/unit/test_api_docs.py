@@ -110,3 +110,19 @@ def test_a_401_the_app_really_answers_is_declared_as_a_problem(gen) -> None:  # 
     assert answer.headers["content-type"].split(";")[0] in declared
     schema = gen.openapi_doc()["components"]["schemas"]["Problem"]["properties"]
     assert set(answer.json()) <= set(schema)  # every member the app wrote is in the schema
+
+
+def test_the_docs_routes_answer_404_when_a_file_is_not_shipped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A packaged copy without ``api/`` or ``docs/swagger`` says so plainly."""
+    from rag.presentation import api_docs
+
+    monkeypatch.setattr(api_docs, "ASYNCAPI_SPEC", tmp_path / "asyncapi.yaml")
+    monkeypatch.setattr(api_docs, "ASYNCAPI_HTML", tmp_path / "asyncapi.html")
+    monkeypatch.setattr(api_docs, "SWAGGER_DIR", tmp_path)
+    client = TestClient(create_app(Settings(environment="test", enable_tracing=False)))
+    for path in ("/asyncapi.yaml", "/asyncapi", "/swagger/doc.json", "/swagger/doc.yaml"):
+        response = client.get(path)
+        assert response.status_code == 404, path
+        assert "is not available" in response.text

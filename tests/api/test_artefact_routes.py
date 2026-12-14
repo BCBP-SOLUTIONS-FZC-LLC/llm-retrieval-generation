@@ -171,3 +171,80 @@ def test_nul_and_out_of_range_numbers_are_400_before_the_use_case(
     assert response.status_code == 400
     assert response.json()["errorCode"] == "VALIDATION_FAILED"
     execute.assert_not_awaited()
+
+
+def _ok_client(settings: Settings, use_case: str, payload: Any) -> TestClient:
+    services = MagicMock()
+    getattr(services, use_case).execute = AsyncMock(return_value=payload)
+    app = create_app(settings)
+    app.dependency_overrides[get_generation] = lambda: services
+    return TestClient(app)
+
+
+def test_a_version_page_and_a_section_page_are_returned_as_the_use_case_gave_them(
+    settings: Settings,
+) -> None:
+    page = {"items": [], "total": 0, "limit": 100, "offset": 0}
+    for use_case, path in (
+        ("list_versions", f"{BASE}/versions"),
+        ("list_sections", f"{BASE}/sections"),
+    ):
+        response = _ok_client(settings, use_case, page).get(path, headers=HEADERS)
+        assert response.status_code == 200, response.text
+        assert response.json() == page
+
+
+def test_a_section_version_content_is_returned(settings: Settings) -> None:
+    content = {
+        "section_version_id": str(uuid4()),
+        "version_no": 1,
+        "origin": "generated",
+        "content_type": "text/markdown",
+        "content": "# Scope",
+        "retrieval_set_id": str(uuid4()),
+        "evidence_tier": "supported",
+    }
+    response = _ok_client(settings, "get_section_content", content).get(
+        f"{BASE}/sections/intro/versions/1/content", headers=HEADERS
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["content"] == "# Scope"
+
+
+def test_a_version_detail_is_returned(settings: Settings) -> None:
+    detail = {
+        "id": str(uuid4()),
+        "version_no": 2,
+        "origin": "generated",
+        "generation_run_id": str(uuid4()),
+        "evidence_tier": "supported",
+        "completeness": "complete",
+        "sections": [],
+        "model_profile_id": "draft",
+        "prompt_hash": "abc",
+        "domain_profile_version": "1",
+        "language_pack_version": "1",
+        "parser_version": "1",
+        "chunker_version": "1",
+        "instruction": None,
+        "instruction_refinement_id": None,
+        "review_context_read": False,
+        "review_context_ref": None,
+        "degradation_markers": [],
+        "delivery": "ready",
+        "eligibility": {
+            "state": "eligible",
+            "requested_mode": "standard",
+            "effective_mode": "standard",
+            "clamped": False,
+            "clamp_reason": None,
+            "profile_version": "1",
+        },
+        "superseded_by_section_edit": False,
+        "disclaimer_ref": None,
+    }
+    response = _ok_client(settings, "get_version", detail).get(
+        f"{BASE}/versions/2", headers=HEADERS
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["version_no"] == 2

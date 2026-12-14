@@ -91,3 +91,67 @@ async def test_main_dispatches_and_returns_64_on_bad_usage(
 
     assert await main(["retry-migration"]) == 64
     assert "usage" in capsys.readouterr().out
+
+
+class _Pools:
+    corpus = corpus_enum = generation_enum = object()
+
+    def __init__(self) -> None:
+        self.closed = False
+
+    async def close(self) -> None:
+        self.closed = True
+
+
+def _wire(monkeypatch: pytest.MonkeyPatch, pools: _Pools, outcome: int | Exception) -> list[tuple]:  # type: ignore[type-arg]
+    """Replace the pools, the use case and the tenant directory the CLI builds."""
+    from rag.infrastructure.sweeps import runner
+
+    calls: list[tuple] = []  # type: ignore[type-arg]
+
+    async def open_pools(settings: object) -> _Pools:
+        return pools
+
+    async def run_retry(use: object, directory: object, collection_id: UUID, ticket: str) -> int:
+        calls.append((collection_id, ticket))
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(runner, "open_pools", open_pools)
+    monkeypatch.setattr(rm, "run_retry", run_retry)
+    monkeypatch.setattr(rm, "PgTransactionRunner", lambda pool: object())
+    monkeypatch.setattr(rm, "RetryMigration", lambda *a: object())
+    monkeypatch.setattr(rm, "PgTenantDirectory", lambda *a: object())
+    return calls
+
+
+async def test_the_cli_prints_its_usage_and_exits_64_on_bad_arguments(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert await rm.retry_migration_cli(["--ticket", "OPS-1"], object()) == 64
+    assert rm.USAGE in capsys.readouterr().out
+
+
+async def test_the_cli_wires_the_pools_runs_the_retry_and_closes_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pools = _Pools()
+    calls = _wire(monkeypatch, pools, 0)
+    collection = uuid4()
+    code = await rm.retry_migration_cli(
+        ["--collection-id", str(collection), "--ticket", "OPS-1"], object()
+    )
+    assert code == 0 and calls == [(collection, "OPS-1")] and pools.closed
+
+
+async def test_the_cli_closes_its_pools_when_the_retry_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pools = _Pools()
+    _wire(monkeypatch, pools, RuntimeError("store down"))
+    with pytest.raises(RuntimeError, match="store down"):
+        await rm.retry_migration_cli(
+            ["--collection-id", str(uuid4()), "--ticket", "OPS-1"], object()
+        )
+    assert pools.closed
