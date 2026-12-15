@@ -10,9 +10,9 @@ from uuid import UUID
 from qdrant_client import AsyncQdrantClient, models
 from qdrant_client.http.exceptions import UnexpectedResponse
 
-from rag.corpusscope.errors import PhysicalCollectionMissing
-from rag.corpusscope.filters import _match, count_filter, search_filter
-from rag.corpusscope.token import ScopeToken
+from .errors import PhysicalCollectionMissing
+from .filters import _match, count_filter, search_filter
+from .token import ScopeToken
 
 
 @dataclass(frozen=True, slots=True)

@@ -33,6 +33,10 @@ GATEWAY_URL_HOMES = (
 Sources = dict[str, str]
 """Dotted module name -> source text."""
 
+PACKAGES: set[str] = set()
+"""Dotted names of the modules that are an ``__init__.py``: a relative import in one resolves
+against the package itself, one level lower than in a plain module."""
+
 
 def load_sources() -> Sources:
     """Every module under ``src/rag``, keyed by dotted name."""
@@ -41,6 +45,7 @@ def load_sources() -> Sources:
         parts = list(path.relative_to(SRC).with_suffix("").parts)
         if parts[-1] == "__init__":
             parts.pop()
+            PACKAGES.add(".".join(parts))
         out[".".join(parts)] = path.read_text(encoding="utf-8")
     return out
 
@@ -52,7 +57,8 @@ def imports(module: str, source: str) -> Iterator[str]:
             yield from (alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
             if node.level:
-                base = module.split(".")[: -node.level]
+                parts = module.split(".")
+                base = parts[: len(parts) - node.level + (module in PACKAGES)]
                 yield ".".join([*base, *([node.module] if node.module else [])])
             elif node.module:
                 yield node.module

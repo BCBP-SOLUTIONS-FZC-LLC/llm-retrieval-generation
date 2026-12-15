@@ -13,14 +13,14 @@ from decimal import Decimal
 from typing import TypeVar
 from uuid import UUID
 
-from rag.corpusscope.errors import (
+from .errors import (
     ScopeError,
     ScopeLevelInsufficient,
     ScopeNotFound,
     ScopeStoreUnavailable,
     TenderAccessUnavailable,
 )
-from rag.corpusscope.model import (
+from .model import (
     PLATFORM,
     STATUS_ACTIVE,
     TYPE_REFERENCE,
@@ -31,8 +31,8 @@ from rag.corpusscope.model import (
     Principal,
     ScopeRequest,
 )
-from rag.corpusscope.ports import CollectionStore, GrantProjector, ScopeCache, TenderAccess
-from rag.corpusscope.token import ScopedCollection, ScopeToken
+from .ports import CollectionStore, GrantProjector, ScopeCache, TenderAccess
+from .token import ScopedCollection, ScopeToken
 
 T = TypeVar("T")
 

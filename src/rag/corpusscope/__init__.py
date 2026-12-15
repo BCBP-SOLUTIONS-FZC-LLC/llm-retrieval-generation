@@ -3,7 +3,7 @@
 Vendored library: depends on the standard library, ``pydantic`` and ``qdrant_client`` only.
 """
 
-from rag.corpusscope.errors import (
+from .errors import (
     FilterError,
     PhysicalCollectionMissing,
     ScopeError,
@@ -14,13 +14,13 @@ from rag.corpusscope.errors import (
     TenderAccessRefused,
     TenderAccessUnavailable,
 )
-from rag.corpusscope.filters import (
+from .filters import (
     count_filter,
     delete_filter,
     scroll_filter,
     search_filter,
 )
-from rag.corpusscope.model import (
+from .model import (
     PLATFORM,
     REFERENCE,
     TENANT_WIDE,
@@ -29,10 +29,10 @@ from rag.corpusscope.model import (
     Principal,
     ScopeRequest,
 )
-from rag.corpusscope.ports import CollectionStore, GrantProjector, ScopeCache, TenderAccess
-from rag.corpusscope.qdrant import DenseHit, QdrantScopedReader
-from rag.corpusscope.resolver import ScopeResolver
-from rag.corpusscope.token import ScopedCollection, ScopeToken
+from .ports import CollectionStore, GrantProjector, ScopeCache, TenderAccess
+from .qdrant import DenseHit, QdrantScopedReader
+from .resolver import ScopeResolver
+from .token import ScopedCollection, ScopeToken
 
 __all__ = [
     "PLATFORM",

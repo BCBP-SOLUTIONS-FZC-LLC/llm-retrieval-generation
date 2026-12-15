@@ -1,6 +1,6 @@
 {
   "catalogue_version": 1,
-  "note": "LOCAL profile, interim values. The model choice is PROPOSED, not decided (LLD OQ-128): the owner and the Lead decide it, and the Gateway owner holds the real catalogue. The production profile is pending the HLD D-5 evaluation (HLD D-5 names gte-large-en-v1.5 for embedding and bge-reranker-v2-m3 for rerank); it will need its own record with dimension, query and document instructions, max input tokens, expected model name and model digest, and the TL signs it. model_digest is Ollama's digest of nomic-embed-text:latest from /api/tags on the development machine; the Gateway reply carries the model name only, so the production check needs the Gateway to expose a digest.",
+  "note": "LOCAL profile, interim values. The model choice is PROPOSED, not decided (LLD OQ-128): the owner and the Lead decide it, and the Gateway owner holds the real catalogue. The production profile is pending the HLD D-5 evaluation (HLD D-5 names gte-large-en-v1.5 for embedding and bge-reranker-v2-m3 for rerank); it will need its own record with dimension, query and document instructions, max input tokens, expected model name, model digest and tokenizer, and the TL signs it. tokenizer is the family Ollama reports for the model (tokenizer.ggml.model); the vocabulary revision is not in that source. model_digest is Ollama's digest of nomic-embed-text:latest from /api/tags on the development machine; the Gateway reply carries the model name only, so the production check needs the Gateway to expose a digest.",
   "profiles": [
     {
       "profile_id": "en-nomic-embed-text",
@@ -9,6 +9,7 @@
       "language": "en",
       "expected_model": "nomic-embed-text",
       "model_digest": "0a109f422b47e3a30ba2b10eca18548e944e8a23073ee3f3e947efcf3c45e59f",
+      "tokenizer": "bert",
       "dimension": 768,
       "distance": "cosine",
       "normalised": true,

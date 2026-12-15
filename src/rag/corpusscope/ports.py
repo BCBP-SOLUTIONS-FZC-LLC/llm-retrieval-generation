@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from rag.corpusscope.model import CollectionRow, Level
+from .model import CollectionRow, Level
 
 
 class CollectionStore(Protocol):
