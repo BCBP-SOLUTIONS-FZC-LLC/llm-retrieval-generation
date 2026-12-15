@@ -36,6 +36,11 @@ class EmbeddingProfile:
     document_instruction: str
     instruction_mode: str
     status: str = "proposed"
+    model_digest: str | None = None
+    """The model's content digest where a real source gives one (OQ-128). The backend's own value
+    (Ollama's ``/api/tags`` digest today), not the Gateway's: its reply carries the model name
+    only. ``None`` means no source yet; the C-I4 fingerprint check that would compare it is not
+    built (LLD §4.7.3)."""
 
     def __post_init__(self) -> None:
         """Refuse a record that cannot work; the catalogue load fails loudly on it."""
@@ -51,6 +56,8 @@ class EmbeddingProfile:
             raise ProfileError(f"{self.ref}: instruction_mode {self.instruction_mode!r} is invalid")
         if self.status not in STATUSES:
             raise ProfileError(f"{self.ref}: status {self.status!r} is invalid")
+        if self.model_digest is not None and not self.model_digest.strip():
+            raise ProfileError(f"{self.ref}: model_digest is empty (leave it out for none)")
 
     @property
     def ref(self) -> str:
