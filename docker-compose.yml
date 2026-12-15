@@ -296,10 +296,10 @@ services:
       retries: 40
       start_period: 10s
 
-  # --- iam-org-membership @ 4d53237 (image :main) -------------------------------------------------
+  # --- iam-org-membership @ d29eb10 (image :main) -------------------------------------------------
   peer-org-membership:
     <<: *peer
-    image: ghcr.io/bcbp-solutions-fzc-llc/iam-org-membership@sha256:5567fb7c3da5ae7ed44c3f93fc57f3348c62fa5e7dc7bdecc290926a9ba4996d
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-org-membership@sha256:762024ec593372dbc5a570f7cc9937375d7737ee3a9461f41d3888605cd6dae1
     ports: ["${RG_PEER_ORG_MEMBERSHIP_PORT:-18081}:8080"]
     environment:
       APP_ENV: dev
@@ -347,10 +347,10 @@ services:
       peer-floci: {condition: service_healthy}
       peer-catalog-admin: {condition: service_started}
 
-  # --- iam-tender-acl @ ca96b94 (image :main) -----------------------------------------------------
+  # --- iam-tender-acl @ 68ece9d (image :main) -----------------------------------------------------
   peer-tender-acl:
     <<: *peer
-    image: ghcr.io/bcbp-solutions-fzc-llc/iam-tender-acl@sha256:bdcdca1a5f781c49b82e4922cbad5cb4d4c48c6507a995381fa15aa3b3213d3f
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-tender-acl@sha256:db3744f2a06b0a1336635370198da56e02204c98a111dcacb9ded660b15c6927
     ports: ["${RG_PEER_TENDER_ACL_PORT:-18082}:8080"]
     environment:
       HTTP_PORT: "8080"
@@ -385,10 +385,10 @@ services:
       peer-catalog-admin: {condition: service_started}
       peer-org-membership: {condition: service_started}
 
-  # --- iam-user-profile @ 9de2af1 (image :main) ---------------------------------------------------
+  # --- iam-user-profile @ 64af749 (image :main) ---------------------------------------------------
   peer-user-profile:
     <<: *peer
-    image: ghcr.io/bcbp-solutions-fzc-llc/iam-user-profile@sha256:391cad84f1734f869c8a72bc39829fe166eabf21eeffd5aca69cfcbe32d17b93
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-user-profile@sha256:c7ec815268813b961739d059bcb2dc5ff0053b7820fd10762d71f2ca5dd19e40
     ports: ["${RG_PEER_USER_PROFILE_PORT:-18083}:8080"]
     environment:
       APP_ENV: dev
@@ -440,10 +440,10 @@ services:
       peer-valkey: {condition: service_healthy}
       peer-floci: {condition: service_healthy}
 
-  # --- commercial-entitlements @ 6ec122c (image :main; repo commercial-entitlements-service) -------
+  # --- commercial-entitlements @ 9673d55 (image :main; repo commercial-entitlements-service) -------
   peer-entitlements:
     <<: *peer
-    image: ghcr.io/bcbp-solutions-fzc-llc/commercial-entitlements@sha256:9956037614e6c940f7f0259d91e8dca52eaddafb67694be7ffacd1f95532a644
+    image: ghcr.io/bcbp-solutions-fzc-llc/commercial-entitlements@sha256:1aef9368bcb04e59bc1ada8f81b1cbaf179702c9d9c1258959b4706f9c887e6d
     ports: ["${RG_PEER_ENTITLEMENTS_PORT:-18084}:8080"]
     environment:
       APP_ENV: dev
@@ -486,10 +486,10 @@ services:
       peer-floci: {condition: service_healthy}
       peer-org-membership: {condition: service_started}
 
-  # --- iam-catalog-admin @ 5db53b6 (image :main); migrates itself on start -----------------------
+  # --- iam-catalog-admin @ 6d8a202 (image :main); migrates itself on start -----------------------
   peer-catalog-admin:
     <<: *peer
-    image: ghcr.io/bcbp-solutions-fzc-llc/iam-catalog-admin@sha256:61a61108b750a9d28106a9644239728cd9893e085746f245237c726ea084c39c
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-catalog-admin@sha256:b78ede33e727a25cd858842685499eab35152eed57b079c7f7e0e5bf4c5acf54
     ports: ["${RG_PEER_CATALOG_ADMIN_PORT:-18086}:8080"]
     environment:
       APP_ENV: dev
@@ -519,11 +519,11 @@ services:
       peer-valkey: {condition: service_healthy}
       peer-floci: {condition: service_healthy}
 
-  # --- commercial-usage-metering @ d7f4388 (image :main) ------------------------------------------
+  # --- commercial-usage-metering @ 18fd5eb (image :main) ------------------------------------------
   # Migrations are a one-shot (/migrate in the same image; its README: `make migrate`).
   peer-usage-migrate:
     <<: *peer
-    image: &usage-image ghcr.io/bcbp-solutions-fzc-llc/commercial-usage-metering@sha256:80a2b40d7034cd05ba189400ce5a811bfc1d0f696c34c8b104a5916b931faeff
+    image: &usage-image ghcr.io/bcbp-solutions-fzc-llc/commercial-usage-metering@sha256:28bb511772ed5d5e22fb51ce18e9af74cc2e3a7509f70a4e4e18979482d597d9
     entrypoint: ["/migrate"]
     environment:
       APP_ENV: dev
@@ -540,9 +540,8 @@ services:
       SERVICE_NAME: commercial-usage-metering
       # FINDING: with AUDIT_LOG_BASE_URL unset the server panics at start (nil *audit.Client in the AL-5
       # admission Probe, platform-audit v0.1.2 client.go:312) although its code comment says "reports
-      # admitted". iam-audit-log is not part of this stack: the name does not resolve, so audit delivery
-      # fails harmlessly (entries wait in pending_audit_entries) and the probe only logs a warning.
-      AUDIT_LOG_BASE_URL: http://iam-audit-log:8080
+      # admitted". It points at the real iam-audit-log of this stack (peer-audit-log).
+      AUDIT_LOG_BASE_URL: http://peer-audit-log:8080
       HTTP_PORT: "8080"
       METRICS_PORT: "9090"
       DATABASE_URL: postgres://usage_app:devpassword@peer-postgres:5432/usage?sslmode=disable
@@ -598,6 +597,118 @@ services:
       - ./deploy/peers/stream-gateway/mesh-proxy.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
       - peer-stream-gateway
+
+  # --- iam-audit-log @ 33725fe (image :main; the server binary only, no reconciler) ----------------
+  # Its own floci (its init script is not re-runnable and creates the 14 consumed topics itself), and a
+  # database `audit` on peer-postgres. The peers publish to peer-floci, so their events do not reach this
+  # floci: what this gives the stack is the real AL-5/AL-6 direct-write API and the readiness probe.
+  peer-audit-floci:
+    profiles: ["peers"]
+    image: floci/floci@sha256:fe5679d0dbc263b0084954366a59a05dbb59757b0b36f89c936d9e72f3cd2f9e   # 2.6.0-compat
+    ports: ["${RG_PEER_AUDIT_FLOCI_PORT:-18567}:4566"]
+    environment:
+      FLOCI_DEFAULT_REGION: ap-south-1
+      FLOCI_DEFAULT_ACCOUNT_ID: "000000000000"
+      FLOCI_HOSTNAME: peer-audit-floci
+      FLOCI_INIT_HOOKS_TIMEOUT_SECONDS: "300"
+    volumes:
+      - ./deploy/peers/vendor/iam-audit-log/scripts/init-floci.sh:/etc/floci/init/ready.d/init-floci.sh:ro
+    healthcheck:
+      # The last resource the init script creates.
+      test: ["CMD", "aws", "--region", "ap-south-1", "glue", "get-registry", "--registry-id", "RegistryName=iam-serviceaccount-events"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+      start_period: 5s
+
+  peer-audit-log:
+    <<: *peer
+    image: ghcr.io/bcbp-solutions-fzc-llc/iam-audit-log@sha256:7bc06bf6651b6ddee734e390608e7fdaed67c6a97bdacb653454d6698b493cb0
+    ports: ["${RG_PEER_AUDIT_LOG_PORT:-18090}:8080"]
+    environment:
+      SERVICE_NAME: "iam-audit-log"
+      APP_ENV: "dev"
+      OBSERVABILITY_DOMAIN: "iam"
+      APP_PORT: "8080"
+      METRICS_PORT: "9090"
+      DATABASE_URL: "postgres://postgres:devpassword@peer-postgres:5432/audit?sslmode=disable"
+      DB_APP_ROLE: "audit_app"
+      MIGRATION_DATABASE_URL: "postgres://postgres:devpassword@peer-postgres:5432/audit?sslmode=disable"
+      RECONCILER_DATABASE_URL: "postgres://postgres:devpassword@peer-postgres:5432/audit?sslmode=disable"
+      DB_RECONCILER_ROLE: "audit_reconciler"
+      PG_MAX_CONNS: "20"
+      PG_MIN_CONNS: "0"
+      PG_SLOW_QUERY_THRESHOLD: "200ms"
+      PG_BOUNCER_MODE: "false"
+      AWS_REGION: "ap-south-1"
+      AWS_ACCESS_KEY_ID: "test"
+      AWS_SECRET_ACCESS_KEY: "test"
+      AWS_ENDPOINT_URL: "http://peer-audit-floci:4566"
+      AUTH_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/auth-audit-q"
+      USER_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/user-audit-q"
+      MEMBERSHIP_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/membership-audit-q"
+      TENANT_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/tenant-audit-q"
+      DELEGATION_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/delegation-audit-q"
+      SERVICEACCOUNT_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/serviceaccount-audit-q"
+      TENDER_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/tender-audit-q"
+      BILLING_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/billing-audit-q"
+      USAGE_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/usage-audit-q"
+      ENTITLEMENT_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/entitlement-audit-q"
+      WF_WORKFLOW_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/wf-workflow-audit-q"
+      WF_TEMPLATE_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/wf-template-audit-q"
+      LLM_GENERATION_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/llm-generation-audit-q"
+      LLM_INDEX_AUDIT_QUEUE_URL: "http://peer-audit-floci:4566/000000000000/llm-index-audit-q"
+      SQS_MAX_RECEIVE_COUNT: "5"
+      SQS_VISIBILITY_TIMEOUT: "30s"
+      SQS_CONCURRENCY: "4"
+      SQS_HANDLER_TIMEOUT: "20s"
+      SQS_DRAIN_TIMEOUT: "15s"
+      GLUE_REGISTRY_REGION: "ap-south-1"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "none"
+      OTEL_EXPORTER_OTLP_INSECURE: "true"
+      OTEL_PROPAGATOR_BAGGAGE: "false"
+      OTEL_TRACES_IGNORE_REMOTE_PARENT_SAMPLED: "false"
+      LOG_LEVEL: "info"
+      LOG_SAMPLING: "false"
+      AUDIT_ARCHIVE_BUCKET: "iam-audit-archive"
+      AUDIT_ARCHIVE_KMS_KEY: "alias/iam-audit-archive"
+      AUDIT_ARCHIVE_OBJECT_LOCK_MODE: "COMPLIANCE"
+      AUDIT_HOT_WINDOW_DAYS: "90"
+      AUDIT_PRECREATE_MONTHS: "3"
+      AUDIT_WRITABLE_TRAILING_MONTHS: "3"
+      AUDIT_DEFAULT_QUERY_WINDOW_DAYS: "365"
+      MAX_INGEST_BATCH: "500"
+      MAX_METADATA_BYTES: "8192"
+      EXPORT_SIGNED_URL_TTL: "168h"
+      INGEST_BATCH_RATE_LIMIT_RPS: "10"
+      INGEST_BATCH_RATE_LIMIT_BURST: "20"
+      ARCHIVE_SYNC_MAX_ROWS: "10000"
+      ARCHIVE_SYNC_MAX_BYTES: "52428800"
+      ARCHIVE_READ_CONCURRENCY: "2"
+      EXPORT_DOWNLOAD_URL_TTL: "15m"
+      EXPORT_RATE_LIMIT_PER_MINUTE: "10"
+      EXPORT_RATE_LIMIT_BURST: "5"
+      EXPORT_POLL_INTERVAL: "5s"
+      EXPORT_JOB_LEASE: "15m"
+      OPS_STATS_INTERVAL: "60s"
+      OPS_ARCHIVE_STALL_GRACE: "48h"
+      OPS_REDACTION_PENDING_AGE: "15m"
+      CATALOG_BASE_URL: "http://localhost:8081"
+      CATALOG_PLANS_POLL_INTERVAL: "600s"
+      CATALOG_PLANS_POLL_TIMEOUT: "3s"
+      RECONCILER_TIMEOUT: "30m"
+      PROCESSED_EVENTS_TTL_DAYS: "8"
+      PROCESSED_EVENTS_PRUNE_BATCH: "10000"
+      REDACTION_RETRY_MIN_AGE: "5m"
+      REDACTION_RETRY_BATCH: "500"
+      REDACTION_SWEEP_WINDOW: "2160h"
+      ARCHIVE_PART_MAX_ROWS: "50000"
+      DOCS_ENABLED: "false"
+      DOCS_AUTH_TOKEN: ""
+      SHUTDOWN_DRAIN: "0"
+    depends_on:
+      peer-postgres: {condition: service_healthy}
+      peer-audit-floci: {condition: service_healthy}
 
 volumes:
   postgres_data:

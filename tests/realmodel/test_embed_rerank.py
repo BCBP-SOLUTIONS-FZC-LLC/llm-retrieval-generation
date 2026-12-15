@@ -10,11 +10,6 @@ from rag.infrastructure.gateway.client import HttpModelGateway
 
 from .conftest import BACKEND, CTX
 
-# the ollama config keeps rerank on the model stub (aigw-ollama.yaml), so there is no real model
-needs_vllm_rerank = pytest.mark.skipif(
-    BACKEND == "ollama", reason="rerank is on the stub in the ollama config; use gateway-up-vllm"
-)
-
 QUERY = "payment terms of the contract"
 PASSAGES = [
     "Payment is due within thirty days of the invoice date.",
@@ -50,7 +45,6 @@ async def test_embed_is_semantic_not_constant(gw: HttpModelGateway) -> None:
     assert _cos(near_a, near_b) > _cos(near_a, far)
 
 
-@needs_vllm_rerank
 async def test_rerank_orders_relevant_above_irrelevant_and_keeps_input_order(
     gw: HttpModelGateway,
 ) -> None:
@@ -60,7 +54,6 @@ async def test_rerank_orders_relevant_above_irrelevant_and_keeps_input_order(
     assert min(scores[0], scores[2]) > scores[1]  # scores[i] belongs to PASSAGES[i]
 
 
-@needs_vllm_rerank
 async def test_rerank_scale_is_what_the_client_passes_through(gw: HttpModelGateway) -> None:
     """The client does no rescaling; record the scale the backend really uses (OQ-93).
 
@@ -71,18 +64,16 @@ async def test_rerank_scale_is_what_the_client_passes_through(gw: HttpModelGatew
     scores = await gw.rerank(QUERY, PASSAGES, ctx=CTX, deadline_seconds=30)
     print(f"rerank scores: {scores}")  # noqa: T201  (shown with -s)
     assert max(scores) - min(scores) > 0.01
-    if BACKEND == "vllm":  # MiniLM cross-encoder through vLLM: raw logits, not 0-1 (OQ-93)
+    # MiniLM cross-encoder on vLLM (both backends rerank there): raw logits, not 0-1 (OQ-93)
+    if BACKEND in ("vllm", "ollama"):
         assert any(not 0.0 <= s <= 1.0 for s in scores), scores
 
 
-@needs_vllm_rerank
 async def test_rerank_single_passage_is_scored(gw: HttpModelGateway) -> None:
     scores = await gw.rerank(QUERY, [PASSAGES[0]], ctx=CTX, deadline_seconds=30)
     assert len(scores) == 1
 
 
-@needs_vllm_rerank
-@needs_vllm_rerank
 @pytest.mark.parametrize("n", [1, 5])
 async def test_rerank_returns_one_score_per_passage(gw: HttpModelGateway, n: int) -> None:
     passages = [f"passage number {i} about delivery schedules" for i in range(n)]

@@ -14,8 +14,8 @@ from uuid import UUID
 
 from qdrant_client import models
 
-from rag.corpusscope.errors import FilterError
-from rag.corpusscope.token import ScopedCollection, ScopeToken
+from .errors import FilterError
+from .token import ScopedCollection, ScopeToken
 
 _violation_hook: Callable[[str], None] | None = None
 

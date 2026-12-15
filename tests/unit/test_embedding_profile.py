@@ -57,6 +57,30 @@ def test_a_bad_record_fails_the_load_loudly(tmp_path: Path, over: dict[str, obje
         JsonProfileCatalogue.load("en-nomic-embed-text@1", _file(tmp_path, _record(**over)))
 
 
+def test_model_digest_is_optional_and_never_blank(tmp_path: Path) -> None:
+    shipped = JsonProfileCatalogue.load("en-nomic-embed-text@1").get("en-nomic-embed-text@1")
+    assert shipped is not None and shipped.model_digest is not None
+    assert shipped.model_digest.startswith("0a109f422b47e3a3")  # Ollama /api/tags, 64 hex
+    record = {k: v for k, v in _record().items() if k != "model_digest"}
+    cat = JsonProfileCatalogue.load("en-nomic-embed-text@1", _file(tmp_path, record))
+    assert cat.get("en-nomic-embed-text@1") is not None
+    assert cat.get("en-nomic-embed-text@1").model_digest is None  # type: ignore[union-attr]
+    with pytest.raises(ProfileError, match="model_digest"):
+        JsonProfileCatalogue.load(
+            "en-nomic-embed-text@1", _file(tmp_path, _record(model_digest=" "))
+        )
+
+
+def test_tokenizer_is_optional_and_never_blank(tmp_path: Path) -> None:
+    shipped = JsonProfileCatalogue.load("en-nomic-embed-text@1").get("en-nomic-embed-text@1")
+    assert shipped is not None and shipped.tokenizer == "bert"  # Ollama tokenizer.ggml.model
+    record = {k: v for k, v in _record().items() if k != "tokenizer"}
+    cat = JsonProfileCatalogue.load("en-nomic-embed-text@1", _file(tmp_path, record))
+    assert cat.get("en-nomic-embed-text@1").tokenizer is None  # type: ignore[union-attr]
+    with pytest.raises(ProfileError, match="tokenizer"):
+        JsonProfileCatalogue.load("en-nomic-embed-text@1", _file(tmp_path, _record(tokenizer=" ")))
+
+
 def test_the_file_must_be_readable_json_with_unique_refs(tmp_path: Path) -> None:
     with pytest.raises(ProfileError, match="duplicate"):
         JsonProfileCatalogue.load("en-nomic-embed-text@1", _file(tmp_path, _record(), _record()))

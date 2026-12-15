@@ -10,6 +10,9 @@ for p in "org_membership:iam-org-membership" "user_profile:iam-user-profile" \
   psql -d postgres -c "CREATE DATABASE $db"
   psql -d "$db" -f "/peers/vendor/$repo/scripts/init-db.sql"
 done
+# iam-audit-log has no init-db.sql: its migrations create audit_app, audit_reconciler and audit_migrator
+# (as NOLOGIN when missing); the server connects as the superuser and sets the role (DB_APP_ROLE).
+psql -d postgres -c "CREATE DATABASE audit"
 # iam-tender-acl has no init-db.sql: its compose makes tender_acl the POSTGRES_USER (a superuser)
 # and owner of the database; its migration creates tender_acl_app and tender_acl_audit_drainer.
 psql -d postgres -c "CREATE ROLE tender_acl LOGIN SUPERUSER PASSWORD 'tender_acl'"

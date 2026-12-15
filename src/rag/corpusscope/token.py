@@ -10,8 +10,8 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from rag.corpusscope.errors import FilterError, ScopeError, ScopeExpired
-from rag.corpusscope.model import (
+from .errors import FilterError, ScopeError, ScopeExpired
+from .model import (
     PLATFORM,
     REFERENCE,
     TENANT_WIDE,

@@ -14,6 +14,14 @@
       "type": "string",
       "format": "uuid"
     },
+    "tenant_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "invited_by": {
+      "type": "string",
+      "format": "uuid"
+    },
     "email": {
       "type": "string",
       "format": "email"

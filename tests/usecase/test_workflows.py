@@ -851,6 +851,41 @@ async def test_w8_restarts_under_the_same_id_from_the_run_input_and_audits_with_
     assert entry.draft.actor_id == USER
 
 
+async def test_w8_a_run_with_no_workflow_to_restart_is_a_409() -> None:
+    r = WfRig()
+    _, run, _ = seed_document(r.world)
+    run.workflow_id = None
+    await raises(
+        r.rematerialise.execute(OPERATOR, run.id, "OPS-1", None), ErrorCode.WORKFLOW_STATE_CONFLICT
+    )
+    assert r.workflows.starts == [] and r.world.audit.entries == []
+
+
+async def test_w8_without_an_engine_is_a_503_and_nothing_is_audited() -> None:
+    r = WfRig()
+    _, run, _ = seed_document(r.world)
+    r.workflows.available = False
+    await raises(
+        r.rematerialise.execute(OPERATOR, run.id, "OPS-1", None),
+        ErrorCode.WORKFLOW_ENGINE_UNAVAILABLE,
+    )
+    assert r.workflows.starts == [] and r.world.audit.entries == []
+
+
+async def test_w8_a_failed_access_record_is_loud_after_the_workflow_started() -> None:
+    """The workflow is already running: the failure surfaces, and nothing retries the start."""
+    r = WfRig()
+    _, run, _ = seed_document(r.world)
+
+    async def broken(tx: object, draft: object) -> None:
+        raise RuntimeError("chain unavailable")
+
+    r.rematerialise._audit = broken  # type: ignore[assignment]  # noqa: SLF001
+    with pytest.raises(RuntimeError, match="chain unavailable"):
+        await r.rematerialise.execute(OPERATOR, run.id, "OPS-1", None)
+    assert len(r.workflows.starts) == 1
+
+
 async def test_w8_a_live_workflow_is_a_409_and_nothing_is_audited() -> None:
     r = WfRig()
     _, run, _ = seed_document(r.world)

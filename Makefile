@@ -215,7 +215,7 @@ test:  ## unit + architecture + api (no Docker)
 
 .PHONY: test-ci
 test-ci:  ## unit + integration, one coverage run (needs Docker)
-	$(PY) -m pytest -m "not e2e and not gateway" --cov=src/rag --cov-report=xml:coverage.xml --cov-report=term
+	$(PY) -m pytest -m "not e2e and not gateway and not peers" --cov=src/rag --cov-report=xml:coverage.xml --cov-report=term
 
 # CI-2 (REF-3): every capability works on raw input with both refiners off. A capability that only
 # works with a refiner on is a dependency this design does not have. Needs Docker, no coverage.
@@ -282,13 +282,15 @@ gateway-up:
 gateway-up-ollama:  ## the gateway over real local models (Ollama); pulls ~3 GB of models the first time
 	docker compose --profile gateway --profile ollama up -d --build model-stub ollama
 	docker compose --profile ollama run --rm ollama-pull
+	docker compose --profile vllm up -d --wait vllm-rerank
 	AIGW_CONFIG=aigw-ollama.yaml docker compose --profile gateway up -d --force-recreate agent-router
-	@echo "gateway on :1975 now answers chat and embeddings from Ollama (rerank stays on the stub)"
+	@echo "gateway on :1975 now answers chat and embeddings from Ollama and rerank from vLLM"
 	@echo "chat with them: make chat-up (http://localhost:3000)"
 
 .PHONY: ollama-down
 ollama-down:  ## stop Ollama and put the gateway back on the stub (models stay in the ollama_data volume)
 	docker compose --profile ollama stop ollama
+	docker compose --profile vllm stop vllm-rerank
 	docker compose --profile gateway up -d --force-recreate agent-router
 
 .PHONY: gateway-up-vllm

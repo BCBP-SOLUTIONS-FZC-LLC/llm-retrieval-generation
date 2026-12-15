@@ -1,10 +1,10 @@
 # Local infrastructure for commercial-usage-metering.
 #
-#   make docker-up    postgres + pgbouncer + valkey + floci
+#   make docker-up    postgres + pgbouncer + valkey + floci + floci-ui
 #   docker compose up app   (also builds the image; needs GO_PRIVATE_TOKEN)
 #
 # Host ports are offset so this runs alongside IAM and Entitlements:
-#   pgbouncer 5436, postgres 5437, valkey 6385, floci 4571, app 8083/9093.
+#   pgbouncer 5436, postgres 5437, valkey 6385, floci 4571, floci-ui 4506, app 8083/9093.
 # No local rate-limit Valkey (LLD §18.3): leave APICOUNT_VALKEY_URL unset and the
 # worker's ceiling check reports result=error (no mismatch).
 services:
@@ -46,7 +46,7 @@ services:
     # the host instead: curl -s localhost:8083/livez
 
   postgres:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: devpassword
@@ -54,7 +54,9 @@ services:
     ports:
       - "5437:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # Postgres 18+ keeps PGDATA under /var/lib/postgresql/<major>/docker: mount the parent.
+      # A volume made by an older major (17 or below) cannot be reused: `docker compose down -v` first (this drops the local data).
+      - postgres_data:/var/lib/postgresql
       - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d usage"]
@@ -64,7 +66,7 @@ services:
 
   # Transaction pooling, as in AWS (pgcommon applies timeouts with SET LOCAL).
   pgbouncer:
-    image: edoburu/pgbouncer:latest
+    image: edoburu/pgbouncer:v1.26.1-p0
     ports:
       - "5436:5432"
     environment:
@@ -90,7 +92,7 @@ services:
 
   # The service's own cache (LLD §6).
   valkey:
-    image: valkey/valkey:8-alpine
+    image: valkey/valkey:9.2-alpine
     ports:
       - "6385:6379"
     healthcheck:
@@ -100,7 +102,7 @@ services:
       retries: 10
 
   floci:
-    image: floci/floci:2.1.0-compat
+    image: floci/floci:2.6.0-compat
     ports:
       - "4571:4566"
     environment:
@@ -118,6 +120,22 @@ services:
       timeout: 5s
       retries: 24
       start_period: 15s
+
+  # Web console for floci: browse SNS / SQS / Glue at http://localhost:4506 (message counts live).
+  floci-ui:
+    image: floci/floci-ui:0.9.0
+    ports:
+      - "4506:4500"   # 4500-4505 are other stacks' floci-ui
+    environment:
+      AWS_REGION: ap-south-1
+      AWS_ACCESS_KEY_ID: test
+      AWS_SECRET_ACCESS_KEY: test
+      AWS_ENDPOINT_URL: http://floci:4566
+      FLOCI_ENDPOINT: http://floci:4566   # the console's own connectivity probe reads this one
+      PORT: "4500"
+    depends_on:
+      floci:
+        condition: service_healthy
 
 secrets:
   go_private_token:

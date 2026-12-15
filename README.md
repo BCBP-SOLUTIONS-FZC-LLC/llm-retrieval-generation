@@ -225,7 +225,7 @@ Then set `CORPUS_DATABASE_URL`, `GENERATION_DATABASE_URL`, `CORPUS_MIGRATION_DAT
 | `make sweeps` | Run the sweep runner locally |
 | `make events-peek` | Print the events waiting in the dev probe queue |
 | `make gateway-up` / `gateway-down` | Start / stop the model gateway (Agent Router, pinned image) in front of a model stub (opt-in) |
-| `make gateway-up-ollama` / `ollama-down` | Put real local models behind the gateway: Ollama (`alpine/ollama`) serves `embed`, `draft`, `judge`, `extract` and both refiners (`qwen2.5:1.5b`, `llama3.2:1b`, `nomic-embed-text`); `rerank` stays on the stub. The first run pulls about 2.5 GB. `make test-gateway` needs the stub config, so run `ollama-down` first |
+| `make gateway-up-ollama` / `ollama-down` | Put real local models behind the gateway: Ollama (`alpine/ollama`) serves `embed`, `draft`, `judge`, `extract` and both refiners (`qwen2.5:1.5b`, `llama3.2:1b`, `nomic-embed-text`); `rerank` goes to the vLLM cross-encoder (`vllm-rerank`, started by the same target). The first run pulls about 2.5 GB, plus the 90 MB rerank model. `make test-gateway` needs the stub config, so run `ollama-down` first |
 | `make gateway-up-vllm` / `vllm-down` | Put `embed` and `rerank` on vLLM (CPU image, `BAAI/bge-small-en-v1.5` and `cross-encoder/ms-marco-MiniLM-L-6-v2`) behind the gateway, config `deploy/model-gateway/aigw-vllm.yaml`; the other classes stay on the stub. Tests the self-hosted contract (LLD OQ-93). Measured at about 2.6 GB for the two containers, so stop Ollama first on a 4 GB Docker VM; `vllm-down` returns the gateway to the stub |
 | `make chat-up` / `chat-down` | Start / stop Open WebUI (`ghcr.io/open-webui/open-webui:v0.6.43`) wired to the gateway; needs `gateway-up`; the first pull is several GB |
 | `make test-gateway` | Our gateway client against that gateway: contract tests (needs `gateway-up`) |
@@ -281,7 +281,7 @@ Troubleshooting: count stays 0 → `EVENTS_ENABLED` is still false or the app wa
 
 ## Testing
 
-2,938 tests in `make ci` (unit and integration), 70 e2e, 14 against a live gateway, 53 against the real peer containers (`make test-peers`, outside `make ci`); coverage 98% for unit + integration.
+3,054 tests in `make ci` (unit and integration), 70 e2e, 14 against a live gateway, 53 against the real peer containers (`make test-peers`, outside `make ci`); coverage 99% for unit + integration.
 
 | Group | Where | Needs |
 |---|---|---|

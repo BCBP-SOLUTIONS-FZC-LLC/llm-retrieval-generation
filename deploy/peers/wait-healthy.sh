@@ -5,7 +5,7 @@
 cd "$(dirname "$0")/../.." || exit 2
 C="docker compose --profile peers"
 T=${1:-180}
-SERVICES="${PEER_SERVICES:-peer-org-membership:18081 peer-tender-acl:18082 peer-user-profile:18083 peer-entitlements:18084 peer-stream-gateway:18085 peer-catalog-admin:18086 peer-usage-metering:18087:/livez peer-usage-ingest:18088:/livez peer-mesh-proxy:18089}"
+SERVICES="${PEER_SERVICES:-peer-org-membership:18081 peer-tender-acl:18082 peer-user-profile:18083 peer-entitlements:18084 peer-stream-gateway:18085 peer-catalog-admin:18086 peer-usage-metering:18087:/livez peer-usage-ingest:18088:/livez peer-mesh-proxy:18089 peer-audit-log:18090:/healthz}"
 rc=0
 for s in $SERVICES; do
   name=${s%%:*}; rest=${s#*:}; port=${rest%%:*}; path=/healthz; case $rest in *:*) path=${rest#*:};; esac; ok=0; i=0

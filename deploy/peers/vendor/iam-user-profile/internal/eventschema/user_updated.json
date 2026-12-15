@@ -43,6 +43,10 @@
       "type": "string",
       "format": "email"
     },
+    "previous_email": {
+      "type": "string",
+      "format": "email"
+    },
     "status": {
       "type": "string",
       "enum": [
