@@ -281,7 +281,7 @@ Troubleshooting: count stays 0 → `EVENTS_ENABLED` is still false or the app wa
 
 ## Testing
 
-2,938 tests in `make ci` (unit and integration), 70 e2e, 14 against a live gateway, 53 against the real peer containers (`make test-peers`, outside `make ci`); coverage 98% for unit + integration.
+3,054 tests in `make ci` (unit and integration), 70 e2e, 14 against a live gateway, 53 against the real peer containers (`make test-peers`, outside `make ci`); coverage 99% for unit + integration.
 
 | Group | Where | Needs |
 |---|---|---|
