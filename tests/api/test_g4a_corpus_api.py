@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 from tests.api.test_corpus_routes import INTERNAL, Harness
 from tests.api.test_corpus_routes import h as h  # noqa: F401  (the fixture)
-from tests.support_corpus import OTHER_TENANT, TENDER
+from tests.support_corpus import OTHER_TENANT, TENANT, TENDER
 from tests.usecase.test_g4a_corpus import _promotion
 
 from rag.domain.corpus.collection import PLATFORM, REFERENCE, RESERVED_TENANTS, TENANT_WIDE
@@ -115,3 +115,29 @@ def test_q28_superseded_is_404_and_an_incomplete_target_is_409_migration_incompl
         headers=INTERNAL,
     )
     assert (r.status_code, r.json()["errorCode"]) == (409, "MIGRATION_INCOMPLETE")
+
+
+def test_rev_2_204_the_tenant_sentinel_as_tender_id_creates_an_active_tenant_collection(
+    h: Harness,
+) -> None:
+    """Tenant-level documents (L1): C-I1 needs no new route, and ``restricted`` stays false."""
+    headers = {"x-tenant-id": str(TENANT)}
+    first = h.client.post(RESOLVE, json={"tender_id": str(TENANT_WIDE)}, headers=headers)
+    assert first.status_code == 201
+    body = first.json()
+    assert (body["type"], body["knowledge_level"], body["status"]) == (
+        "tenant",
+        "TENANT_WIDE",
+        "active",
+    )
+    assert body["restricted"] is False and body["active_index_generation"] == 1
+    assert body["embedding_profile"] and body["embedding_dimension"]  # the generation is active now
+    again = h.client.post(
+        RESOLVE, json={"tender_id": str(TENANT_WIDE), "tender_restricted": True}, headers=headers
+    )  # only a tender can be restricted (COL-7)
+    assert again.status_code == 200
+    assert (
+        again.json()["collection_id"] == body["collection_id"]
+        and again.json()["restricted"] is False
+    )
+    assert h.client.post(RESOLVE, json={}, headers=headers).status_code == 400  # LD-97

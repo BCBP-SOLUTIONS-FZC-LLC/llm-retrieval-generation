@@ -114,6 +114,7 @@ src/rag/
   engine/          the public, versioned API the Worker Pool imports (writes, building blocks, bootstrap; nothing else imports it)
 src/llm_models/    plain types of the Worker Pool boundary (standard library only)
 src/langconfig/    the shared lexical normaliser (standard library only; own pyproject in packages/langconfig)
+src/embedinstruct/ the embedding profile record and its catalogue (standard library only; own pyproject in packages/embedinstruct)
 migrations/{corpus,generation}/   numbered SQL sets, one per database
 schemas/events/                   JSON Schemas derived from the event contracts
 ```
@@ -318,7 +319,7 @@ Names are the upper-cased `Settings` fields (`src/rag/infrastructure/config.py`)
 | Behaviour | the LLD §17 set: `SCOPE_TOKEN_TTL_SECONDS`, `RRF_K`, `RERANK_*`, `FANOUT_MAX_*`, `IDEMPOTENCY_TTL_SECONDS`, `REQUEST_TIMEOUT_SECONDS`, `DR_MODE`, … |
 | Platform | `APP_ENV`, `APP_NAME`, `OBSERVABILITY_DOMAIN`, `ENABLE_METRICS`, `ENABLE_TRACING`, `PROBLEM_TYPE_BASE` |
 
-`DR_MODE=true` disables the four destructive sweeps and tenant purge in the use case itself. It also starts no SQS consumer (nothing is received; messages wait in the queue; one `dr_mode_consumers_paused` warning at startup). Relays are unchanged.
+`DR_MODE=true` disables the four destructive sweeps and tenant purge in the use case itself. It also starts no SQS consumer (nothing is received; messages wait in the queue; one `dr_mode_consumers_paused` warning at startup). It also starts no outbox relay and opens no SNS client (one `dr_mode_relays_paused` warning at startup; rows wait in `outbox_events`).
 
 ---
 

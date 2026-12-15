@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -138,3 +139,11 @@ def test_distinct_tenders_get_distinct_collections(stack: Stack) -> None:
     assert a["collection_id"] != b["collection_id"]
     assert a["physical_collection"] == b["physical_collection"]  # one physical, two shards
     assert a["shard_key"] != b["shard_key"]
+
+
+def test_a_tenant_collection_has_no_retention_row_either(stack: Stack) -> None:
+    """C-I5 (rev 2.205): a collection from the TENANT_WIDE sentinel answers 404 like a tender's."""
+    sentinel = UUID("00000000-0000-7000-8000-4c4c4d000001")
+    cid = resolve(stack, tender=sentinel)["collection_id"]
+    r = stack.client.get(f"/api/v1/internal/collections/{cid}/retention", headers=internal())
+    assert r.status_code == 404 and "has no retention policy" in r.json()["detail"]

@@ -1,4 +1,9 @@
-"""``EmbeddingProfile``: how one language is embedded (LLD §4.7.3 row 6, OQ-128).
+"""``embedinstruct``: the embedding profile record and its catalogue (LLD §4.7.3, §5.7.16a, OQ-128).
+
+One source for how a language is embedded: the model it expects, the vector size, the instruction
+prefixes (``search_query: ``, ``search_document: ``), the token limit and the tokenizer. Retrieval &
+Generation and Ingestion both read it from here, so the two never hold copies that drift. Standard
+library only.
 
 A generation is bound to one profile by ``index_generations.embedding_profile``, which holds the
 profile's ``ref`` (``"<profile_id>@<version>"``). Documents and queries must be embedded the same
@@ -7,7 +12,15 @@ way, so the query side reads the profile of each collection's active generation.
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+EMBEDINSTRUCT_VERSION = "0.1.0"
+SHIPPED_FILE = Path(__file__).with_name("embedding-profiles.json")
+"""The catalogue file shipped in this package (interim, OQ-128)."""
 
 INSTRUCTION_MODES = frozenset({"prepend", "native"})
 """``prepend``: the instruction text goes in front of the input. ``native``: the model takes the
@@ -76,3 +89,25 @@ class EmbeddingProfile:
         if self.instruction_mode == "prepend":
             return f"{self.query_instruction}{text}"
         return text
+
+
+def read_profiles(path: Path | None = None) -> Mapping[str, EmbeddingProfile]:
+    """The profiles of ``path`` (default: the shipped file), keyed by ``ref``.
+
+    Raises ``ProfileError`` for an unreadable file, a bad record, a duplicate ``ref`` or no profile.
+    Unknown keys in a record are refused, so a typo cannot pass silently.
+    """
+    file = path or SHIPPED_FILE
+    try:
+        doc: Any = json.loads(file.read_text(encoding="utf-8"))
+        parsed = [EmbeddingProfile(**r) for r in doc["profiles"]]
+    except (OSError, ValueError, KeyError, TypeError) as exc:  # ProfileError is a ValueError
+        raise ProfileError(f"embedding profile file {file}: {exc}") from exc
+    by_ref: dict[str, EmbeddingProfile] = {}
+    for p in parsed:
+        if p.ref in by_ref:
+            raise ProfileError(f"embedding profile file {file}: duplicate {p.ref}")
+        by_ref[p.ref] = p
+    if not by_ref:
+        raise ProfileError(f"embedding profile file {file}: no profiles")
+    return by_ref

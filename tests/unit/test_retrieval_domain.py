@@ -30,7 +30,7 @@ from rag.domain.shared.errors import DomainError, ErrorCode
 
 @pytest.mark.parametrize(
     ("weight", "offset"),
-    [("1.00", 0), ("0.70", 26), ("0.90", 7), ("0.80", 15)],
+    [("1.00", 0), ("0.85", 11), ("0.70", 26), ("0.90", 7), ("0.80", 15)],
 )
 def test_rank_offset_matches_the_lld_examples(weight: str, offset: int) -> None:
     """Weight 1.00 leaves a list unshifted; 0.70 costs 26 places at k=60."""

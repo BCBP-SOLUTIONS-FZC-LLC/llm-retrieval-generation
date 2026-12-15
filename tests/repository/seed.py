@@ -55,7 +55,7 @@ async def chunks(c: Conn, tenant: UUID, rs: UUID, collection: UUID, document: UU
             "INSERT INTO retrieval_set_chunks (retrieval_set_id, tenant_id, rank, chunk_id, "
             "document_id, document_version, collection_id, collection_weight, fused_score, "
             "source_half, document_title, document_role, language, excerpt) "
-            "VALUES ($1, $2, $3, $4, $5, 1, $6, 0.90, 0.03, 'both', 'Doc', 'specification', "
+            "VALUES ($1, $2, $3, $4, $5, 1, $6, 0.85, 0.03, 'both', 'Doc', 'specification', "
             "'en', 'excerpt')",
             rs,
             tenant,

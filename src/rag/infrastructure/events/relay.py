@@ -80,7 +80,14 @@ def start_relays(
     """Start one relay per entry of ``pools`` (``{"corpus": ..., "generation": ...}``).
 
     ``router`` / ``publishers`` replace the SNS-backed defaults (tests use eventcommon's mock).
+
+    Under ``DR_MODE`` no relay starts and no SNS client opens: a restored outbox can hold rows
+    whose state the restore removed, so nothing may be announced until the flag is cleared and
+    the consistency checks have run (LLD 18.9, D-RELAY). Rows wait in ``outbox_events``.
     """
+    if settings.dr_mode:
+        log.warning("dr_mode_relays_paused", relays=sorted(pools))
+        return Relays({}, publishers if publishers is not None else [])
     owned = publishers if publishers is not None else []
     if router is None:
         generation = _sns(settings, settings.generation_topic_arn)

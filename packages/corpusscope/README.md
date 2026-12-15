@@ -8,5 +8,5 @@ The code is in `src/rag/corpusscope` of `llm-retrieval-generation`; this folder 
 the same way `packages/langconfig` does. It imports nothing from `rag`: every internal import is
 relative, so `import corpusscope` and `import rag.corpusscope` are the same code.
 
-Release tag: `corpusscope-v0.1.0`, not created until the pull request that adds this folder is merged
+Release tag: `corpusscope-v0.1.0` (tagged)
 on `main`. Install from the tag with `#subdirectory=packages/corpusscope`.

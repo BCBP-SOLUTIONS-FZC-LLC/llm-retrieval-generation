@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from rag.domain.shared.embedding_profile import EmbeddingProfile
+from embedinstruct import EmbeddingProfile
 
 
 class ProfileCatalogue(Protocol):

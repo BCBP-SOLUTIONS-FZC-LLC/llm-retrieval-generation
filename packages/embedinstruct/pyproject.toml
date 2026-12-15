@@ -1,0 +1,18 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "embedinstruct"
+version = "0.1.0"
+description = "The embedding profile record and its catalogue: model, vector size, instruction prefixes, token limit, tokenizer"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+# The code and the catalogue file live once, in src/embedinstruct of this repository, and the service wheel
+# ships them too. Tag the release as embedinstruct-v0.1.0 after the pull request that adds this file is
+# merged on main; consumers install it from the tag with
+#   #subdirectory=packages/embedinstruct
+[tool.hatch.build.targets.wheel.force-include]
+"../../src/embedinstruct" = "embedinstruct"
