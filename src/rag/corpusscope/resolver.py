@@ -49,11 +49,12 @@ TAC4_LEVELS = {"view": Level.ANSWER, "edit": Level.GENERATE, "approve": Level.GE
 
 DEFAULT_WEIGHTS = {
     TYPE_TENDER: Decimal("1.00"),
-    TYPE_TENANT: Decimal("0.90"),
-    TYPE_REFERENCE: Decimal("0.80"),
+    TYPE_TENANT: Decimal("0.85"),
+    TYPE_REFERENCE: Decimal("0.70"),
 }
-"""Assumption: HLD §7.3's per-type defaults come from the Domain Profile, which this vendored
-library does not see. ``weight_override`` on the row wins."""
+"""HLD §7.3: L2 1.00, L1 0.85, L0 0.70 (rev 2.205; the first cut had 0.90 and 0.80, with no recorded
+reason). A Domain Profile may choose other weights, which this library does not see, so these are
+the fallback. ``weight_override`` on the row wins."""
 
 
 MAX_PROJECTION_WRITES = 4

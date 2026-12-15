@@ -12,7 +12,7 @@ STDLIB = set(sys.stdlib_module_names)
 MODULES = {"corpus", "retrieval", "generation", "verification", "workflows", "packs", "corpusscope"}
 VENDORED_THIRD_PARTY = {"pydantic", "qdrant_client"}
 # Shared packages hosted here (LLD §5.7.16a row 5): stdlib-only leaves, the application may import.
-SHARED_LEAF_PACKAGES = ("langconfig",)
+SHARED_LEAF_PACKAGES = ("langconfig", "embedinstruct")
 # The one platform library the application layer may import: every log line goes through it
 # (get_logger), so the layer cannot use stdlib logging. Metrics and tracing stay in infrastructure.
 APPLICATION_PLATFORM_IMPORTS = ("fastapicommon.logging",)
@@ -240,3 +240,17 @@ def test_langconfig_is_a_stdlib_only_leaf() -> None:
     for path in files:
         for target in imports("langconfig", path.read_text(encoding="utf-8")):
             assert target.split(".")[0] in STDLIB | {"langconfig"}, f"{path.name} imports {target}"
+
+
+def test_embedinstruct_is_a_stdlib_only_leaf() -> None:
+    """The profile record and its catalogue import only the standard library and themselves, so
+    Ingestion can pin the package and it imports without ``rag`` (D-EMBEDINSTRUCT)."""
+    assert allowed_layer_import("application", "embedinstruct")
+    assert not allowed_layer_import("domain", "embedinstruct")
+    files = sorted((SRC / "embedinstruct").rglob("*.py"))
+    assert files
+    for path in files:
+        for target in imports("embedinstruct", path.read_text(encoding="utf-8")):
+            assert target.split(".")[0] in STDLIB | {"embedinstruct"}, (
+                f"{path.name} imports {target}"
+            )

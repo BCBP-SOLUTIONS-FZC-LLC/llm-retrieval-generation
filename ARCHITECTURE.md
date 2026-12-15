@@ -78,6 +78,7 @@ graph TD
 | `corpusscope/` | Scope tokens and resolver, every Qdrant filter, scoped reader | Standard library, pydantic, `qdrant_client`, itself |
 | `engine/` | The Worker Pool's only door in: run, outline, section, fact and version writes, building blocks, the composition root. Public and versioned (`ENGINE_API_VERSION`); nothing in the service imports it and it never imports Temporal | `application`, `domain`, `infrastructure`; `presentation` from `bootstrap` only |
 | `langconfig/` | The shared lexical normaliser: `normalise(text, language, version)`, one call for the index side and the query side; English only | Standard library only |
+| `embedinstruct/` | The embedding profile record (`EmbeddingProfile`), `read_profiles()` and the catalogue file `embedding-profiles.json`: the one source Retrieval & Generation and Ingestion share | Standard library only |
 | `llm_models/` | The plain types of that boundary (`llm_models.workers`); a Temporal workflow imports them in its sandbox | Standard library only |
 
 ---
@@ -565,7 +566,7 @@ Every dependency failure has one defined behaviour; none is answered with a defa
 | SNS unavailable | The outbox row stays and is retried (`OUTBOX_MAX_ATTEMPTS`); the state change is not blocked |
 | Poison event | DLQ at the fourth receive, acknowledged |
 | Client disconnect mid-stream | The artefact write completes (GEN-2); delivery is recorded as `disconnected` |
-| `DR_MODE=true` | The four destructive sweeps and tenant purge are disabled in the use case itself |
+| `DR_MODE=true` | The four destructive sweeps and tenant purge are disabled in the use case itself; no SQS consumer and no outbox relay starts |
 
 ---
 

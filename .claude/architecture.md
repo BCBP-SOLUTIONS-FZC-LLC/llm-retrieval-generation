@@ -46,6 +46,7 @@ src/rag/
   engine/                      the Worker Pool's door in (ENGINE_API_VERSION): runs, sections, documents, blocks, bootstrap; nothing imports it, no temporalio
 src/llm_models/                plain types shared with llm-retrieval-generation-workers: standard library only
 src/langconfig/                shared lexical normaliser (index and query), stdlib only; also built alone from packages/langconfig
+src/embedinstruct/              embedding profile record and its catalogue (stdlib only; also built alone from packages/embedinstruct)
 migrations/{corpus,generation}/   NNNN_name.up.sql + .down.sql
 schemas/events/                   derived JSON Schemas
 api/ docs/swagger/                generated contracts

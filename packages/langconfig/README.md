@@ -16,7 +16,7 @@ One normaliser for the lexical index and the lexical query. Standard library onl
 ```python
 import langconfig
 
-lang = langconfig.primary_subtag(chunk_language)        # "en-GB" -> "en"
+lang = langconfig.primary_subtag(chunk_language)  # "en-GB" -> "en"
 text = langconfig.normalise(chunk_text, lang, version)  # BEFORE you build tsv
 # tsv = to_tsvector(langconfig.text_search_config(lang, version), text)
 # store langconfig.LANGCONFIG_VERSION as the chunk's language_config_version
@@ -34,7 +34,7 @@ Use `describe()` for log lines.
 
 ## Install and release
 
-Tag from `main`: `git tag -a langconfig-v0.1.0 -m "langconfig 0.1.0"` (not created yet). Consumers
+Tag from `main`: `git tag -a langconfig-v0.1.0 -m "langconfig 0.1.0"` (created: `langconfig-v0.1.0`). Consumers
 pin the tag:
 
 ```

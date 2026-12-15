@@ -158,7 +158,13 @@ services:
       - "${RG_OLLAMA_PORT:-11434}:11434"
     environment:
       OLLAMA_MAX_LOADED_MODELS: "1"
-      OLLAMA_KEEP_ALIVE: 2m
+      OLLAMA_KEEP_ALIVE: 24h
+      # Local only. Ollama starts one thread per core (10 in a 10-CPU Docker VM). With that many, a query embed
+      # overran the 300 ms client limit while a rerank ran (LLD rev 2.205). Fewer threads than cores leaves room.
+      # 6 was measured on a 10-CPU VM; on a smaller VM lower it (RG_OLLAMA_THREADS) so that it and
+      # RG_VLLM_RERANK_CPUS together stay below the VM's CPUs. In production embed and rerank run on separate
+      # capacity (HLD MD-05).
+      LLAMA_ARG_THREADS: "${RG_OLLAMA_THREADS:-6}"
     volumes:
       - ollama_data:/root/.ollama
     healthcheck:
@@ -204,7 +210,13 @@ services:
     image: vllm/vllm-openai-cpu:v0.34.0
     command: ["cross-encoder/ms-marco-MiniLM-L-6-v2", "--port", "8000"]
     shm_size: "512mb"                  # vLLM needs more than the 64 MiB default for its shared-memory queue
+    # Local only. The rerank model and Ollama's embed share this VM's CPUs, and a query embed overran the 300 ms
+    # client limit while a rerank ran (LLD rev 2.205). The cap keeps the local run close to production, where
+    # embed and rerank run on separate capacity (HLD MD-05). 2 was measured on a 10-CPU VM; lower it
+    # (RG_VLLM_RERANK_CPUS) on a smaller one.
+    cpus: ${RG_VLLM_RERANK_CPUS:-2}
     environment:
+      OMP_NUM_THREADS: "${RG_VLLM_RERANK_CPUS:-2}"   # as many threads as the cpus limit
       VLLM_CPU_KVCACHE_SPACE: "1"        # GiB; the default is larger than a laptop Docker VM
     ports:
       - "${RG_VLLM_RERANK_PORT:-8002}:8000"

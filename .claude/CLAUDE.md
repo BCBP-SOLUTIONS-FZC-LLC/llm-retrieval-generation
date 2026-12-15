@@ -84,7 +84,7 @@ Full per-file descriptions in **[`key-files.md`](key-files.md)**. Most-touched e
 - `src/rag/application/generation/{flow,generate}.py` — admission, run lifecycle, completion, the short-form engine
 - `src/rag/application/retrieval/pipeline.py` — the retrieval pipeline
 - `src/rag/engine/` and `src/llm_models/workers.py` — the public, versioned API the Worker Pool (`llm-retrieval-generation-workers`) imports: run, outline, section and version writes, the building blocks, `bootstrap.build_engine`, plus the stdlib-only plain types. `ENGINE_API_VERSION` and `engine_api_v1.json` guard its shape; nothing else in the service imports it and it never imports `temporalio`
-- `src/langconfig/` — the shared lexical normaliser, one call for index and query (own pyproject in `packages/langconfig`; first tag `langconfig-v0.1.0`, not created)
+- `src/langconfig/` — the shared lexical normaliser, one call for index and query (own pyproject in `packages/langconfig`; tagged `langconfig-v0.1.0`), `src/embedinstruct/` — the embedding profile record and its catalogue (standard library only; own pyproject in `packages/embedinstruct`; version 0.1.0, not tagged)
 - `src/rag/corpusscope/resolver.py` — scope resolution
 - `src/rag/infrastructure/events/{publisher,routing,relay,consumers,runtime}.py` — outbox, relays, consumers
 - `src/rag/infrastructure/persistence/{pools,migrate}.py` — pools with the tenant GUC provider; migration wiring

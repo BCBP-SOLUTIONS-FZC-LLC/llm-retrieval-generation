@@ -120,8 +120,8 @@ def start_consumers(
     """Start a consumer for every queue whose URL is configured.
 
     Under ``DR_MODE`` none starts: nothing is received, so the messages wait in the queue (and
-    never reach the dead-letter queue) until the flag is cleared (LLD 18.9). The relays are
-    unchanged.
+    never reach the dead-letter queue) until the flag is cleared (LLD 18.9). The outbox relays are
+    paused by the same flag (``start_relays``).
     """
     running = Consumers()
     if settings.dr_mode:

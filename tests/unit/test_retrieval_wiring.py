@@ -143,7 +143,7 @@ async def test_dense_search_merges_collections_by_score_and_applies_weights_and_
     )
     assert [h.chunk_id for h in hits] == ["v2:2", "v1:1"]  # the malformed point is dropped
     assert {h.collection_id: h.weight for h in hits} == {
-        cb: Decimal("0.90"),
+        cb: Decimal("0.85"),  # the tenant default (HLD §7.3, rev 2.205)
         ca: Decimal("1.00"),
     }
     assert all(

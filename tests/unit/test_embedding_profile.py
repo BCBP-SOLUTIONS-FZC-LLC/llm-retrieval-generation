@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from tests.support_corpus import NOW, TENANT
 
+from embedinstruct import EmbeddingProfile, ProfileError
 from rag.domain.corpus.index_generation import IndexGeneration
-from rag.domain.shared.embedding_profile import EmbeddingProfile, ProfileError
 from rag.infrastructure.embedding.catalogue import SHIPPED_FILE, JsonProfileCatalogue
 
 
@@ -122,3 +122,14 @@ async def test_the_repository_insert_refuses_the_placeholder_before_any_sql() ->
         await PgIndexGenerationRepository().insert(
             None, replace(g, embedding_profile="unspecified")
         )
+
+
+def test_the_package_reads_its_own_shipped_catalogue_without_the_service() -> None:
+    """D-EMBEDINSTRUCT: the shipped file is the package's, and the values are the local profile."""
+    from embedinstruct import SHIPPED_FILE as shipped
+    from embedinstruct import read_profiles
+
+    assert shipped.name == "embedding-profiles.json" and shipped.parent.name == "embedinstruct"
+    p = read_profiles()["en-nomic-embed-text@1"]
+    assert (p.status, p.dimension, p.query_instruction) == ("proposed", 768, "search_query: ")
+    assert p.query_text("x") == "search_query: x"

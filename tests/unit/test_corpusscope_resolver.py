@@ -271,11 +271,11 @@ async def test_token_lifetime_and_expiry() -> None:
 
 async def test_weight_default_per_type_and_override() -> None:
     """HLD §7.3 weights: row override wins, else the per-type default."""
-    c, t = row("tender", weight=0.7), row("tenant")
-    r, _ = resolver([c, t])
+    c, t, ref = row("tender", weight=0.7), row("tenant"), row("reference")
+    r, _ = resolver([c, t, ref])
     token = await r.resolve(principal("member"), ScopeRequest())
     weights = {x.type: str(x.weight) for x in token.collections}
-    assert weights == {"tender": "0.70", "tenant": "0.90"}
+    assert weights == {"tender": "0.70", "tenant": "0.85", "reference": "0.70"}
 
 
 async def test_resolution_hash_is_rs7_canonical_json() -> None:

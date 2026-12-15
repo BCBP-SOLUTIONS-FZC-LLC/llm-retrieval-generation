@@ -157,6 +157,29 @@ async def test_one_relay_per_database_sharing_one_router(monkeypatch: pytest.Mon
     assert all("stop" in x.log for x in FakeRunner.instances) and sns.closed
 
 
+async def test_dr_mode_starts_no_relay_and_opens_no_sns_client(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D-RELAY (LLD 18.9): under DR_MODE nothing is published, so a restored outbox row waits.
+
+    Without the check in ``start_relays`` a runner would start per database and publish.
+    """
+    FakeRunner.instances = []
+    monkeypatch.setattr(relay, "Runner", FakeRunner)
+    built: list[str] = []
+    monkeypatch.setattr(relay, "_sns", lambda settings, arn: built.append(arn))
+    warned: list[tuple[str, dict[str, object]]] = []
+    monkeypatch.setattr(relay.log, "warning", lambda event, **kw: warned.append((event, kw)))
+    relays = relay.start_relays(
+        Settings(dr_mode=True), {"generation": object(), "corpus": object()}
+    )
+    assert FakeRunner.instances == [] and built == []
+    assert relays.runners == {} and relays.tasks == [] and relays.publishers == []
+    assert relays.ready() is True, "a paused relay set must not hold readiness down"
+    assert warned == [("dr_mode_relays_paused", {"relays": ["corpus", "generation"]})]
+    await relays.stop()
+
+
 def test_runner_config_comes_from_the_library_and_the_lease_is_valid() -> None:
     """The lease must cover ``batch_size x publish_timeout`` or the Runner refuses to start."""
     from eventcommon.outbox import Runner
