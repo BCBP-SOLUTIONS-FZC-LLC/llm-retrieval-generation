@@ -73,7 +73,15 @@ class RematerialiseRun:
         if not ticket or len(ticket) > TICKET_MAX_CHARS:
             raise ValueError("ticket_ref is required (the route validates it)")
         run = await self._tx.run_in_tx(lambda tx: self._runs.get_run(tx, run_id), read_only=True)
-        if run is None:
+        if run is None or run.tenant_id != identity.tenant_id:  # RLS already scoped it (API-1)
+            # A refused probe leaves no audit row (nothing changed), so it is logged: the body now
+            # names the tenant, which makes walking run ids across tenants easier to try.
+            log.warning(
+                "cross_tenant_access_refused",
+                operation="rematerialise",
+                ticket_ref=ticket,
+                tenant_id=str(identity.tenant_id),
+            )
             raise not_found()
         gate.require_restartable(run)
         if run.workflow_id is None or run.run_input is None:

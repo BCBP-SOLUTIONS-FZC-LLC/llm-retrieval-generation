@@ -204,8 +204,9 @@ def test_a_nul_character_is_a_400_in_every_workflow_text_field(h: Harness) -> No
     assert post(f"{base}/outline", bad_type).status_code == 400
     assert post(f"{base}/cancel", {"reason": nul}).status_code == 400
     op = f"/api/v1/operator/generations/{run.id}/rematerialise"
-    assert post(op, {"ticket_ref": nul}, OPERATOR).status_code == 400
-    assert post(op, {"ticket_ref": "OPS-1", "reason": nul}, OPERATOR).status_code == 400
+    tenant = {"tenant_id": str(TENANT)}
+    assert post(op, {**tenant, "ticket_ref": nul}, OPERATOR).status_code == 400
+    assert post(op, {**tenant, "ticket_ref": "OPS-1", "reason": nul}, OPERATOR).status_code == 400
 
 
 def test_w6_has_the_same_shape_with_schema_ref(h: Harness) -> None:
@@ -301,17 +302,58 @@ def test_signal_routes_hide_a_run_outside_scope_as_404(h: Harness) -> None:
 def test_w8_is_on_the_operator_prefix_and_needs_platform_operator(h: Harness) -> None:
     _, run, _ = seed_document(h.rig.world)
     path = f"/api/v1/operator/generations/{run.id}/rematerialise"
-    problem(h.post(path, {"ticket_ref": "OPS-1"}), 403, "OPERATOR_REQUIRED")
-    assert h.post(path, {}, OPERATOR).status_code == 400  # ticket_ref required
-    assert h.post(path, {"ticket_ref": "T" * 129}, OPERATOR).status_code == 400
+    tenant = {"tenant_id": str(TENANT)}
+    problem(h.post(path, {**tenant, "ticket_ref": "OPS-1"}), 403, "OPERATOR_REQUIRED")
+    assert h.post(path, tenant, OPERATOR).status_code == 400  # ticket_ref required
+    assert h.post(path, {"ticket_ref": "OPS-1"}, OPERATOR).status_code == 400  # tenant_id required
+    assert h.post(path, {**tenant, "ticket_ref": "T" * 129}, OPERATOR).status_code == 400
     for blank in ("   ", "\t\n", " " * 5):  # RP2c-011: used to reach the use case and answer 500
-        assert h.post(path, {"ticket_ref": blank}, OPERATOR).status_code == 400
-    r = h.post(path, {"ticket_ref": "OPS-1234", "reason": "restore"}, OPERATOR)
+        assert h.post(path, {**tenant, "ticket_ref": blank}, OPERATOR).status_code == 400
+    r = h.post(path, {**tenant, "ticket_ref": "OPS-1234", "reason": "restore"}, OPERATOR)
     assert r.status_code == 202
     body = r.json()
     assert body["generation_id"] == str(run.id) and body["workflow_id"] == run.workflow_id
     assert body["rematerialised_at"]
-    problem(h.post(path, {"ticket_ref": "OPS-1234"}, OPERATOR), 409, "WORKFLOW_STATE_CONFLICT")
+    problem(
+        h.post(path, {**tenant, "ticket_ref": "OPS-1234"}, OPERATOR), 409, "WORKFLOW_STATE_CONFLICT"
+    )
+
+
+def test_w8_names_its_tenant_in_the_body_not_the_header(h: Harness) -> None:
+    """API-1's one exception: a platform token carries no tenant, so the header does not decide."""
+    _, run, _ = seed_document(h.rig.world)
+    path = f"/api/v1/operator/generations/{run.id}/rematerialise"
+    body = {"tenant_id": str(TENANT), "ticket_ref": "OPS-1"}
+    no_tenant = {k: v for k, v in OPERATOR.items() if k != "x-tenant-id"}
+    problem(h.post(path, {**body, "tenant_id": str(uuid4())}, no_tenant), 404, "ARTEFACT_NOT_FOUND")
+    reserved = {**OPERATOR, "x-tenant-id": "00000000-0000-7000-8000-4c4c4d000003"}  # PLATFORM
+    assert h.post(path, body, reserved).status_code == 202  # the header is ignored, the body wins
+    other = {**OPERATOR, "x-tenant-id": str(uuid4())}
+    problem(h.post(path, body, other), 409, "WORKFLOW_STATE_CONFLICT")  # same run, header ignored
+
+
+@pytest.mark.parametrize(
+    "tenant",
+    [
+        "00000000-0000-7000-8000-4c4c4d000001",  # TENANT_WIDE
+        "00000000-0000-7000-8000-4c4c4d000002",  # REFERENCE
+        "00000000-0000-7000-8000-4c4c4d000003",  # PLATFORM
+        "00000000-0000-0000-0000-000000000000",  # nil
+        "not-a-uuid",
+    ],
+)
+def test_w8_refuses_a_reserved_or_malformed_tenant(h: Harness, tenant: str) -> None:
+    _, run, _ = seed_document(h.rig.world)
+    path = f"/api/v1/operator/generations/{run.id}/rematerialise"
+    r = h.post(path, {"tenant_id": tenant, "ticket_ref": "OPS-1"}, OPERATOR)
+    assert r.status_code == 400, r.text
+
+
+def test_w8_refuses_a_non_operator_before_it_reads_the_body(h: Harness) -> None:
+    _, run, _ = seed_document(h.rig.world)
+    path = f"/api/v1/operator/generations/{run.id}/rematerialise"
+    problem(h.post(path, {}), 403, "OPERATOR_REQUIRED")  # an invalid body, still 403 first
+    problem(h.post(path, {"tenant_id": "x"}), 403, "OPERATOR_REQUIRED")
 
 
 def test_api14_no_operator_route_exists_on_the_tenant_prefix(h: Harness) -> None:

@@ -19,6 +19,7 @@ from rag.application.workflows.operator import Rematerialised
 from rag.application.workflows.signals import OUTLINE_TOKEN_PATTERN
 from rag.application.workflows.start import RunHandle
 from rag.application.workflows.state import GenerationStateDTO
+from rag.domain.corpus.collection import RESERVED_TENANTS
 from rag.domain.packs.profile import DOMAIN_KEY_PATTERN
 from rag.domain.shared.enums import GenerationMode
 from rag.presentation.api.corpus_schemas import INT32_MAX
@@ -237,10 +238,23 @@ class SignalResponse(BaseModel):
 
 
 class RematerialiseRequest(BaseModel):
-    """W-8 body: ``ticket_ref`` is required and at most 128 characters."""
+    """W-8 body: the target ``tenant_id`` and ``ticket_ref`` (at most 128 characters) are required.
 
+    The tenant is named here because an operator's token carries none (LLD API-1, the one
+    exception). A sentinel or the nil uuid is never a tenant.
+    """
+
+    tenant_id: UUID = Field(description="The tenant whose run is restarted.")
     ticket_ref: NoNul = Field(min_length=1, max_length=128)
     reason: NoNul | None = Field(default=None, max_length=512)
+
+    @field_validator("tenant_id")
+    @classmethod
+    def _tenant_is_real(cls, value: UUID) -> UUID:
+        """Refuse a sentinel or the nil uuid: they are never a caller's tenant (C-I1, §5.7.16)."""
+        if value in RESERVED_TENANTS:
+            raise ValueError("tenant_id is not a tenant")
+        return value
 
     @field_validator("ticket_ref")
     @classmethod

@@ -357,7 +357,8 @@ serviceMonitor:
 
 # Ingress is off by default. Only the listed paths are routed; /api/v1/internal/* and
 # /api/internal/models (C-M1) stay in-cluster. The list is every public prefix of the OpenAPI
-# document plus the operator route.
+# document plus the operator route (W-8). The operator prefix is shared: IAM and Commercial route
+# their own first segments under /api/v1/operator, so this service owns only /generations.
 #   type: HTTPRoute  Gateway API (Envoy Gateway), recommended
 #   type: Ingress    classic controller
 ingress:
@@ -372,7 +373,7 @@ ingress:
         - path: /api/v1/collections
         - path: /api/v1/extractions
         - path: /api/v1/generations
-        - path: /api/v1/operator
+        - path: /api/v1/operator/generations
         - path: /api/v1/required-input-checks
         - path: /api/v1/retrieval-sets
         - path: /api/v1/search

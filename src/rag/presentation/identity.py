@@ -20,6 +20,7 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from rag.domain.corpus.collection import RESERVED_TENANTS
+from rag.domain.shared.errors import DomainError, ErrorCode
 from rag.domain.shared.identity import DepartmentRole, RequestIdentity, ResidencyMode
 
 TENANT_HEADER = "x-tenant-id"
@@ -175,3 +176,28 @@ def require_identity(user: CurrentUser = Depends(require_authenticated_user)) ->
         feature_flags=extra.feature_flags,
         residency_mode=extra.residency_mode,
     )
+
+
+OPERATOR_ROLE = "platform_operator"
+
+
+@dataclass(frozen=True, slots=True)
+class OperatorCaller:
+    """A platform operator, authenticated by ``x-user-id`` and the role alone (W-8, API-1)."""
+
+    user_id: UUID
+    roles: tuple[str, ...]
+
+
+def require_operator(user: CurrentUser = Depends(require_authenticated_user)) -> OperatorCaller:
+    """Dependency for operator routes: the user and ``platform_operator``, never ``x-tenant-id``.
+
+    A platform-realm token carries no tenant, and whatever the gateway sends in ``x-tenant-id``
+    for it (nothing, or a reserved id) must neither refuse nor decide the call, so the header is
+    not read here. The route names its target tenant in the body. ``403 OPERATOR_REQUIRED``
+    comes before the body is validated, so a non-operator learns nothing about its fields
+    (the framework still refuses malformed JSON first).
+    """
+    if not user.has_role(OPERATOR_ROLE):
+        raise DomainError(ErrorCode.OPERATOR_REQUIRED, "platform_operator is not asserted.")
+    return OperatorCaller(user_id=_parse_uuid(user.user_id, USER_HEADER), roles=tuple(user.roles))

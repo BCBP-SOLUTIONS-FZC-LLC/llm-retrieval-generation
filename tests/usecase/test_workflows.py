@@ -936,6 +936,17 @@ async def test_w8_only_live_runs_are_restartable(status: RunStatus) -> None:
     )
 
 
+async def test_w8_a_run_of_another_tenant_is_not_found_even_if_a_repository_returns_it() -> None:
+    """RLS scopes the lookup; the use case checks the tenant too (API-1's body-named tenant)."""
+    r = WfRig()
+    _, run, _ = seed_document(r.world)
+    elsewhere = replace(OPERATOR, tenant_id=uuid4())
+    await raises(
+        r.rematerialise.execute(elsewhere, run.id, "OPS-1", None), ErrorCode.ARTEFACT_NOT_FOUND
+    )
+    assert r.workflows.starts == [] and r.world.audit.entries == []
+
+
 async def test_w8_unknown_run_and_unreachable_engine() -> None:
     r = WfRig()
     await raises(
