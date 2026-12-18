@@ -394,6 +394,7 @@ async def test_w2_state_comes_from_our_tables_and_never_from_the_engine() -> Non
     assert by["sec-3"].gap_reason == "insufficient_twice" and by["sec-3"].failure_reason is None
     assert by["sec-4"].failure_reason == "inference_unavailable" and by["sec-4"].gap_reason is None
     assert by["sec-1"].section_version_id is not None and by["sec-1"].evidence_tier == "PARTIAL"
+    assert by["sec-1"].section_version_no == 1 and by["sec-3"].section_version_no is None
     assert state.scope_narrowed and state.coherence.verdict == "not_computed"
     assert r.workflows.starts == [] and r.workflows.signals == []  # ASYNC-5
 

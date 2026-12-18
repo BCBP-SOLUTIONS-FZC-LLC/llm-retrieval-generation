@@ -85,6 +85,7 @@ from rag.domain.generation.prompt import (
     screen_layers,
 )
 from rag.domain.generation.repositories import ArtefactReadRepository
+from rag.domain.generation.section import SectionVersion
 from rag.domain.retrieval.budget import plan_budget
 from rag.domain.retrieval.candidate import Candidate
 from rag.domain.shared.enums import (
@@ -185,6 +186,7 @@ def build_verdict(
     delivery: DeliveryState,
     markers: tuple[dict[str, str], ...],
     disclaimer_ref: str | None,
+    section_version: SectionVersion | None = None,
 ) -> VerdictFrame:
     """The terminal frame: per-claim outcomes with corrections, verdicts, tier (§5.6)."""
     return VerdictFrame(
@@ -206,6 +208,9 @@ def build_verdict(
         degradation_markers=markers,
         delivery=delivery,
         disclaimer_ref=disclaimer_ref,
+        section_version_id=None if section_version is None else section_version.id,
+        section_version_no=None if section_version is None else section_version.version_no,
+        citation_map=None if section_version is None else section_version.citation_map,
     )
 
 
@@ -510,6 +515,9 @@ class ShortFormEngine:
                 delivery=version.delivery,
                 disclaimer_ref=version.disclaimer_ref,
                 replay=True,
+                section_version_id=sec.section_version.id if sec else None,
+                section_version_no=sec.section_version.version_no if sec else None,
+                citation_map=sec.section_version.citation_map if sec else None,
             )
 
         frame = await self._tx.run_in_tx(read, read_only=True)
@@ -740,6 +748,7 @@ class _Producer:
             disclaimer_ref=a.profile.disclaimer_ref if a.profile.compliance else None,
             parser_version=e._cfg.parser_version,
             chunker_version=e._cfg.chunker_version,
+            citation_map=dict(plan.composed.refs),
         )
         async with e._obs.span("generation.complete"):
             if spec.regeneration is not None:
@@ -762,6 +771,8 @@ class _Producer:
                         disclaimer_ref=a.profile.disclaimer_ref if a.profile.compliance else None,
                     ),
                     section_version_id=section.section_version.id,
+                    section_version_no=section.section_version.version_no,
+                    citation_map=section.section_version.citation_map,
                     prior_section_version_id=section.prior_section_version_id,
                 )
             )
@@ -776,6 +787,7 @@ class _Producer:
                 delivery=delivery,
                 markers=markers,
                 disclaimer_ref=completed.version.disclaimer_ref,
+                section_version=completed.section_version,
             )
         )
 

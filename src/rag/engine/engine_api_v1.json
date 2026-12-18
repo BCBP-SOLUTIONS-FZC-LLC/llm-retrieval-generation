@@ -1,5 +1,5 @@
 {
-  "engine_api_version": "1.8.0",
+  "engine_api_version": "1.9.0",
   "engine_types": {
     "Blocks": {
       "admit": "AdmitGeneration",
@@ -102,6 +102,7 @@
     },
     "SectionDraft": {
       "auto_retry_count": "int",
+      "citation_map": "Mapping[str, str] | None",
       "content": "bytes",
       "markers": "tuple[dict[str, str], ...]",
       "model_profile_id": "str",

@@ -88,6 +88,7 @@ def _section_dto(detail: VersionSectionDetail) -> VersionSectionDTO:
         evidence_tier=sv.evidence_tier.value,
         completeness=sv.completeness.value,
         retrieval_set_id=sv.retrieval_set_id,
+        citation_map=sv.citation_map,
         groundedness=None
         if g is None
         else GroundednessDTO(
@@ -160,6 +161,7 @@ def section_state_dto(view: SectionStateView) -> SectionStateDTO:
         gap_reason=s.gap_reason,
         failure_reason=None if s.failure_reason is None else s.failure_reason.value,
         section_version_id=s.current_version_id,
+        section_version_no=view.version_no,
         evidence_tier=None if view.evidence_tier is None else view.evidence_tier.value,
         flagged_for_review=s.flagged_for_review,
         flagged_reason=s.flagged_reason,

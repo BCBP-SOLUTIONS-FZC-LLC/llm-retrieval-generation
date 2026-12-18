@@ -138,6 +138,7 @@ class SectionProgress(Out):
     state: str
     section_id: UUID
     section_version_id: UUID | None = None
+    section_version_no: int | None = None
     evidence_tier: str | None = None
     retrieval_set_id: UUID | None = None
     gap_reason: str | None = None

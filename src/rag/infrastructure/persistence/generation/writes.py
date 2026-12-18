@@ -316,9 +316,9 @@ class PgGenerationWriteRepository:
             "INSERT INTO artefact_section_versions (id, section_id, tenant_id, version_no, "
             "origin, content_ref, content_sha256, retrieval_set_id, evidence_tier, completeness, "
             "scope_narrowed, model_profile_id, prompt_hash, serving_tier, auto_retry_count, "
-            "manual_regen_count, degradation_markers) "
+            "manual_regen_count, degradation_markers, citation_map) "
             "VALUES ($1, $2, $3, $4, $5::artefact_origin, $6, $7, $8, $9::evidence_tier, "
-            "$10::completeness_verdict, $11, $12, $13, $14, $15, $16, $17::jsonb)",
+            "$10::completeness_verdict, $11, $12, $13, $14, $15, $16, $17::jsonb, $18::jsonb)",
             sv.id,
             sv.section_id,
             sv.tenant_id,
@@ -336,6 +336,7 @@ class PgGenerationWriteRepository:
             sv.auto_retry_count,
             sv.manual_regen_count,
             dump_json(sv.degradation_markers),
+            None if sv.citation_map is None else dump_json(sv.citation_map),
         )
         if av is not None:
             await self.insert_document_version(tx, av, [sv.id])

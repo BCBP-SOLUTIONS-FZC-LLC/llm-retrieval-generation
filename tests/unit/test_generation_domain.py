@@ -200,6 +200,24 @@ def test_asv_retry_cap_and_digest_length() -> None:
         make_section_version(uuid4(), rs, content_sha256=b"x")
 
 
+def test_asv_5_a_citation_map_has_c_nn_keys_and_chunk_id_values() -> None:
+    """ASV-5: a worker-supplied map that is not well formed is refused before it is stored."""
+    rs = uuid4()
+    make_section_version(uuid4(), rs, citation_map=None)
+    make_section_version(uuid4(), rs, citation_map={"c-01": "k1", "c-12": "k2"})
+    for bad in (
+        {"c-1": "k"},  # not a two-digit marker
+        {"x-01": "k"},
+        {"c-01": 5},  # a value that is not a string would break A-3's response model
+        {"c-01": ""},
+        {"c-01": "k" * 129},
+        {f"c-{i:03d}": "k" for i in range(501)},  # wider than any prompt
+        ["c-01"],
+    ):
+        with pytest.raises(InvariantViolation, match="ASV-5"):
+            make_section_version(uuid4(), rs, citation_map=bad)
+
+
 # --- runs --------------------------------------------------------------------------------
 
 

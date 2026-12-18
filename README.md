@@ -63,7 +63,7 @@ Every request carries identity as `x-*` headers injected by the gateway after au
 | W-3 | `POST /generations/{id}/outline/approve` | Approve the outline | member |
 | W-4 | `POST /generations/{id}/outline` | Submit a revised outline | member |
 | W-5 | `POST /generations/{id}/cancel` | Cancel; completed sections stay readable | member |
-| W-6 | `POST /extractions/async` | Extraction beyond R-4's budget, as a workflow | member |
+| W-6 | `POST /extractions/async` | Extraction beyond R-4's budget, as a workflow; `202` + handle, `200` on idempotent replay | member |
 | W-7 | `POST /generations/{id}/resume` | Resume a run suspended on quota | member |
 | P-1 | `GET /collections` | Collections in the caller's resolved scope | member |
 | P-2 | `GET /collections/{id}` | One collection; absent and ungranted are both 404 | member |

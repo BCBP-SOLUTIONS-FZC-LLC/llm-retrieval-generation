@@ -524,6 +524,23 @@ components:
       - document_version
       title: DocumentVersionRef
       type: object
+    DraftFrame:
+      additionalProperties: false
+      description: '``event: draft``, phase 1: a prose delta with provisional citation markers (``c-NN``).'
+      properties:
+        citation_refs:
+          items:
+            type: string
+          title: Citation Refs
+          type: array
+        delta:
+          title: Delta
+          type: string
+      required:
+      - delta
+      - citation_refs
+      title: DraftFrame
+      type: object
     DraftRequest:
       description: R-3 body. ``tender_id`` is required; ``tender_section_ref`` is opaque (ART-4).
       properties:
@@ -2111,6 +2128,11 @@ components:
             type: string
           - type: 'null'
           title: Section Version Id
+        section_version_no:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Section Version No
         state:
           title: State
           type: string
@@ -2170,6 +2192,11 @@ components:
             type: string
           - type: 'null'
           title: Section Version Id
+        section_version_no:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Section Version No
         state:
           title: State
           type: string
@@ -2183,6 +2210,7 @@ components:
       - gap_reason
       - failure_reason
       - section_version_id
+      - section_version_no
       - evidence_tier
       - flagged_for_review
       - flagged_reason
@@ -2340,6 +2368,239 @@ components:
       - capability
       title: StartGenerationRequest
       type: object
+    VerdictCitation:
+      additionalProperties: false
+      description: One claim's resolved provenance.
+      properties:
+        cited_chunk_ids:
+          items:
+            type: string
+          title: Cited Chunk Ids
+          type: array
+        claim_ordinal:
+          title: Claim Ordinal
+          type: integer
+        corrected_chunk_ids:
+          items:
+            type: string
+          title: Corrected Chunk Ids
+          type: array
+        outcome:
+          title: Outcome
+          type: string
+        tier_decided:
+          title: Tier Decided
+          type: integer
+      required:
+      - claim_ordinal
+      - outcome
+      - cited_chunk_ids
+      - corrected_chunk_ids
+      - tier_decided
+      title: VerdictCitation
+      type: object
+    VerdictCompleteness:
+      additionalProperties: false
+      description: The completeness verdict and the items it found missing.
+      properties:
+        missed_items:
+          items:
+            type: string
+          title: Missed Items
+          type: array
+        verdict:
+          title: Verdict
+          type: string
+      required:
+      - verdict
+      - missed_items
+      title: VerdictCompleteness
+      type: object
+    VerdictFactConflict:
+      additionalProperties: false
+      description: 'A surfaced fact conflict (A-6 only): the choice A-7 takes.'
+      properties:
+        choices:
+          items:
+            type: string
+          title: Choices
+          type: array
+        conflict_id:
+          format: uuid
+          title: Conflict Id
+          type: string
+        established_by_section_id:
+          format: uuid
+          title: Established By Section Id
+          type: string
+        established_value:
+          title: Established Value
+          type: string
+        fact_key:
+          title: Fact Key
+          type: string
+        instruction_value:
+          title: Instruction Value
+          type: string
+      required:
+      - conflict_id
+      - fact_key
+      - established_value
+      - established_by_section_id
+      - instruction_value
+      - choices
+      title: VerdictFactConflict
+      type: object
+    VerdictFrame:
+      additionalProperties: false
+      description: '``event: verdict``: the one terminal frame, with no generated text (``GEN-1``).'
+      properties:
+        artefact_id:
+          format: uuid
+          title: Artefact Id
+          type: string
+        artefact_version_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          title: Artefact Version Id
+        citation_map:
+          anyOf:
+          - additionalProperties:
+              type: string
+            type: object
+          - type: 'null'
+          default: null
+          title: Citation Map
+        citations:
+          items:
+            $ref: '#/components/schemas/VerdictCitation'
+          title: Citations
+          type: array
+        completeness:
+          $ref: '#/components/schemas/VerdictCompleteness'
+        degradation_markers:
+          items:
+            additionalProperties:
+              type: string
+            type: object
+          title: Degradation Markers
+          type: array
+        delivery:
+          title: Delivery
+          type: string
+        disclaimer_ref:
+          anyOf:
+          - type: string
+          - type: 'null'
+          default: null
+          title: Disclaimer Ref
+        eligibility:
+          $ref: '#/components/schemas/EligibilityBody'
+        evidence_tier:
+          title: Evidence Tier
+          type: string
+        fact_conflict:
+          anyOf:
+          - $ref: '#/components/schemas/VerdictFactConflict'
+          - type: 'null'
+          default: null
+        generation_id:
+          format: uuid
+          title: Generation Id
+          type: string
+        groundedness:
+          $ref: '#/components/schemas/VerdictGroundedness'
+        prior_section_version_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          default: null
+          title: Prior Section Version Id
+        refusal:
+          anyOf:
+          - additionalProperties:
+              type: string
+            type: object
+          - type: 'null'
+          default: null
+          title: Refusal
+        replay:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          default: null
+          title: Replay
+        retrieval_set_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          title: Retrieval Set Id
+        section_version_id:
+          anyOf:
+          - format: uuid
+            type: string
+          - type: 'null'
+          default: null
+          title: Section Version Id
+        section_version_no:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          default: null
+          title: Section Version No
+        version_no:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Version No
+      required:
+      - artefact_id
+      - generation_id
+      - artefact_version_id
+      - version_no
+      - retrieval_set_id
+      - citations
+      - groundedness
+      - completeness
+      - evidence_tier
+      - eligibility
+      - degradation_markers
+      - delivery
+      title: VerdictFrame
+      type: object
+    VerdictGroundedness:
+      additionalProperties: false
+      description: Claim counts and the verification tiers that ran.
+      properties:
+        gaps:
+          title: Gaps
+          type: integer
+        miscited:
+          title: Miscited
+          type: integer
+        supported:
+          title: Supported
+          type: integer
+        tiers_run:
+          items:
+            type: integer
+          title: Tiers Run
+          type: array
+        unsupported:
+          title: Unsupported
+          type: integer
+      required:
+      - supported
+      - unsupported
+      - miscited
+      - gaps
+      - tiers_run
+      title: VerdictGroundedness
+      type: object
     VersionDetailResponse:
       description: A-3.
       properties:
@@ -2476,6 +2737,13 @@ components:
     VersionSection:
       description: One section of a document version.
       properties:
+        citation_map:
+          anyOf:
+          - additionalProperties:
+              type: string
+            type: object
+          - type: 'null'
+          title: Citation Map
         completeness:
           title: Completeness
           type: string
@@ -2634,9 +2902,25 @@ paths:
       responses:
         '200':
           content:
-            application/json:
-              schema: {}
-          description: Successful Response
+            text/event-stream:
+              schema:
+                description: '`event: draft|verdict|error`, then `data:`: one JSON object.'
+                type: string
+              x-sse-events:
+                draft:
+                  $ref: '#/components/schemas/DraftFrame'
+                error:
+                  $ref: '#/components/schemas/Problem'
+                verdict:
+                  $ref: '#/components/schemas/VerdictFrame'
+          description: 'Server-Sent Events. `draft` frames (phase 1, repeated), then exactly one `verdict`
+            or one `error` (a problem detail). `: heartbeat` comment lines arrive every 15 s while a stage
+            holds the connection. The status commits at the first byte (API-6); a refusal before it is
+            an ordinary problem response. The `data:` of each frame is one JSON object, described by `x-sse-events`.
+            The draft model call is bounded at 12 s by default (`GENERATION_ANSWER_DEADLINE_SECONDS`),
+            counted from its dispatch; admission and retrieval before it (together under about 1.5 s,
+            more if the Domain Profile is not cached) and verification after it are separate. A client''s
+            first-byte timeout must allow for this.'
         '400':
           content:
             application/problem+json:
@@ -3132,9 +3416,25 @@ paths:
       responses:
         '200':
           content:
-            application/json:
-              schema: {}
-          description: Successful Response
+            text/event-stream:
+              schema:
+                description: '`event: draft|verdict|error`, then `data:`: one JSON object.'
+                type: string
+              x-sse-events:
+                draft:
+                  $ref: '#/components/schemas/DraftFrame'
+                error:
+                  $ref: '#/components/schemas/Problem'
+                verdict:
+                  $ref: '#/components/schemas/VerdictFrame'
+          description: 'Server-Sent Events. `draft` frames (phase 1, repeated), then exactly one `verdict`
+            or one `error` (a problem detail). `: heartbeat` comment lines arrive every 15 s while a stage
+            holds the connection. The status commits at the first byte (API-6); a refusal before it is
+            an ordinary problem response. The `data:` of each frame is one JSON object, described by `x-sse-events`.
+            The draft model call is bounded at 40 s by default (`GENERATION_DRAFT_DEADLINE_SECONDS`),
+            counted from its dispatch; admission and retrieval before it (together under about 1.5 s,
+            more if the Domain Profile is not cached) and verification after it are separate. A client''s
+            first-byte timeout must allow for this.'
         '400':
           content:
             application/problem+json:
@@ -3832,7 +4132,10 @@ paths:
       - generation
   /api/v1/extractions/async:
     post:
-      description: 'W-6: an extraction beyond R-4''s synchronous budget, as a workflow.'
+      description: 'W-6: an extraction beyond R-4''s synchronous budget, as a workflow.
+
+
+        ``202`` with the handle; ``200`` where the key replays the same body (§5.7.12).'
       operationId: start_async_extraction_api_v1_extractions_async_post
       parameters:
       - in: header
@@ -3850,11 +4153,14 @@ paths:
               $ref: '#/components/schemas/StartExtractionRequest'
         required: true
       responses:
-        '202':
-          content:
+        '200':
+          content: &id003
             application/json:
               schema:
                 $ref: '#/components/schemas/RunHandleResponse'
+          description: 'The Idempotency-Key replays the same body: the handle of the run already started.'
+        '202':
+          content: *id003
           description: Successful Response
         '400':
           content:
@@ -3928,11 +4234,14 @@ paths:
               $ref: '#/components/schemas/StartGenerationRequest'
         required: true
       responses:
-        '202':
-          content:
+        '200':
+          content: &id004
             application/json:
               schema:
                 $ref: '#/components/schemas/RunHandleResponse'
+          description: 'The Idempotency-Key replays the same body: the handle of the run already started.'
+        '202':
+          content: *id004
           description: Successful Response
         '400':
           content:
@@ -4184,8 +4493,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-          description: SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route
-            needs cannot answer (the problem's errorCode).
+          description: PACK_UNAVAILABLE, SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency
+            this route needs cannot answer (the problem's errorCode).
       summary: Revise Outline
       tags:
       - workflows
@@ -4255,8 +4564,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-          description: SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route
-            needs cannot answer (the problem's errorCode).
+          description: PACK_UNAVAILABLE, SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency
+            this route needs cannot answer (the problem's errorCode).
       summary: Approve Outline
       tags:
       - workflows
@@ -4328,8 +4637,8 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Problem'
-          description: SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency this route
-            needs cannot answer (the problem's errorCode).
+          description: PACK_UNAVAILABLE, SCOPE_STORE_UNAVAILABLE, WORKFLOW_ENGINE_UNAVAILABLE, or a dependency
+            this route needs cannot answer (the problem's errorCode).
       summary: Resume Generation
       tags:
       - workflows
@@ -4345,13 +4654,13 @@ paths:
         required: true
       responses:
         '200':
-          content: &id003
+          content: &id005
             application/json:
               schema:
                 $ref: '#/components/schemas/PlacementResponse'
           description: Successful Response
         '201':
-          content: *id003
+          content: *id005
           description: 'C-I1 created the collection row: the same body as the 200 (the row already existed).'
         '400':
           content:
@@ -4883,13 +5192,13 @@ paths:
         required: true
       responses:
         '200':
-          content: &id004
+          content: &id006
             application/json:
               schema:
                 $ref: '#/components/schemas/SearchResponse'
           description: Successful Response
         '206':
-          content: *id004
+          content: *id006
           description: 'A degraded retrieval: degradation_markers names each stage.'
         '400':
           content:
@@ -4949,9 +5258,25 @@ paths:
       responses:
         '200':
           content:
-            application/json:
-              schema: {}
-          description: Successful Response
+            text/event-stream:
+              schema:
+                description: '`event: draft|verdict|error`, then `data:`: one JSON object.'
+                type: string
+              x-sse-events:
+                draft:
+                  $ref: '#/components/schemas/DraftFrame'
+                error:
+                  $ref: '#/components/schemas/Problem'
+                verdict:
+                  $ref: '#/components/schemas/VerdictFrame'
+          description: 'Server-Sent Events. `draft` frames (phase 1, repeated), then exactly one `verdict`
+            or one `error` (a problem detail). `: heartbeat` comment lines arrive every 15 s while a stage
+            holds the connection. The status commits at the first byte (API-6); a refusal before it is
+            an ordinary problem response. The `data:` of each frame is one JSON object, described by `x-sse-events`.
+            The draft model call is bounded at 40 s by default (`GENERATION_DRAFT_DEADLINE_SECONDS`),
+            counted from its dispatch; admission and retrieval before it (together under about 1.5 s,
+            more if the Domain Profile is not cached) and verification after it are separate. A client''s
+            first-byte timeout must allow for this.'
         '400':
           content:
             application/problem+json:

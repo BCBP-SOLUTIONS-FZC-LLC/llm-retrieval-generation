@@ -312,7 +312,13 @@ class FakeReadRepo:
         views = []
         for s in mine[offset : offset + limit]:
             sv = next((x for x in self.section_versions if x.id == s.current_version_id), None)
-            views.append(SectionStateView(s, None if sv is None else sv.evidence_tier))
+            views.append(
+                SectionStateView(
+                    s,
+                    None if sv is None else sv.evidence_tier,
+                    None if sv is None else sv.version_no,
+                )
+            )
         return views, len(mine)
 
     async def get_section_version_record(

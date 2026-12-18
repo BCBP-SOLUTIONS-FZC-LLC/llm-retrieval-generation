@@ -117,6 +117,7 @@ class VersionSection(Out):
     retrieval_set_id: UUID
     groundedness: Groundedness | None
     completeness_detail: CompletenessDetail | None
+    citation_map: dict[str, str] | None = None
 
 
 class VersionDetailResponse(Out):
@@ -158,6 +159,7 @@ class SectionState(Out):
     gap_reason: str | None
     failure_reason: str | None
     section_version_id: UUID | None
+    section_version_no: int | None
     evidence_tier: str | None
     flagged_for_review: bool
     flagged_reason: str | None

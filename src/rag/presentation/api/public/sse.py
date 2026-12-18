@@ -86,9 +86,13 @@ def verdict_json(f: VerdictFrame) -> dict[str, Any]:
         body["replay"] = True
     if f.section_version_id is not None:
         body["section_version_id"] = str(f.section_version_id)
-        body["prior_section_version_id"] = (
-            None if f.prior_section_version_id is None else str(f.prior_section_version_id)
-        )
+        body["section_version_no"] = f.section_version_no
+        if f.citation_map is not None:
+            body["citation_map"] = dict(f.citation_map)
+        if f.artefact_version_id is None:  # A-6 only: it mints no document version (REGEN-8)
+            body["prior_section_version_id"] = (
+                None if f.prior_section_version_id is None else str(f.prior_section_version_id)
+            )
     if f.fact_conflict is not None:
         c = f.fact_conflict
         body["fact_conflict"] = {

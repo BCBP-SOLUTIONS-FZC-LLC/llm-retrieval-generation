@@ -85,7 +85,10 @@ async def start_async_extraction(
     services: Services,
     idempotency_key: RequiredIdempotencyKey,
 ) -> RunHandleResponse:
-    """W-6: an extraction beyond R-4's synchronous budget, as a workflow."""
+    """W-6: an extraction beyond R-4's synchronous budget, as a workflow.
+
+    ``202`` with the handle; ``200`` where the key replays the same body (§5.7.12).
+    """
     handle = await services.start_extraction.execute(
         identity,
         StartExtractionCommand(

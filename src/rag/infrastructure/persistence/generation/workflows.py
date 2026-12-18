@@ -169,7 +169,8 @@ class PgRunRepository:
         if art_r is None:
             return None
         section_rows = await tx.fetch(
-            "SELECT s.*, v.evidence_tier AS v_tier, v.retrieval_set_id AS v_set "
+            "SELECT s.*, v.evidence_tier AS v_tier, v.retrieval_set_id AS v_set, "
+            "v.version_no AS v_no "
             "FROM artefact_sections s "
             "LEFT JOIN artefact_section_versions v ON v.id = s.current_version_id "
             "WHERE s.artefact_id = $1 ORDER BY s.ordinal",
@@ -194,6 +195,7 @@ class PgRunRepository:
                     rows.section(r),
                     None if r["v_tier"] is None else EvidenceTier(r["v_tier"]),
                     r["v_set"],
+                    r["v_no"],
                 )
                 for r in section_rows
             ),

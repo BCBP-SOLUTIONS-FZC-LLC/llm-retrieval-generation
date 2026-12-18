@@ -195,7 +195,8 @@ class PgArtefactReadRepository:
     ) -> tuple[list[SectionStateView], int]:
         """Sections by ordinal with the current version's tier (``idx_a4_read``)."""
         found = await tx.fetch(
-            "SELECT s.*, sv.evidence_tier AS current_tier FROM artefact_sections s "
+            "SELECT s.*, sv.evidence_tier AS current_tier, sv.version_no AS current_no "
+            "FROM artefact_sections s "
             "LEFT JOIN artefact_section_versions sv ON sv.id = s.current_version_id "
             "WHERE s.artefact_id = $1 ORDER BY s.ordinal LIMIT $2 OFFSET $3",
             artefact_id,
@@ -209,6 +210,7 @@ class PgArtefactReadRepository:
             SectionStateView(
                 rows.section(r),
                 None if r["current_tier"] is None else EvidenceTier(r["current_tier"]),
+                r["current_no"],
             )
             for r in found
         ], int(total)
