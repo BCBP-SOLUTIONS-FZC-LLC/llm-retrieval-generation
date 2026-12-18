@@ -73,7 +73,7 @@ Domain events are being lost to dead letters. See [`runbook-outbox-dead-letter.m
 1. The log line `ALERT quiet_async_run` names `tenant_id`, `run_id`, `artefact_id`, `stage` and `quiet_since`.
 2. Is a long stage the cause? A stage 2 of many sections at five in parallel can run an hour; a tenant waiting for a slot, the facts step and the coherence pass also write no section. Raise `QUIET_ASYNC_RUN_SECONDS` if the alert is the pattern and not an incident.
 3. Is the Worker Pool up (pods polling the run's queue, `llm-generation*` or `llm-extraction*`)? Temporal's UI shows the workflow under the run's `workflow_id` (`generation_runs.workflow_id`).
-4. A workflow that is gone: restart it with W-8 (`POST /api/v1/operator/generations/{id}/rematerialise`, operator only, ticket required). It accepts a `generating` run; a live workflow answers `409`, so a healthy run is never started twice, and the new workflow continues from `current_stage` and skips every finished section.
+4. A workflow that is gone: restart it with W-8 (`POST /api/v1/operator/generations/{id}/rematerialise`, operator only, ticket required, the run's `tenant_id` in the body). It accepts a `generating` run; a live workflow answers `409`, so a healthy run is never started twice, and the new workflow continues from `current_stage` and skips every finished section.
 
 ### LLMZombieRuns
 
@@ -82,7 +82,7 @@ Domain events are being lost to dead letters. See [`runbook-outbox-dead-letter.m
 **Triage.**
 1. The log line `ALERT zombie_run` names `tenant_id`, `run_id`, `artefact_id`, `status`, `failure_reason` and `waiting_since`. A run `suspended` with `tenant_suspended` or `quota_exhausted` is lost like any other: its pause would never end.
 2. **Exit code 1, no alert, is not this.** It means the engine could not answer (the sweep never reads that as "not running") or a tenant failed: check `TEMPORAL_ADDRESS`, the namespace and the cluster before anything else.
-3. A workflow that is gone and should go on: restart it with W-8 (`POST /api/v1/operator/generations/{id}/rematerialise`, operator only, ticket required). It continues from `current_stage` and re-arms the gate timer from `gate_expires_at`. A run nobody wants: cancel it (W-5).
+3. A workflow that is gone and should go on: restart it with W-8 (`POST /api/v1/operator/generations/{id}/rematerialise`, operator only, ticket required, the run's `tenant_id` in the body). It continues from `current_stage` and re-arms the gate timer from `gate_expires_at`. A run nobody wants: cancel it (W-5).
 4. Is it a pattern after a Temporal restore? Check the namespace first: a restore to an earlier point loses every workflow created after it, and the rows still say what they said.
 5. The workers propose that the sweep restart lost runs itself; this LLD keeps it a human decision (open for the TL, rev 2.165).
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
+from contextvars import ContextVar
 from dataclasses import replace
 from datetime import timedelta
 from uuid import UUID
@@ -22,7 +23,7 @@ from pgcommon import (
     with_guc_set,
 )
 
-from rag.domain.corpus.collection import PLATFORM
+from rag.domain.corpus.collection import PLATFORM, RESERVED_TENANTS
 from rag.infrastructure.config import Settings
 
 log = get_logger(__name__)
@@ -39,8 +40,16 @@ _DSN_WARNING_KEYS = frozenset(
 _warned: set[tuple[str, str]] = set()
 
 
+_operator_target: ContextVar[GUCSet | None] = ContextVar("rag_operator_target", default=None)
+"""The identity an operator route binds for one call (W-8, API-1 exception); ``None`` elsewhere."""
+
+
 def request_guc_provider() -> GUCSet | None:
     """GUC identity for the current request, from the platform ``RequestContext``.
+
+    An operator route that names its target tenant in the body (``operator_target_scope``) wins
+    over the header: the platform token carries no tenant, so whatever the gateway sends there
+    must not decide the binding (W-8).
 
     Outside a request (an event consumer, a sweep) it falls back to the scope bound by
     ``bind_tenant_scope`` / the eventcommon consumer, and is ``None`` when neither exists, so no
@@ -48,6 +57,9 @@ def request_guc_provider() -> GUCSet | None:
     tenant) is returned as is: ``pgcommon`` validates it on acquire and raises an
     ``IDENTITY_ERRORS`` member, which ``presentation.errors`` answers as 401.
     """
+    target = _operator_target.get()
+    if target is not None:
+        return target
     context = get_request_context_or_none()
     if context is None or not (context.user_id or context.tenant_id):
         return guc_set_from_context()
@@ -140,3 +152,24 @@ class ContextTenantBinder:
     def bind(self, tenant_id: UUID) -> AbstractContextManager[None]:
         """Bind ``tenant_id`` for every pool query in the block (LD-23)."""
         return bind_tenant_scope(tenant_id)
+
+
+@contextmanager
+def operator_target_scope(user_id: UUID, tenant_id: UUID) -> Iterator[None]:
+    """Bind ``tenant_id`` for every pool query in the block, as ``user_id`` (W-8, LLD API-1).
+
+    The one place a request body picks the RLS tenant. The caller has already asserted
+    ``platform_operator``; this refuses a sentinel or the nil uuid, which are never a tenant, so a
+    body cannot reach the shared reference rows (``tenant_write`` admits the bound tenant). No role
+    is bound: nothing in the database reads ``app.tenant_roles``, and a later policy that did must
+    not see the operator role as a role inside the tenant.
+    """
+    if tenant_id in RESERVED_TENANTS:
+        raise ValueError(
+            "a reserved tenant id cannot be bound"
+        )  # the body validator answers 400 first
+    token = _operator_target.set(GUCSet(user_id=str(user_id), tenant_id=str(tenant_id)))
+    try:
+        yield
+    finally:
+        _operator_target.reset(token)

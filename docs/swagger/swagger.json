@@ -2321,7 +2321,7 @@
         "type": "object"
       },
       "RematerialiseRequest": {
-        "description": "W-8 body: ``ticket_ref`` is required and at most 128 characters.",
+        "description": "W-8 body: the target ``tenant_id`` and ``ticket_ref`` (at most 128 characters) are required.\n\nThe tenant is named here because an operator's token carries none (LLD API-1, the one\nexception). A sentinel or the nil uuid is never a tenant.",
         "properties": {
           "reason": {
             "anyOf": [
@@ -2335,6 +2335,12 @@
             ],
             "title": "Reason"
           },
+          "tenant_id": {
+            "description": "The tenant whose run is restarted.",
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
           "ticket_ref": {
             "maxLength": 128,
             "minLength": 1,
@@ -2343,6 +2349,7 @@
           }
         },
         "required": [
+          "tenant_id",
           "ticket_ref"
         ],
         "title": "RematerialiseRequest",

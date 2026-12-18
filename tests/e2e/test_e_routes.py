@@ -432,8 +432,12 @@ def test_w8_operator_restarts_a_lost_run_audited_and_others_are_refused(w: World
         'run_input = \'{"kind": "generation", "plan": "pro"}\'::jsonb WHERE id = $1',
         g.run,
     )
-    url, body = f"/api/v1/operator/generations/{g.run}/rematerialise", {"ticket_ref": "OPS-1"}
+    url = f"/api/v1/operator/generations/{g.run}/rematerialise"
+    body = {"tenant_id": str(TENANT_A), "ticket_ref": "OPS-1"}
     problem(w.call("POST", url, body, "member"), 403, "OPERATOR_REQUIRED")
+    problem(
+        w.call("POST", url, {}, "member"), 403, "OPERATOR_REQUIRED"
+    )  # before the body is validated
     assert w.client.starts == []
     problem(
         w.call(
@@ -445,8 +449,21 @@ def test_w8_operator_restarts_a_lost_run_audited_and_others_are_refused(w: World
         404,
         "ARTEFACT_NOT_FOUND",
     )
+    # API-1's one exception, on the real RLS pool: the body's tenant binds, never the header's.
+    for reserved in (
+        "00000000-0000-7000-8000-4c4c4d000003",
+        "00000000-0000-0000-0000-000000000000",
+    ):
+        r = w.call("POST", url, {**body, "tenant_id": reserved}, "platform_operator")
+        assert r.status_code == 400, r.text  # a sentinel or the nil uuid is never a tenant
+    other = {**body, "tenant_id": str(TENANT_B)}
+    problem(w.call("POST", url, other, "platform_operator"), 404, "ARTEFACT_NOT_FOUND")  # RLS
+    problem(
+        w.call("POST", url, other, "platform_operator", tenant=TENANT_A), 404, "ARTEFACT_NOT_FOUND"
+    )  # a header naming the run's tenant does not make another tenant's body see it
+    assert w.client.starts == []
     before = n(w.stack, "generation", "artefact_audit_chain")
-    ok = w.call("POST", url, body, "platform_operator")
+    ok = w.call("POST", url, body, "platform_operator", tenant=None)  # no x-tenant-id at all
     assert ok.status_code == 202, ok.text
     assert [s.workflow_id for s in w.client.starts] == ["wf-1"] and w.client.starts[0].restart
     assert n(w.stack, "generation", "artefact_audit_chain") == before + 1  # ASYNC-8: audited

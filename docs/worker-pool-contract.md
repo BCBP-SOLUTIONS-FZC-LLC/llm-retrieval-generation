@@ -126,7 +126,7 @@ principal and the `recipients` from the run input.
   *artefact* again under the same `workflow_id` from `run_input` once (`ORPHAN_PENDING_SECONDS`). The sweep also starts an A-5 run
   stranded `pending` on a `complete` artefact (found by its run), once; after a second failure it fails the run only, the
   artefact keeps its version, and `GenerationFailed` is published (rev 2.156).
-* **Lost workflow (W-8, §18.9).** `POST /api/v1/operator/generations/{id}/rematerialise` (operator only, ticket required) starts the
+* **Lost workflow (W-8, §18.9).** `POST /api/v1/operator/generations/{id}/rematerialise` (operator only, ticket required, the target `tenant_id` in the body since rev 2.207) starts the
   workflow again under the same id from `run_input` for a run `suspended`, `awaiting_outline_approval` or `generating` (a live workflow answers `409`, so a healthy run is never started twice); the new workflow
   continues from `current_stage`, re-arms the gate timer from `gate_expires_at`, and skips every `complete` section.
 * **Quota restored (LD-70).** The `TenantQuotaRestored` consumer signals `resume` only for runs `suspended` with

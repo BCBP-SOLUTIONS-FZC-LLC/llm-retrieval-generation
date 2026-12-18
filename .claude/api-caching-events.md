@@ -10,7 +10,7 @@ The generated contracts are authoritative and committed: [`docs/swagger/swagger.
 |---|---|---|
 | `/api/v1/*` | Tender and other tenant-facing callers via the gateway | `x-tenant-id`, `x-user-id`, `x-tenant-roles` (+ `x-departments`, `x-plan`, `x-feature-flags`, `x-residency-mode`) |
 | `/api/v1/internal/collections/*` | Ingestion, in-mesh only | `x-tenant-id` only (`require_tenant`) |
-| `/api/v1/operator/*` | `platform_operator` only | role read from `x-tenant-roles` |
+| `/api/v1/operator/*` | `platform_operator` only | role read from `x-tenant-roles`; W-8 takes the target tenant from the body, not `x-tenant-id` (API-1's exception, rev 2.207) |
 | `/api/internal/models` (C-M1) | User Profile | the one route with no auth dependency (named CI-1 exemption) |
 
 ### 5.2 Public routes (27)

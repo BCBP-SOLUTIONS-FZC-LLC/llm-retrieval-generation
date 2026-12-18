@@ -1576,7 +1576,13 @@ components:
       title: RegenerateSectionRequest
       type: object
     RematerialiseRequest:
-      description: 'W-8 body: ``ticket_ref`` is required and at most 128 characters.'
+      description: 'W-8 body: the target ``tenant_id`` and ``ticket_ref`` (at most 128 characters) are
+        required.
+
+
+        The tenant is named here because an operator''s token carries none (LLD API-1, the one
+
+        exception). A sentinel or the nil uuid is never a tenant.'
       properties:
         reason:
           anyOf:
@@ -1584,12 +1590,18 @@ components:
             type: string
           - type: 'null'
           title: Reason
+        tenant_id:
+          description: The tenant whose run is restarted.
+          format: uuid
+          title: Tenant Id
+          type: string
         ticket_ref:
           maxLength: 128
           minLength: 1
           title: Ticket Ref
           type: string
       required:
+      - tenant_id
       - ticket_ref
       title: RematerialiseRequest
       type: object
