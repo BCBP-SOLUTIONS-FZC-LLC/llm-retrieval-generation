@@ -8,6 +8,7 @@ request context and every use case are the production ones.
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
@@ -335,6 +336,17 @@ def test_r2_answer_streams_and_writes_the_artefact_and_a_refused_scope_writes_no
     assert ok.status_code == 200 and "event: verdict" in ok.text, ok.text
     assert n(w.stack, "generation", "artefacts") == 1
     assert n(w.stack, "generation", "artefact_versions") == 1
+    # LLM-FE-Q8 / Q2: the verdict names the section's own number and the marker map, and the map
+    # is what the real jsonb column holds
+    frame = next(
+        json.loads(x[len("data: ") :])
+        for x in ok.text.split("event: verdict\n", 1)[1].splitlines()
+        if x.startswith("data: ")
+    )
+    assert frame["section_version_no"] == 1 and frame["section_version_id"]
+    stored = w.stack.sql("generation", "SELECT citation_map FROM artefact_section_versions")
+    assert len(stored) == 1 and frame["citation_map"] == json.loads(stored[0]["citation_map"])
+    assert frame["citation_map"]  # at least one c-NN marker
     w.rig.provider.error = DomainError(ErrorCode.COLLECTION_NOT_FOUND)
     problem(
         w.call("POST", "/api/v1/answers", {"question": "What access?", "scope": {}}),

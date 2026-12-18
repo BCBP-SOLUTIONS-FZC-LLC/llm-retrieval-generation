@@ -19,6 +19,7 @@ class SectionProgress:
     section: ArtefactSection
     evidence_tier: EvidenceTier | None = None
     retrieval_set_id: UUID | None = None
+    version_no: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

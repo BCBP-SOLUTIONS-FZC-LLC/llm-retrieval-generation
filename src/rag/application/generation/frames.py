@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from uuid import UUID
 
@@ -84,7 +85,12 @@ class VerdictFrame:
     disclaimer_ref: str | None = None
     replay: bool = False
     section_version_id: UUID | None = None
-    """A-6: the section version minted. ``artefact_version_id`` stays ``None`` (REGEN-8)."""
+    """The section version minted (R-2's synthetic section, R-3's first draft, A-6). On A-6
+    ``artefact_version_id`` stays ``None`` (REGEN-8)."""
+    section_version_no: int | None = None
+    """Its number, the ``{no}`` of A-9. ``version_no`` above is the artefact's, not this one."""
+    citation_map: Mapping[str, str] | None = None
+    """``c-NN`` (the marker in the phase 1 text) to chunk id; ``None`` if none was recorded."""
     prior_section_version_id: UUID | None = None
     """A-6: the version it replaces, so the two are comparable (§5.7.9)."""
     fact_conflict: FactConflictOut | None = None

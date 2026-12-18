@@ -82,6 +82,9 @@ async def test_answer_streams_draft_frames_then_one_verdict_and_writes_the_artef
     assert v.groundedness.supported == 2 and v.groundedness.tiers_run == (1,)
     assert [c.outcome for c in v.citations] == [ClaimOutcome.SUPPORTED] * 2
     assert v.eligibility.state is EligibilityState.GENERATABLE  # API-5
+    # LLM-FE-Q8 / Q2: the section's own number, and the marker map the phase 1 text refers to
+    assert v.section_version_no == 1 and v.section_version_id is not None
+    assert v.citation_map is not None and {"c-01", "c-02"} <= set(v.citation_map)
 
     # GEN-2 / GEN-10: artefact, version, report, audit and both events
     art, run = rig.repo.artefact, rig.repo.run
@@ -633,6 +636,11 @@ async def test_a_key_whose_run_produced_nothing_is_released_for_a_retry() -> Non
     assert not v.replay and v.artefact_version_id is not None and len(rig.repo.runs) == 2
 
 
+def winner_map(rig: GenRig) -> dict[str, str] | None:
+    (rows,) = rig.repo.completions
+    return rows.section_version.citation_map
+
+
 async def test_a_lost_key_race_re_reads_the_winner_and_replays_it() -> None:
     rig = GenRig()
     cmd = replace(Q, idempotency_key="k")
@@ -645,6 +653,9 @@ async def test_a_lost_key_race_re_reads_the_winner_and_replays_it() -> None:
     rig.repo.race_once = winner
     again = await drain(await rig.answer.execute(identity(), cmd))
     assert again.items[0].replay is True
+    # the replayed verdict carries the same section number and marker map (LLM-FE-Q8, Q2)
+    assert again.items[0].section_version_no == 1
+    assert again.items[0].citation_map == winner_map(rig)
 
 
 async def test_a_completed_run_past_the_ttl_no_longer_answers_its_key() -> None:

@@ -119,6 +119,7 @@ class VersionSectionDTO:
     retrieval_set_id: UUID
     groundedness: GroundednessDTO | None
     completeness_detail: CompletenessDetailDTO | None
+    citation_map: dict[str, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +163,7 @@ class SectionStateDTO:
     gap_reason: str | None
     failure_reason: str | None
     section_version_id: UUID | None
+    section_version_no: int | None
     evidence_tier: str | None
     flagged_for_review: bool
     flagged_reason: str | None

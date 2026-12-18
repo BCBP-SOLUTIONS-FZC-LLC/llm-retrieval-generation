@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID, uuid4
@@ -55,6 +55,8 @@ class SectionDraft:
     markers: tuple[dict[str, str], ...] = ()
     scope_narrowed: bool = False
     auto_retry_count: int = 0
+    citation_map: Mapping[str, str] | None = None
+    """``c-NN`` to chunk id of the prompt (``ComposedPrompt.refs``); stored on the version."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,6 +229,7 @@ def _version(
         scope_narrowed=draft.scope_narrowed,
         auto_retry_count=draft.auto_retry_count,
         degradation_markers=markers,
+        citation_map=None if draft.citation_map is None else dict(draft.citation_map),
     )
 
 

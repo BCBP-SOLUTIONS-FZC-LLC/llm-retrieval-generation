@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -28,6 +29,11 @@ SECTION_TRANSITIONS: dict[SectionState, frozenset[SectionState]] = {
 
 MAX_AUTO_RETRIES = 2
 """ASV-2: the HLD 8.5 ceiling."""
+
+CITATION_MARKER = re.compile(r"c-\d{2,4}")
+MAX_CITATION_MAP = 500
+MAX_CHUNK_ID_LENGTH = 128
+"""ASV-5: the shape of a stored ``citation_map``, whoever writes it (the Worker Pool included)."""
 
 
 @dataclass(slots=True)
@@ -129,6 +135,8 @@ class SectionVersion:
     auto_retry_count: int = 0
     manual_regen_count: int = 0
     degradation_markers: list[dict[str, Any]] = field(default_factory=list)
+    citation_map: dict[str, str] | None = None
+    """``c-NN`` to chunk id of the prompt it was written from; ``None`` if not recorded."""
     created_at: datetime | None = None
 
     def __post_init__(self) -> None:
@@ -138,3 +146,23 @@ class SectionVersion:
             raise InvariantViolation("ASV-2", f"auto_retry_count is capped at {MAX_AUTO_RETRIES}")
         if len(self.content_sha256) != 32:
             raise InvariantViolation("ASV-4", "content_sha256 is a SHA-256 digest (32 bytes)")
+        if self.citation_map is not None and not _is_citation_map(self.citation_map):
+            raise InvariantViolation(
+                "ASV-5",
+                f"citation_map is at most {MAX_CITATION_MAP} c-NN markers, each naming a chunk id",
+            )
+
+
+def _is_citation_map(m: object) -> bool:
+    """``c-NN`` keys, each a non-empty chunk id string; never wider than a prompt can be."""
+    return (
+        isinstance(m, dict)
+        and len(m) <= MAX_CITATION_MAP
+        and all(
+            isinstance(k, str)
+            and CITATION_MARKER.fullmatch(k) is not None
+            and isinstance(v, str)
+            and 0 < len(v) <= MAX_CHUNK_ID_LENGTH
+            for k, v in m.items()
+        )
+    )

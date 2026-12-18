@@ -39,7 +39,7 @@ instance** (`0002`, `0003`, ... in merge order, no gaps, never renumbered). Name
 | `0007_audit_source_service_default` | | `artefact_audit_chain.source_service` defaults to `llm-retrieval-generation` (was `llm-rag-service`); the default only, rows already written keep their value; the down restores the old default |
 | `0007_grant_projection_granted_by_nullable` | `collection_grants.granted_by` nullable for `source = 'iam_overlay'` rows (`ck_grant_granter`, rev 2.178); the down deletes the `iam_overlay` rows | |
 | `0008_retention_policy_history` / `0008_run_regime_structure` | `retention_policy_history` (rev 2.179): append-only, RLS + FORCE, `rag_app` SELECT and INSERT only, no foreign key | `generation_runs.regime` and `structure`, nullable text (rev 2.178) |
-| `0009_embedding_profile` | the reference seed row names `en-nomic-embed-text@1`; `ck_gen_profile_real` refuses `unspecified`; policy `platform_read` (SELECT only) lets a tenant session read the PLATFORM generations (rev 2.198, OQ-128); the down restores all three | |
+| `0009_embedding_profile` / `0009_section_version_citation_map` | the reference seed row names `en-nomic-embed-text@1`; `ck_gen_profile_real` refuses `unspecified`; policy `platform_read` (SELECT only) lets a tenant session read the PLATFORM generations (rev 2.198, OQ-128); the down restores all three | `artefact_section_versions.citation_map` jsonb, nullable (rev 2.208, LLM-FE-Q2): `c-NN` to chunk id of the prompt, written once with the version (ASV-1), ids only; the down drops the column |
 
 The LLD's phase split (§4.11: tables, then FKs, then triggers/RLS, then seed) is applied **per file**: a slice's
 file creates its tables, then the foreign keys to tables that already exist, then triggers, indexes, RLS

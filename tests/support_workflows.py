@@ -302,7 +302,8 @@ class WorldRuns:
             sv = self.w.section_versions.get(s.current_version_id) if s.current_version_id else None
             progress.append(
                 SectionProgress(s, None if sv is None else sv.evidence_tier,
-                                None if sv is None else sv.retrieval_set_id)
+                                None if sv is None else sv.retrieval_set_id,
+                                None if sv is None else sv.version_no)
             )  # fmt: skip
         facts = tuple(f for f in self.w.facts if f.artefact_id == art.id and not f.superseded_at)
         return RunStateView(run, art, tuple(progress), facts, self.w.scope_narrowed)

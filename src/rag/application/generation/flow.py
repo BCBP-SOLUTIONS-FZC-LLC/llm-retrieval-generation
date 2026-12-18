@@ -932,6 +932,8 @@ class CompletionInput:
     """Set for an extraction: ``ExtractionCompleted`` is published too (LD-84)."""
     parser_version: str = "unrecorded"
     chunker_version: str = "unrecorded"
+    citation_map: Mapping[str, str] | None = None
+    """``c-NN`` to chunk id of the prompt, stored on the section version (LLM-FE-Q2)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1030,6 +1032,7 @@ class CompleteGeneration:
             origin=ArtefactOrigin.REGENERATION,
             manual_regen_count=regen.manual_regen_count,
             degradation_markers=markers,
+            citation_map=None if inp.citation_map is None else dict(inp.citation_map),
         )
         report, claims, check = verification_rows(tenant, sv.id, v)
         await self._repo.insert_completion(tx, CompletionRows(None, sv, report, claims, check))
@@ -1127,6 +1130,7 @@ class CompleteGeneration:
             prompt_hash=inp.prompt_hash,
             serving_tier=inp.serving_tier or "primary",
             degradation_markers=markers,
+            citation_map=None if inp.citation_map is None else dict(inp.citation_map),
         )
         av = ArtefactVersion(
             id=uuid4(),

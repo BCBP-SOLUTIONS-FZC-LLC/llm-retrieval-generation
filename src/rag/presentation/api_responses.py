@@ -19,6 +19,9 @@ from typing import Any
 from fastapi import FastAPI
 from fastapicommon.problem import PROBLEM_MEDIA_TYPE, Problem
 
+from rag.infrastructure.config import Settings
+from rag.presentation.api.public.stream_models import SSE_DESCRIPTION, DraftFrame, VerdictFrame
+
 NO_AUTH = {("get", "/api/internal/models")}
 """C-M1 holds no tenant and answers neither 401 nor 400 (LD-95, API-11)."""
 
@@ -38,6 +41,12 @@ SUCCESS_VARIANTS: dict[tuple[str, str], dict[str, str]] = {
     ("put", "/api/v1/collections/{collection_id}/retention"): {
         "201": "The first policy was created."
     },
+    ("post", "/api/v1/generations"): {
+        "200": "The Idempotency-Key replays the same body: the handle of the run already started."
+    },
+    ("post", "/api/v1/extractions/async"): {
+        "200": "The Idempotency-Key replays the same body: the handle of the run already started."
+    },
     ("post", "/api/v1/search"): {
         "206": "A degraded retrieval: degradation_markers names each stage."
     },
@@ -46,6 +55,16 @@ SUCCESS_VARIANTS: dict[tuple[str, str], dict[str, str]] = {
     },
 }
 """Success statuses other than the 200: the same body, a different meaning."""
+
+STREAM_ROUTES = {
+    ("post", "/api/v1/answers"): "generation_answer_deadline_seconds",
+    ("post", "/api/v1/sections/drafts"): "generation_draft_deadline_seconds",
+    ("post", "/api/v1/artefacts/{artefact_id}/sections/{section_ref}/regenerate"): (
+        "generation_draft_deadline_seconds"
+    ),
+}
+"""R-2, R-3 and A-6 answer ``text/event-stream``, not JSON (API-7, LLM-FE-Q18); the value is the
+setting that bounds the draft model call (LLM-FE-Q16)."""
 
 CONTRACT = json.loads((Path(__file__).parent / "error_contract.json").read_text())
 """The route map of LLD §24 (ERR-1, LD-95): codes per route and HTTP status.
@@ -98,10 +117,53 @@ def _problem_schema() -> dict[str, Any]:
     }
 
 
+def _deadline_text(setting: str) -> str:
+    """The model-call bound of a stream route, from the setting's own default."""
+    seconds = Settings.model_fields[setting].default
+    return (
+        f" The draft model call is bounded at {seconds:g} s by default "
+        f"(`{setting.upper()}`), counted from its dispatch; admission and retrieval before it "
+        "(together under about 1.5 s, more if the Domain Profile is not cached) and verification "
+        "after it are separate. A client's first-byte timeout must allow for this."
+    )
+
+
+def _stream_response(setting: str) -> dict[str, Any]:
+    """The ``200`` of a stream route: the media type, and the frame shapes as ``x-sse-events``."""
+    ref = "#/components/schemas/"
+    return {
+        "description": SSE_DESCRIPTION + _deadline_text(setting),
+        "content": {
+            "text/event-stream": {
+                "schema": {
+                    "type": "string",
+                    "description": "`event: draft|verdict|error`, then `data:`: one JSON object.",
+                },
+                "x-sse-events": {
+                    "draft": {"$ref": ref + "DraftFrame"},
+                    "verdict": {"$ref": ref + "VerdictFrame"},
+                    "error": {"$ref": ref + "Problem"},
+                },
+            }
+        },
+    }
+
+
+def _frame_schemas() -> dict[str, Any]:
+    """``DraftFrame``, ``VerdictFrame`` and what they nest, with ``$defs`` lifted to components."""
+    out: dict[str, Any] = {}
+    for model in (DraftFrame, VerdictFrame):
+        schema = model.model_json_schema(ref_template="#/components/schemas/{model}")
+        out.update(schema.pop("$defs", {}))
+        out[model.__name__] = schema
+    return out
+
+
 def declare_responses(doc: dict[str, Any]) -> None:
     """Replace the default 422 and add the standard and per-route error responses in place."""
     schemas = doc.setdefault("components", {}).setdefault("schemas", {})
     schemas["Problem"] = _problem_schema()
+    schemas.update(_frame_schemas())
 
     def problem(description: str) -> dict[str, Any]:
         content = {PROBLEM_MEDIA_TYPE: {"schema": {"$ref": "#/components/schemas/Problem"}}}
@@ -120,7 +182,10 @@ def declare_responses(doc: dict[str, Any]) -> None:
                     continue
                 responses.setdefault(status, problem(text))
             for status, text in SUCCESS_VARIANTS.get(key, {}).items():
-                responses[status] = {**responses.get("200", {}), "description": text}
+                base = responses.get("200") or responses.get("202", {})
+                responses[status] = {**base, "description": text}
+            if key in STREAM_ROUTES:
+                responses["200"] = _stream_response(STREAM_ROUTES[key])
             for status, codes in route_codes().get(key, {}).items():
                 responses[status] = problem(_text(status, codes))
     for name in ("HTTPValidationError", "ValidationError"):

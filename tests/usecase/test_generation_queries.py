@@ -174,6 +174,7 @@ async def test_a4_sections_show_state_reason_and_tier(w: World) -> None:
         "SUPPORTED",
         w.sv.id,
     )
+    assert first.section_version_no == w.sv.version_no and second.section_version_no is None
     assert (second.state, second.gap_reason, second.failure_reason, second.evidence_tier) == (
         "gap",
         "insufficient_twice",

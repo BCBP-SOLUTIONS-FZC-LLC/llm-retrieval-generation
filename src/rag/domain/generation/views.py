@@ -51,6 +51,7 @@ class SectionStateView:
 
     section: ArtefactSection
     evidence_tier: EvidenceTier | None
+    version_no: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

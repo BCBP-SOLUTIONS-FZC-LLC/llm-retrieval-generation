@@ -346,6 +346,8 @@ async def test_a6_mints_a_section_version_and_no_document_version() -> None:
     assert r.world.completions[-1].artefact_version is None
     assert list(r.world.versions) == [doc.version.id]  # no document version was minted
     assert verdict.section_version_id == new.id and verdict.prior_section_version_id == doc.sv1.id
+    assert verdict.section_version_no == new.version_no == 2  # LLM-FE-Q8: A-9's {no}
+    assert verdict.citation_map == new.citation_map and new.citation_map  # LLM-FE-Q2
     assert verdict.artefact_version_id is None and verdict.version_no is None
     sec = r.world.sections[doc.s1.id]
     assert (sec.state, sec.current_version_id) == (SectionState.COMPLETE, new.id)

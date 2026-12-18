@@ -150,6 +150,7 @@ def section_version(r: Row) -> SectionVersion:
         auto_retry_count=r["auto_retry_count"],
         manual_regen_count=r["manual_regen_count"],
         degradation_markers=load_json(r["degradation_markers"]),
+        citation_map=None if r["citation_map"] is None else load_json(r["citation_map"]),
         created_at=r["created_at"],
     )
 

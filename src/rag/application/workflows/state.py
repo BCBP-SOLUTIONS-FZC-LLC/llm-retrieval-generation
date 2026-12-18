@@ -48,6 +48,7 @@ class SectionProgressDTO:
     state: str
     section_id: UUID
     section_version_id: UUID | None = None
+    section_version_no: int | None = None
     evidence_tier: str | None = None
     retrieval_set_id: UUID | None = None
     gap_reason: str | None = None
@@ -106,6 +107,7 @@ def state_dto(view: RunStateView) -> GenerationStateDTO:
             state=p.section.state.value,
             section_id=p.section.id,
             section_version_id=p.section.current_version_id,
+            section_version_no=p.version_no,
             evidence_tier=None if p.evidence_tier is None else p.evidence_tier.value,
             retrieval_set_id=p.retrieval_set_id,
             gap_reason=p.section.gap_reason,
