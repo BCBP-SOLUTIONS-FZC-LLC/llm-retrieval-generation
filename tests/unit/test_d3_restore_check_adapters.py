@@ -24,7 +24,7 @@ async def test_qdrant_probe_counts_the_active_generation_through_the_reader() ->
     assert reader.args == ("phys", "shard", c.tenant_id, c.id, 3)
 
 
-async def test_a_wired_probe_and_store_leave_only_the_purge_epoch_unchecked() -> None:
+async def test_a_wired_probe_and_store_leave_nothing_unchecked() -> None:
     class Src:
         async def tenants(self) -> list:
             return [uuid4()]
@@ -35,6 +35,9 @@ async def test_a_wired_probe_and_store_leave_only_the_purge_epoch_unchecked() ->
         async def content_refs(self, t) -> list:  # type: ignore[no-untyped-def]
             return []
 
+        async def marker_epochs(self, t):  # type: ignore[no-untyped-def]
+            return {}, 0
+
     r = await rc.run_checks(Src(), rc.QdrantPointProbe(FakeReader(2)), None)  # type: ignore[arg-type]
     assert r.collections_checked == 1 and not r.findings
-    assert len(r.unchecked) == 1 and "purge_epoch" in r.unchecked[0]
+    assert r.unchecked == [] and r.ok

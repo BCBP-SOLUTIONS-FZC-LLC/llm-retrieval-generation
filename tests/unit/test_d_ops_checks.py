@@ -14,8 +14,10 @@ COLL = rc.CollectionRow(T, uuid4(), "phys", "shard", 3)
 
 
 class FakeSource:
-    def __init__(self, refs: list[str]) -> None:
-        self.refs = refs
+    def __init__(
+        self, refs: list[str], markers: dict[UUID, int] | None = None, legacy: int = 0
+    ) -> None:
+        self.refs, self.markers, self.legacy = refs, markers or {}, legacy
 
     async def tenants(self) -> list[UUID]:
         return [T]
@@ -25,6 +27,9 @@ class FakeSource:
 
     async def content_refs(self, tenant_id: UUID) -> list[str]:
         return self.refs
+
+    async def marker_epochs(self, tenant_id: UUID) -> tuple[dict[UUID, int], int]:
+        return self.markers, self.legacy
 
 
 class Points:
@@ -47,10 +52,44 @@ class Objects:
         return content_ref in self.present
 
 
-async def test_all_checks_pass_but_the_unbuilt_purge_epoch_check_still_blocks() -> None:
-    r = await rc.run_checks(FakeSource(["a"]), Points(5), Objects({"a"}))
+async def test_all_three_checks_pass_and_the_run_is_ok() -> None:
+    r = await rc.run_checks(FakeSource(["a"], {COLL.id: 0}), Points(5), Objects({"a"}))
     assert r.findings == [] and (r.collections_checked, r.content_refs_checked) == (1, 1)
-    assert r.unchecked and not r.ok  # exit 2 until check (2) exists (LLD names no column)
+    assert r.purge_epochs_checked == 1 and r.unchecked == [] and r.ok
+
+
+async def test_a_collection_epoch_ahead_of_or_equal_to_its_markers_passes() -> None:
+    c = rc.CollectionRow(T, uuid4(), "phys", "shard", 3, purge_epoch=7)
+
+    class Src(FakeSource):
+        async def collections(self, tenant_id: UUID) -> list[rc.CollectionRow]:
+            return [c]
+
+    r = await rc.run_checks(Src([], {c.id: 7}), Points(1), Objects(set()))
+    assert r.ok and r.purge_epochs_checked == 1
+
+
+async def test_a_collection_epoch_behind_a_marker_is_a_finding() -> None:
+    c = rc.CollectionRow(T, uuid4(), "phys", "shard", 3, purge_epoch=4)
+
+    class Src(FakeSource):
+        async def collections(self, tenant_id: UUID) -> list[rc.CollectionRow]:
+            return [c]
+
+    r = await rc.run_checks(Src([], {c.id: 6}), Points(1), Objects(set()))
+    assert not r.ok and len(r.findings) == 1
+    assert "is at 4, behind a purge marker at 6" in r.findings[0]
+
+
+async def test_a_marker_for_a_collection_the_corpus_lacks_is_a_finding() -> None:
+    ghost = uuid4()
+    r = await rc.run_checks(FakeSource([], {ghost: 1}), Points(1), Objects(set()))
+    assert not r.ok and "does not have" in r.findings[0]
+
+
+async def test_markers_without_an_epoch_are_counted_not_passed_or_failed() -> None:
+    r = await rc.run_checks(FakeSource([], {}, legacy=3), Points(1), Objects(set()))
+    assert r.legacy_markers == 3 and r.purge_epochs_checked == 0 and r.ok
 
 
 async def test_a_generation_with_no_live_points_is_a_finding() -> None:

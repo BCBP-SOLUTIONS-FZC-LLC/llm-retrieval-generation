@@ -91,11 +91,14 @@ class RetrievalSetRepository(Protocol):
         document_id: UUID,
         document_version: int,
         event_id: UUID,
+        purge_epoch: int | None = None,
     ) -> int:
         """Insert one purge row per set citing the document (uq_purge_event keeps it idempotent).
 
         Matches ``(tenant_id, collection_id, document_id, document_version)`` against the
-        chunks the set recorded. Returns the number of rows inserted.
+        chunks the set recorded. The row records the collection and ``purge_epoch``, the epoch
+        the consumer's bump returned (restore check (2), LLD 18.9); ``None`` leaves it NULL.
+        Returns the number of rows inserted.
         """
         ...
 

@@ -714,6 +714,8 @@ Table retrieval_set_purges {
   chunk_ids "text[]" [not null]
   event_id uuid [not null]
   purged_at "timestamp with time zone" [not null, default: `now()`]
+  collection_id uuid
+  purge_epoch bigint
 
   indexes {
     (tenant_id, retrieval_set_id) [name: 'idx_purge_set']

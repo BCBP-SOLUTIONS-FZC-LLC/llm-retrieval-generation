@@ -337,14 +337,18 @@ class PgRetrievalSetRepository:
         document_id: UUID,
         document_version: int,
         event_id: UUID,
+        purge_epoch: int | None = None,
     ) -> int:
-        """EVT-1: one marker per set whose recorded chunks match the 4-tuple (RSP-1 idempotent)."""
+        """EVT-1: one marker per set whose recorded chunks match the 4-tuple (RSP-1 idempotent).
+
+        The marker also records the collection and ``purge_epoch`` for restore check (2).
+        """
         status: str = await tx.execute(
             "INSERT INTO retrieval_set_purges "
             "(retrieval_set_id, tenant_id, purged_document_id, purged_version, chunk_ids, "
-            "event_id) "
+            "event_id, collection_id, purge_epoch) "
             "SELECT c.retrieval_set_id, c.tenant_id, c.document_id, c.document_version, "
-            "       array_agg(c.chunk_id ORDER BY c.rank), $5 "
+            "       array_agg(c.chunk_id ORDER BY c.rank), $5, $2::uuid, $6::bigint "
             "FROM retrieval_set_chunks c "
             "WHERE c.tenant_id = $1 AND c.collection_id = $2 AND c.document_id = $3 "
             "  AND c.document_version = $4 "
@@ -355,6 +359,7 @@ class PgRetrievalSetRepository:
             document_id,
             document_version,
             event_id,
+            purge_epoch,
         )
         return int(status.rsplit(" ", 1)[-1])
 

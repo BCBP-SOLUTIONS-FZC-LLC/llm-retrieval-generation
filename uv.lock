@@ -912,7 +912,7 @@ structlog = [
 
 [[package]]
 name = "platform-fastapicommon"
-version = "0.9.0"
+version = "0.10.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "fastapi" },
@@ -927,9 +927,9 @@ dependencies = [
     { name = "starlette" },
     { name = "structlog" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9b/c0/53c74bdcafb9315db04c18cb8a5627aaa481e7d8ece93d03297aea0acd68/platform_fastapicommon-0.9.0.tar.gz", hash = "sha256:3daee7cb1984e5ba32a466993c7d94cbfe1ae2632e59b56d2770604511036d2c", size = 653133, upload-time = "2026-12-13T06:54:35.315Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/99/8a/ec0a97962b421469b0771f3fcc7385267b5a2c4899054f380f5e5139b9b2/platform_fastapicommon-0.10.0.tar.gz", hash = "sha256:0e5f70095ab338aeb239f4a283a1d6897c71e4c29f8f21f2385f0d80324b499f", size = 655266, upload-time = "2026-12-16T20:09:55.595Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/f4/8b/92f263f6057bf3a1ff8b29df06142e6063ff39725a1e65aa24feacf0cc4b/platform_fastapicommon-0.9.0-py3-none-any.whl", hash = "sha256:d8f8f55702c470a41bed6d5ee4a17c421f422cc984903d71dbdbdb03440ba40d", size = 167286, upload-time = "2026-12-13T06:54:33.946Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/2f/db6f731cdecf0658685e1fd8a9916be4f82c100e96193ccd13284837c214/platform_fastapicommon-0.10.0-py3-none-any.whl", hash = "sha256:1386d686e997898d5a451ccf8c9b992a5e2fe0977e3b44b0ce8fb75ed8b7467b", size = 168182, upload-time = "2026-12-16T20:09:52.842Z" },
 ]
 
 [[package]]
@@ -1274,7 +1274,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115.10" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pgcommon", extras = ["fastapi", "structlog"], specifier = ">=0.5.0,<0.6" },
-    { name = "platform-fastapicommon", specifier = ">=0.9.0,<0.10" },
+    { name = "platform-fastapicommon", specifier = ">=0.10.0,<0.11" },
     { name = "pydantic-settings", specifier = ">=2.2" },
     { name = "qdrant-client", specifier = ">=1.9" },
     { name = "redis", specifier = ">=5.0" },

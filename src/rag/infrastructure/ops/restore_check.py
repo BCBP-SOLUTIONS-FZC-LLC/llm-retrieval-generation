@@ -2,11 +2,11 @@
 
 Asserts that (1) every collection's ``active_index_generation`` resolves to live Qdrant points
 (``QdrantScopedReader.count_generation``) and (3) every ``content_ref`` resolves in S3
-(``S3ArtefactContentStore.exists``). It reports and does not repair. Check (2), that
-``purge_epoch`` is at or ahead of the highest ``retrieval_set_purges`` watermark, is **not built**:
-``retrieval_set_purges`` has no epoch column, so the LLD names no number to compare (BLOCKED, see
-``UNCHECKED``). An unbuilt or unwired check makes the run exit 2, so ``DR_MODE`` is never cleared on
-a partial answer.
+(``S3ArtefactContentStore.exists``) and (2) every collection's ``purge_epoch`` is at or ahead of the
+highest epoch a ``retrieval_set_purges`` marker recorded for it (migration 0010). It reports and
+does not repair. A marker with no epoch (written before 0010) cannot be compared: it is counted in
+``legacy_markers``, never passed or failed. A check that is not built or not wired is listed in
+``unchecked`` and makes the run exit 2, so ``DR_MODE`` is never cleared on a partial answer.
 
 Usage: ``python -m rag.infrastructure.ops.restore_check`` (needs the sweep DSNs, as the sweeps do).
 """
@@ -22,11 +22,12 @@ from uuid import UUID
 
 from pgcommon import Pool, run_in_tx
 
-UNCHECKED = (
-    "purge_epoch: LLD 18.9 compares it with 'the highest retrieval_set_purges watermark', but "
-    "retrieval_set_purges has no epoch column, so there is nothing to compare "
-    "(BLOCKED-ON-DECISION)",
+MARKER_SQL = (
+    "SELECT collection_id, max(purge_epoch) AS epoch, count(*) AS n, "
+    "count(*) FILTER (WHERE purge_epoch IS NULL) AS no_epoch "
+    "FROM retrieval_set_purges WHERE tenant_id = $1 GROUP BY collection_id"
 )
+UNCHECKED: tuple[str, ...] = ()  # every check of LLD 18.9 is built; kept so a future gap blocks
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,7 @@ class CollectionRow:
     physical_collection: str
     shard_key: str
     active_index_generation: int
+    purge_epoch: int = 0
 
 
 class Source(Protocol):
@@ -51,6 +53,9 @@ class Source(Protocol):
 
     async def content_refs(self, tenant_id: UUID) -> list[str]:
         """Every ``content_ref`` of the tenant's section versions."""
+
+    async def marker_epochs(self, tenant_id: UUID) -> tuple[dict[UUID, int], int]:
+        """Highest marker epoch per collection, and the count of markers with none (pre-0010)."""
 
 
 class PointProbe(Protocol):
@@ -73,6 +78,8 @@ class Report:
 
     collections_checked: int = 0
     content_refs_checked: int = 0
+    purge_epochs_checked: int = 0
+    legacy_markers: int = 0
     findings: list[str] = field(default_factory=list)
     unchecked: list[str] = field(default_factory=lambda: list(UNCHECKED))
 
@@ -83,10 +90,28 @@ class Report:
 
 
 async def run_checks(source: Source, points: PointProbe, objects: ObjectProbe) -> Report:
-    """Run checks 1 and 3 over every tenant; a probe that raises is a finding, not a pass."""
+    """Run checks 1, 2 and 3 over every tenant; a probe that raises is a finding, not a pass."""
     report = Report()
     for tenant in await source.tenants():
-        for c in await source.collections(tenant):
+        rows = await source.collections(tenant)
+        epochs = {c.id: c.purge_epoch for c in rows}
+        marked, legacy = await source.marker_epochs(tenant)
+        report.legacy_markers += legacy
+        for cid, marker_epoch in marked.items():
+            report.purge_epochs_checked += 1
+            have = epochs.get(cid)
+            if have is None:
+                report.findings.append(
+                    f"purge_epoch: a purge marker names collection {cid} (tenant {tenant}), "
+                    "which the corpus database does not have"
+                )
+            elif have < marker_epoch:
+                report.findings.append(
+                    f"purge_epoch: collection {cid} (tenant {tenant}) is at {have}, behind a "
+                    f"purge marker at {marker_epoch}: the corpus database was restored to an "
+                    "earlier point than the generation database"
+                )
+        for c in rows:
             report.collections_checked += 1
             try:
                 n = await points.live_points(c)
@@ -140,8 +165,8 @@ class PgSource:
 
         async def read(tx: Any) -> list[CollectionRow]:
             rows = await tx.fetch(
-                "SELECT id, tenant_id, physical_collection, shard_key, active_index_generation "
-                "FROM collections WHERE tenant_id = $1 ORDER BY id",
+                "SELECT id, tenant_id, physical_collection, shard_key, active_index_generation, "
+                "purge_epoch FROM collections WHERE tenant_id = $1 ORDER BY id",
                 tenant_id,
             )
             return [CollectionRow(**dict(r)) for r in rows]
@@ -158,6 +183,22 @@ class PgSource:
                 "SELECT content_ref FROM artefact_section_versions WHERE tenant_id = $1", tenant_id
             )
             return [r["content_ref"] for r in rows]
+
+        with bind_tenant_scope(tenant_id):
+            return await run_in_tx(self._g, read, read_only=True)
+
+    async def marker_epochs(self, tenant_id: UUID) -> tuple[dict[UUID, int], int]:
+        """The tenant's purge markers, read under its own scope (RLS)."""
+        from rag.infrastructure.persistence.pools import bind_tenant_scope
+
+        async def read(tx: Any) -> tuple[dict[UUID, int], int]:
+            rows = await tx.fetch(MARKER_SQL, tenant_id)
+            legacy = sum(r["n"] if r["collection_id"] is None else r["no_epoch"] for r in rows)
+            return {
+                r["collection_id"]: int(r["epoch"])
+                for r in rows
+                if r["collection_id"] is not None and r["epoch"] is not None
+            }, int(legacy)
 
         with bind_tenant_scope(tenant_id):
             return await run_in_tx(self._g, read, read_only=True)
