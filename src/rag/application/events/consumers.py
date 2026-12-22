@@ -58,9 +58,10 @@ async def bump_collection_epoch(
     tenant_id: UUID,
     collection_id: UUID,
     event_type: str,
-) -> None:
+) -> int:
     """TX-1 of a document event: refuse a foreign collection, bump the epoch, evict the placement.
 
+    Returns the new epoch (the purge marker records it, restore check (2)).
     ``ForgedEvent`` for a collection that is absent or not the tenant's (EVT-14).
     """
     collection = await corpus_tx.run_in_tx(
@@ -69,13 +70,14 @@ async def bump_collection_epoch(
     if collection is None or collection.tenant_id != tenant_id:
         raise ForgedEvent(f"{event_type} names a collection outside the envelope's tenant")
     try:
-        await bump.execute(collection_id)
+        bumped = await bump.execute(collection_id)
     except CollectionNotFound as exc:
         raise ForgedEvent(str(exc)) from exc
     try:
         await placement.evict(tenant_id, collection_id)
     except Exception:  # noqa: BLE001 - the purge epoch is the invalidation; this is a bonus
         log.warning("placement_cache_eviction_failed", exc_info=True)
+    return int(bumped.purge_epoch)
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +147,7 @@ class ProjectDocumentPurge:
         once: LedgerTx,
     ) -> None:
         """Run both transactions; ``ForgedEvent`` for a collection that is not the tenant's."""
-        await bump_collection_epoch(
+        epoch = await bump_collection_epoch(
             self.corpus_tx,
             self.repos,
             self.bump,
@@ -163,6 +165,7 @@ class ProjectDocumentPurge:
                 document_id=document_id,
                 document_version=document_version,
                 event_id=event_id,
+                purge_epoch=epoch,
             )
 
         await once(markers)

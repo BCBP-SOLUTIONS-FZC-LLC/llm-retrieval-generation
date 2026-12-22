@@ -5,9 +5,11 @@
 #     route does when a task class is a virtual name for a Model Profile;
 #   - rerank goes to vLLM (cross-encoder/ms-marco-MiniLM-L-6-v2, Cohere v2 schema), because Ollama has no
 #     rerank API; `make gateway-up-ollama` starts the vllm-rerank container with it;
-#   - ocr is not routed here (no vision model is loaded); aigw.yaml carries the stand-in route;
+#   - ocr goes to a small local vision model (qwen2.5vl:3b) on ollama-a: a STAND-IN so Ingestion's
+#     lane B can run against something that reads an image; it is not the HLD's LightOnOCR-class model,
+#     and a CPU run proves no pages-per-hour figure (OQ-129);
 #   - /tokenize has no Ollama equivalent, so the client's over-estimate fallback answers.
-# Models: ollama-a (qwen2.5:1.5b) draft and the two refiners; ollama-b (llama3.2:1b) judge and
+# Models: ollama-a (qwen2.5:1.5b) draft and the two refiners, and qwen2.5vl:3b for ocr; ollama-b (llama3.2:1b) judge and
 # extract; ollama-embed (nomic-embed-text). Small on purpose: they fit a 4 GB Docker VM on CPU.
 apiVersion: gateway.networking.k8s.io/v1
 kind: GatewayClass
@@ -137,6 +139,18 @@ spec:
           modelNameOverride: qwen2.5:1.5b
       timeouts:
         request: 120s
+    # ocr: Ingestion's lane B (HLD 6.3, LLD 22.1, OQ-129). A chat call whose user message carries page
+    # images (OpenAI schema, image_url parts), answered by a small local vision model. STAND-IN.
+    - matches:
+        - headers:
+            - type: Exact
+              name: x-ai-eg-model
+              value: ocr
+      backendRefs:
+        - name: ollama-a
+          modelNameOverride: qwen2.5vl:3b
+      timeouts:
+        request: 300s
     # rerank: Cohere's v2 API is the only rerank schema the gateway speaks
     - matches:
         - headers:

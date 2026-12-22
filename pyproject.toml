@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "LLM retrieval-generation service (LLD: docs/lld/llm-lld-retrieval-generation-service.md)"
 requires-python = ">=3.15"
 dependencies = [
-    "platform-fastapicommon>=0.9.0,<0.10",
+    "platform-fastapicommon>=0.10.0,<0.11",
     "pgcommon[fastapi,structlog]>=0.5.0,<0.6",
     "eventcommon>=0.7.0,<0.8",
     "fastapi>=0.115.10",

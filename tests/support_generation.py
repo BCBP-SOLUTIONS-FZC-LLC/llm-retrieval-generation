@@ -363,6 +363,7 @@ class FakeRetrievalRepo:
         document_id: UUID,
         document_version: int,
         event_id: UUID,
+        purge_epoch: int | None = None,
     ) -> int:
         inserted = 0
         for sid, view in list(self.views.items()):

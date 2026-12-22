@@ -182,7 +182,7 @@ services:
         condition: service_healthy
     environment:
       OLLAMA_HOST: http://ollama:11434
-    entrypoint: ["sh", "-c", "ollama pull qwen2.5:1.5b && ollama pull llama3.2:1b && ollama pull nomic-embed-text"]
+    entrypoint: ["sh", "-c", "ollama pull qwen2.5:1.5b && ollama pull llama3.2:1b && ollama pull nomic-embed-text && ollama pull qwen2.5vl:3b"]
     restart: "no"
 
   # --- opt-in: `make gateway-up-vllm`: the two self-hosted classes on vLLM (LLD OQ-93) ----------

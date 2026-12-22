@@ -97,7 +97,7 @@ help:
 	@echo "  make docker-up       - start local infra: postgres x2 DBs + pgbouncer + valkey + qdrant + floci + floci-ui (http://localhost:4501)"
 	@echo "  make gateway-up      - start the model gateway (Agent Router) + a model stub (opt-in, :1975)"
 	@echo "  make gateway-down    - stop them (and the chat UI)"
-	@echo "  make gateway-up-ollama - the gateway over real local models (Ollama; ~3 GB pull the first time)"
+	@echo "  make gateway-up-ollama - the gateway over real local models (Ollama; ~6 GB pull the first time)"
 	@echo "  make ollama-down     - stop Ollama and return the gateway to the stub"
 	@echo "  make gateway-up-vllm - embed + rerank on vLLM (CPU) behind the gateway (OQ-93 spike)"
 	@echo "  make vllm-down       - stop vLLM and return the gateway to the stub"
@@ -279,7 +279,7 @@ gateway-up:
 	@echo "chat with the task classes: make chat-up (http://localhost:3000)"
 
 .PHONY: gateway-up-ollama
-gateway-up-ollama:  ## the gateway over real local models (Ollama); pulls ~3 GB of models the first time
+gateway-up-ollama:  ## the gateway over real local models (Ollama); pulls ~6 GB of models the first time (incl. the qwen2.5vl:3b vision model for ocr)
 	docker compose --profile gateway --profile ollama up -d --build model-stub ollama
 	docker compose --profile ollama run --rm ollama-pull
 	docker compose --profile vllm up -d --wait vllm-rerank

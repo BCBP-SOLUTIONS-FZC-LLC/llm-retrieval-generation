@@ -170,6 +170,44 @@ async def test_list_versions_pages_newest_first(db: Db) -> None:
     assert (total, [v.version_no for v in page]) == (3, [2, 1])
 
 
+async def test_document_purge_records_collection_and_epoch_for_the_restore_check(db: Db) -> None:
+    """Restore check (2): the marker keeps the collection and the epoch; the unused path, NULL."""
+    hit = await seeded(db, A, TENDER_1)
+    other = await seeded(db, A, TENDER_2)
+    sets = PgRetrievalSetRepository()
+
+    async def purge(g: object, epoch: int | None) -> int:
+        return await db.app_tx.run_in_tx(
+            lambda c: sets.purge_for_document(
+                c,
+                tenant_id=A,
+                collection_id=g.collection,  # type: ignore[attr-defined]
+                document_id=g.document,  # type: ignore[attr-defined]
+                document_version=1,
+                event_id=uuid4(),
+                purge_epoch=epoch,
+            )
+        )
+
+    async def marker(set_id: UUID) -> asyncpg.Record:
+        sql = (
+            "SELECT collection_id, purge_epoch FROM retrieval_set_purges WHERE retrieval_set_id=$1"
+        )
+        return (await db.app_tx.run_in_tx(lambda c: c.fetch(sql, set_id)))[0]
+
+    with as_tenant(A):
+        assert await purge(hit, 5) == 1 and await purge(other, None) == 1
+        got, legacy = await marker(hit.retrieval_set), await marker(other.retrieval_set)
+    assert (got["collection_id"], got["purge_epoch"]) == (hit.collection, 5)
+    assert (legacy["collection_id"], legacy["purge_epoch"]) == (other.collection, None)
+    from rag.infrastructure.ops.restore_check import MARKER_SQL
+
+    with as_tenant(A):
+        agg = await db.app_tx.run_in_tx(lambda c: c.fetch(MARKER_SQL, A))
+    by = {r["collection_id"]: (r["epoch"], r["n"], r["no_epoch"]) for r in agg}
+    assert by == {hit.collection: (5, 1, 0), other.collection: (None, 1, 1)}
+
+
 async def test_retrieval_view_has_ordered_chunks_and_purge_rows(db: Db) -> None:
     g = await seeded(db, A, TENDER_1)
     sets = PgRetrievalSetRepository()

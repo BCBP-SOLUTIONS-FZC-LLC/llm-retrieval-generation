@@ -21,6 +21,11 @@ class _Tx:
             return [{"tenant_id": T2}, {"tenant_id": T1}]
         if "FROM artefacts" in sql:
             return [{"tenant_id": T1}]
+        if "FROM retrieval_set_purges" in sql:
+            return [
+                {"collection_id": COLLECTION, "epoch": 3, "n": 3, "no_epoch": 1},
+                {"collection_id": None, "epoch": None, "n": 3, "no_epoch": 3},
+            ]
         if "FROM collections" in sql:
             return [
                 {
@@ -29,6 +34,7 @@ class _Tx:
                     "physical_collection": "phys",
                     "shard_key": "shard",
                     "active_index_generation": 4,
+                    "purge_epoch": 5,
                 }
             ]
         return [{"content_ref": "tenants/t/a/s/1"}]
@@ -50,6 +56,11 @@ async def test_the_postgres_source_lists_tenants_collections_and_content_refs(
     (row,) = await source.collections(T1)
     assert (row.id, row.tenant_id, row.active_index_generation) == (COLLECTION, T1, 4)
     assert await source.content_refs(T1) == ["tenants/t/a/s/1"]
+    assert row.purge_epoch == 5
+    assert await source.marker_epochs(T1) == (
+        {COLLECTION: 3},
+        4,
+    )  # 1 old row in a mixed group + 3 with no collection
 
 
 async def test_an_unwired_probe_always_raises() -> None:
@@ -98,10 +109,10 @@ def _wire(monkeypatch: pytest.MonkeyPatch, report: rc.Report, qdrant_url: str) -
 
 
 @pytest.mark.parametrize("qdrant_url", ["http://qdrant:6333", ""])
-async def test_the_cli_exits_2_while_a_check_is_unchecked_and_prints_the_report(
+async def test_the_cli_exits_2_on_a_finding_and_prints_the_report(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], qdrant_url: str
 ) -> None:
-    _wire(monkeypatch, rc.Report(collections_checked=3), qdrant_url)
+    _wire(monkeypatch, rc.Report(collections_checked=3, findings=["x"]), qdrant_url)
     assert await rc.main([]) == 2
     printed = json.loads(capsys.readouterr().out)
     assert printed["collections_checked"] == 3 and printed["ok"] is False
@@ -110,6 +121,6 @@ async def test_the_cli_exits_2_while_a_check_is_unchecked_and_prints_the_report(
 async def test_the_cli_exits_0_when_nothing_failed_and_nothing_is_unchecked(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    _wire(monkeypatch, rc.Report(unchecked=[]), "http://qdrant:6333")
+    _wire(monkeypatch, rc.Report(), "http://qdrant:6333")
     assert await rc.main([]) == 0
     assert json.loads(capsys.readouterr().out)["ok"] is True
