@@ -334,6 +334,23 @@ async def test_w6_the_domain_is_read_and_the_latest_version_is_used() -> None:
     assert r.world.runs[h.generation_id].run_input["domain"] == "tender"  # type: ignore[index]
 
 
+async def test_w6_pins_the_profile_version_and_carries_the_documents_into_the_run() -> None:
+    r = WfRig()
+    d1, d2 = uuid4(), uuid4()
+    h = await r.start_extraction.execute(ID, xcmd(profile_version="v7+q2", document_ids=(d2, d1)))
+    assert r.packs.seen == [{"domain": None, "pinned_version": "v7+q2"}]  # F4: pinned, not latest
+    stored = r.world.runs[h.generation_id].run_input
+    assert stored["document_ids"] == sorted([str(d1), str(d2)])  # type: ignore[index]
+    # the same key with other documents is a different request, not a replay
+    await raises(
+        r.start_extraction.execute(ID, xcmd(profile_version="v7+q2", document_ids=(d1,))),
+        ErrorCode.IDEMPOTENCY_KEY_CONFLICT,
+    )
+    # a request that names neither hashes as it did before the fields existed
+    bare = await r.start_extraction.execute(ID, xcmd(idempotency_key="x-2"))
+    assert "document_ids" not in r.world.runs[bare.generation_id].run_input  # type: ignore[operator]
+
+
 async def test_w6_starts_an_extraction_workflow_with_its_one_section() -> None:
     r = WfRig()
     h = await r.start_extraction.execute(ID, xcmd(trigger_document_version_id="dv-9"))
@@ -556,7 +573,7 @@ async def test_w3_w4_loop_revise_then_the_activity_then_approve_the_new_version(
     r = WfRig()
     _, run, _ = seed_document(r.world, outline_version=1)
     await r.revise.execute(ID, run.id, OutlineEdit(1))
-    await raises(r.approve.execute(ID, run.id, 2), ErrorCode.WORKFLOW_STATE_CONFLICT)  # building
+    await raises(r.approve.execute(ID, run.id, 2), ErrorCode.GATE_NOT_OPEN)  # building
     stored = r.world.runs[run.id]  # the outline activity runs again (not this service)
     moved = replace(stored)
     moved.outline_started()

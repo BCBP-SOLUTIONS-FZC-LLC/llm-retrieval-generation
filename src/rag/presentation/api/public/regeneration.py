@@ -62,6 +62,7 @@ async def regenerate_document(
 
     A repeat from the same base version answers with the existing handle (``200``).
     """
+    services.recipient_cap.enforce(len(body.recipients), identity.plan)
     handle = await services.regenerate_document.execute(
         identity,
         RegenerateDocumentCommand(
@@ -90,6 +91,7 @@ async def regenerate_section(
     idempotency_key: IgnoredIdempotencyKey = None,
 ) -> SseResponse:
     """A-6: section scope, streamed like R-3; the verdict frame names the new and prior versions."""
+    services.recipient_cap.enforce(len(body.recipients), identity.plan)
     stream = await services.regenerate_section.execute(
         identity,
         RegenerateSectionCommand(

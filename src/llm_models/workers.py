@@ -57,6 +57,7 @@ _KNOWN = frozenset(
         "instruction",
         "instruction_ref",
         "recipients",
+        "document_ids",
         "dedicated_queue",
     }
 )
@@ -116,6 +117,8 @@ class GenerationWorkflowInput:
     recipients: tuple[Recipient, ...] = ()
     extras: Mapping[str, str] = field(default_factory=dict)
     """Further identifiers: ``schema_ref`` and ``trigger_document_version_id`` of W-6."""
+    document_ids: tuple[str, ...] = ()
+    """W-6: the documents the extraction narrows to (empty: the whole scope)."""
 
     @staticmethod
     def from_dict(raw: Mapping[str, Any]) -> GenerationWorkflowInput:
@@ -160,6 +163,7 @@ class GenerationWorkflowInput:
                 Recipient(str(r["kind"]), str(r["id"])) for r in raw.get("recipients", ())
             ),
             extras={str(k): str(v) for k, v in raw.items() if k not in _KNOWN and v is not None},
+            document_ids=tuple(str(d) for d in raw.get("document_ids", ())),
         )
 
     @property

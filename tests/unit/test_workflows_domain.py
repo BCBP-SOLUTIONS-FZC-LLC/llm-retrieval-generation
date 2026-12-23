@@ -197,7 +197,13 @@ def test_gate_actions_refuse_a_run_not_awaiting_approval(action, status: RunStat
     run = replace(_gated(), status=status, outline_state=OutlineState.BUILDING)
     with pytest.raises(DomainError) as exc:
         action(run, 1)
-    assert exc.value.code is ErrorCode.WORKFLOW_STATE_CONFLICT
+    # an outline still being built is "not ready" (GATE_NOT_OPEN); any other state is a conflict
+    expected = (
+        ErrorCode.GATE_NOT_OPEN
+        if status in gate.NOT_YET_AT_GATE
+        else ErrorCode.WORKFLOW_STATE_CONFLICT
+    )
+    assert exc.value.code is expected
 
 
 def test_a_repeat_of_approve_is_recognised_so_a_lost_signal_can_be_raised_again() -> None:

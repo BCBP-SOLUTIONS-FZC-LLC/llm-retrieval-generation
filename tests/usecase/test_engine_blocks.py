@@ -536,7 +536,9 @@ class Rows:
 
 
 def extraction_input(
-    a: Admitted | None, schema_ref: str | None = SCHEMA.ref
+    a: Admitted | None,
+    schema_ref: str | None = SCHEMA.ref,
+    document_ids: tuple[UUID, ...] = (),
 ) -> GenerationWorkflowInput:
     run = a.run if a else None
     return GenerationWorkflowInput.from_dict(
@@ -556,6 +558,7 @@ def extraction_input(
             kind="extraction",
             outline_gate=False,
             extras={} if schema_ref is None else {"schema_ref": schema_ref},
+            document_ids=document_ids,
         ).to_dict()
     )
 
@@ -587,6 +590,21 @@ async def test_run_extraction_rebuilds_the_admission_from_the_rows_and_returns_a
     )
     refused = await b.run_extraction(c2)
     assert (refused.state, refused.refusal_reason) == ("refused", "insufficient_evidence")
+
+
+async def test_run_extraction_narrows_to_the_documents_the_start_named() -> None:
+    """W-6's ``document_ids`` ride the run input and narrow the search (item F4)."""
+    r = rig()
+    a = await admitted_run(r)
+    rows = Rows(a)
+    c = ctx_with(
+        blocks_with(directory=Directory2(), admit=r.admit, extractor=r.extract),
+        extraction_input(a, document_ids=(uuid4(),)),  # a document with no chunk in the scope
+        runs=rows,
+        engine=rows,
+    )
+    got = await b.run_extraction(c)
+    assert (got.state, got.refusal_reason) == ("refused", "insufficient_evidence")
 
 
 async def test_run_extraction_with_no_row_is_run_gone_and_without_a_schema_ref_is_refused() -> None:

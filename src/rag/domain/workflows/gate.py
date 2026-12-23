@@ -1,9 +1,10 @@
 """The gate and signal rules of W-3, W-4, W-5, W-7 and W-8 (LLD §5.7.14, §9.4, §13.11).
 
 Each function checks that the run is in a state the action is valid for and that the caller's
-guard (``outline_version``) matches, raising ``409 WORKFLOW_STATE_CONFLICT`` otherwise, then
-applies the run's own machine. RUN-7: the only writer of ``approved`` / ``revising`` and of the
-``outline_version`` increment is this service, and only here.
+guard (``outline_version``) matches. W-3 and W-4 raise ``409 GATE_NOT_OPEN`` where the outline is
+still being built, and every guard raises ``409 WORKFLOW_STATE_CONFLICT`` otherwise. Then the
+function applies the run's own machine. RUN-7: the only writer of ``approved`` / ``revising`` and
+of the ``outline_version`` increment is this service, and only here.
 """
 
 from __future__ import annotations
@@ -18,12 +19,18 @@ RESTARTABLE = frozenset(
 """W-8: a run waiting on a person, or generating (a lost workflow shows as a quiet run)."""
 
 
+NOT_YET_AT_GATE = frozenset({RunStatus.PENDING, RunStatus.OUTLINE_BUILDING})
+"""W-3 and W-4: the outline is still being built, so there is nothing to approve yet."""
+
+
 def conflict(detail: str) -> DomainError:
     """``409 WORKFLOW_STATE_CONFLICT``."""
     return DomainError(ErrorCode.WORKFLOW_STATE_CONFLICT, detail)
 
 
 def _awaiting(run: GenerationRun, outline_version: int) -> None:
+    if run.status in NOT_YET_AT_GATE:
+        raise DomainError(ErrorCode.GATE_NOT_OPEN, "The outline is not ready to approve.")
     if (
         run.status is not RunStatus.AWAITING_OUTLINE_APPROVAL
         or run.outline_state is not OutlineState.READY

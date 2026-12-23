@@ -1,4 +1,4 @@
-"""Error taxonomy of LLD §24: the 38 domain codes, their HTTP status and title.
+"""Error taxonomy of LLD §24: the 40 domain codes, their HTTP status and title.
 
 This module is the single source of the table. The five platform codes (``VALIDATION_FAILED``,
 ``UNAUTHORIZED``, ``INTERNAL_ERROR``, ``REQUEST_TIMEOUT``, ``FORBIDDEN``) belong to
@@ -32,6 +32,8 @@ class ErrorCode(StrEnum):
     COLLECTION_PURGING = "COLLECTION_PURGING"
     COLLECTION_SLOT_UNAVAILABLE = "COLLECTION_SLOT_UNAVAILABLE"
     WORKFLOW_STATE_CONFLICT = "WORKFLOW_STATE_CONFLICT"
+    GATE_NOT_OPEN = "GATE_NOT_OPEN"
+    RECIPIENTS_OVER_CAP = "RECIPIENTS_OVER_CAP"
     TENDER_CLOSED = "TENDER_CLOSED"
     GENERATION_NOT_VERIFIED = "GENERATION_NOT_VERIFIED"
     MIGRATION_MISMATCH = "MIGRATION_MISMATCH"
@@ -89,6 +91,8 @@ _ROWS: tuple[ErrorSpec, ...] = (
     ErrorSpec(E.COLLECTION_PURGING, 410, "Collection purging"),
     ErrorSpec(E.COLLECTION_SLOT_UNAVAILABLE, 409, "Collection slot unavailable"),
     ErrorSpec(E.WORKFLOW_STATE_CONFLICT, 409, "Workflow state conflict"),
+    ErrorSpec(E.GATE_NOT_OPEN, 409, "Outline gate not open"),
+    ErrorSpec(E.RECIPIENTS_OVER_CAP, 422, "Too many recipients"),
     ErrorSpec(E.TENDER_CLOSED, 409, "Tender closed"),
     ErrorSpec(E.GENERATION_NOT_VERIFIED, 409, "Index generation not verified"),
     ErrorSpec(E.MIGRATION_MISMATCH, 409, "Migration mismatch"),

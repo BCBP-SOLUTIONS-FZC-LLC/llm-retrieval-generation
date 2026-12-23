@@ -22,6 +22,7 @@ from rag.application.workflows.state import GenerationStateDTO
 from rag.domain.corpus.collection import RESERVED_TENANTS
 from rag.domain.packs.profile import DOMAIN_KEY_PATTERN
 from rag.domain.shared.enums import GenerationMode
+from rag.domain.workflows.recipient_cap import HARD_MAX
 from rag.presentation.api.corpus_schemas import INT32_MAX
 from rag.presentation.api.public.generation_models import EligibilityBody
 from rag.presentation.api.public.retrieval_models import ScopeBody
@@ -51,7 +52,7 @@ class StartGenerationRequest(BaseModel):
     scope: ScopeBody = Field(default_factory=ScopeBody)
     requested_mode: Mode = "assistance"
     outline_gate: bool = True
-    recipients: list[RecipientBody] = Field(default_factory=list, max_length=50)
+    recipients: list[RecipientBody] = Field(default_factory=list, max_length=HARD_MAX)
     domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
     profile_version: NoNul | None = Field(default=None, min_length=1, max_length=256)
     regime: NoNul | None = Field(default=None, max_length=256)
@@ -71,8 +72,10 @@ class StartExtractionRequest(BaseModel):
     target_ref: NoNul | None = Field(default=None, max_length=256)
     scope: ScopeBody = Field(default_factory=ScopeBody)
     trigger_document_version_id: NoNul | None = Field(default=None, max_length=256)
-    recipients: list[RecipientBody] = Field(default_factory=list, max_length=50)
+    recipients: list[RecipientBody] = Field(default_factory=list, max_length=HARD_MAX)
     domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
+    profile_version: NoNul | None = Field(default=None, min_length=1, max_length=256)
+    document_ids: list[UUID] = Field(default_factory=list, max_length=100)
     regime: NoNul | None = Field(default=None, max_length=256)
     structure: NoNul | None = Field(default=None, max_length=256)
 
@@ -293,7 +296,7 @@ class RegenerateDocumentRequest(BaseModel):
 
     base_version_id: UUID
     instruction: NoNul | None = Field(default=None, max_length=8000)
-    recipients: list[RecipientBody] = Field(default_factory=list, max_length=50)
+    recipients: list[RecipientBody] = Field(default_factory=list, max_length=HARD_MAX)
     domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
     profile_version: NoNul | None = Field(default=None, min_length=1, max_length=256)
 
@@ -304,7 +307,7 @@ class RegenerateSectionRequest(BaseModel):
     base_version_id: UUID
     instruction: NoNul | None = Field(default=None, max_length=8000)
     review_context: dict[str, Any] | None = None
-    recipients: list[RecipientBody] = Field(default_factory=list, max_length=50)
+    recipients: list[RecipientBody] = Field(default_factory=list, max_length=HARD_MAX)
     domain: str | None = Field(default=None, pattern=DOMAIN_KEY_PATTERN)
     profile_version: NoNul | None = Field(default=None, min_length=1, max_length=256)
 

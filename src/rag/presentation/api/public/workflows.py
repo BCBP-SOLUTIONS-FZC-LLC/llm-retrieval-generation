@@ -54,6 +54,7 @@ async def start_generation(
     idempotency_key: RequiredIdempotencyKey,
 ) -> RunHandleResponse:
     """W-1: ``202`` with the handle; ``200`` where the key replays the same body (§5.7.12)."""
+    services.recipient_cap.enforce(len(body.recipients), identity.plan)
     handle = await services.start.execute(
         identity,
         StartGenerationCommand(
@@ -89,6 +90,7 @@ async def start_async_extraction(
 
     ``202`` with the handle; ``200`` where the key replays the same body (§5.7.12).
     """
+    services.recipient_cap.enforce(len(body.recipients), identity.plan)
     handle = await services.start_extraction.execute(
         identity,
         StartExtractionCommand(
@@ -101,6 +103,8 @@ async def start_async_extraction(
             recipients=recipients_of(body.recipients),
             correlation_id=_correlation(),
             domain=body.domain,
+            profile_version=body.profile_version,
+            document_ids=tuple(body.document_ids),
             regime=body.regime,
             structure=body.structure,
         ),

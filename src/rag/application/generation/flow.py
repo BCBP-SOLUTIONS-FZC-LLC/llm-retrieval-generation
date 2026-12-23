@@ -143,6 +143,8 @@ class AdmissionRequest:
     """A run in flight re-reads the pack version it pinned at start (ASYNC-3), never the latest."""
     dedicated_queue: bool | None = None
     """The queue choice made for this start (``choose_dedicated``), stored with the run."""
+    document_ids: tuple[UUID, ...] = ()
+    """W-6: the documents the extraction narrows to, carried on the run input (identifiers only)."""
     domain: str | None = None
     """The Domain key the request named (Tender HLD TND-D126); the profile is read for it."""
     regime: str | None = None
@@ -605,6 +607,7 @@ class AdmitGeneration:
             extras={**(req.extras or {}), **_tender_values(req)},
             recipients=tuple((r.kind, r.id) for r in req.recipients),
             dedicated_queue=req.dedicated_queue,
+            document_ids=req.document_ids,
         )
         run = GenerationRun(
             id=run_id,

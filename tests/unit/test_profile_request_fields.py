@@ -1,8 +1,9 @@
 """``domain`` and ``profile_version`` on the generation and extraction requests (Tender TND-D126).
 
 Optional on every route that starts a generation or an extraction, so Tender can send them when it
-is ready; a generation also takes the Deliverable's pinned ``profile_version``, an extraction reads
-the latest and takes only ``domain``. They also ride the run input to the worker.
+is ready; a generation also takes the Deliverable's pinned ``profile_version``. R-4 reads the
+latest and takes only ``domain``; W-6 takes the version and ``document_ids`` too (Tender's reply of
+9 December 2026, item F4). They also ride the run input to the worker.
 """
 
 from __future__ import annotations
@@ -47,12 +48,27 @@ def test_a_generation_request_takes_the_domain_and_the_pinned_version(
 
 
 @pytest.mark.parametrize(("model", "base"), EXTRACTIONS)
-def test_an_extraction_request_takes_the_domain_and_no_version(
+def test_an_extraction_request_takes_the_domain(
     model: type[BaseModel], base: dict[str, Any]
 ) -> None:
     assert model(**base, domain="tender").domain == "tender"  # type: ignore[attr-defined]
     assert model(**base).domain is None  # type: ignore[attr-defined]
-    assert not hasattr(model(**base), "profile_version")  # it reads the latest
+
+
+def test_r4_reads_the_latest_profile_and_takes_no_version() -> None:
+    assert not hasattr(ExtractRequest(tender_id=ONE, schema_ref="x"), "profile_version")
+
+
+def test_w6_takes_the_pinned_version_and_the_documents() -> None:
+    docs = [uuid4(), uuid4()]
+    body = StartExtractionRequest(
+        tender_id=ONE, schema_ref="x", profile_version="v7+q2", document_ids=docs
+    )
+    assert (body.profile_version, body.document_ids) == ("v7+q2", docs)
+    bare = StartExtractionRequest(tender_id=ONE, schema_ref="x")
+    assert (bare.profile_version, bare.document_ids) == (None, [])
+    with pytest.raises(ValidationError):
+        StartExtractionRequest(tender_id=ONE, schema_ref="x", document_ids=[uuid4()] * 101)
 
 
 @pytest.mark.parametrize(("model", "base"), GENERATIONS + EXTRACTIONS)
@@ -109,6 +125,16 @@ def test_the_run_input_carries_the_domain_only_when_there_is_one() -> None:
     assert wire["domain"] == "tender"
     decoded = GenerationWorkflowInput.from_dict(wire)
     assert decoded.domain == "tender" and decoded.extras == {}  # a field, not also an "extra"
+
+
+def test_the_run_input_carries_the_documents_only_when_there_are_some() -> None:
+    assert "document_ids" not in _input().to_dict()
+    docs = (UUID(int=7), UUID(int=8))
+    wire = _input(document_ids=docs).to_dict()
+    assert wire["document_ids"] == [str(d) for d in docs]
+    decoded = GenerationWorkflowInput.from_dict(wire)
+    assert decoded.document_ids == tuple(str(d) for d in docs) and decoded.extras == {}
+    assert GenerationWorkflowInput.from_dict(_input().to_dict()).document_ids == ()
 
 
 def test_a_stored_input_from_before_the_field_reads_as_no_domain() -> None:
