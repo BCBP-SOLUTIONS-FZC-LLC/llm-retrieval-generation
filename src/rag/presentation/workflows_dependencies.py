@@ -41,6 +41,7 @@ from rag.application.workflows.start import (
     StartGeneration,
 )
 from rag.application.workflows.state import GetGenerationState
+from rag.domain.workflows.recipient_cap import RecipientCap
 from rag.infrastructure.config import Settings
 from rag.infrastructure.entitlements.client import HttpEntitlementsReader
 from rag.infrastructure.events.publisher import OutboxEventPublisher
@@ -68,6 +69,7 @@ class WorkflowServices:
     """Use cases of the workflows and regeneration slice, and the two consumer-facing bridges."""
 
     client: WorkflowClient
+    recipient_cap: RecipientCap
     start: StartGeneration
     start_extraction: StartAsyncExtraction
     state: GetGenerationState
@@ -83,6 +85,16 @@ class WorkflowServices:
     resumer: QuotaRunResumer
     pause_tenant_runs: PauseTenantRuns
     resume_tenant_runs: ResumeTenantRuns
+
+
+def recipient_cap_of(settings: Settings) -> RecipientCap:
+    """The recipient cap from the settings: the default, and each plan's own where one is set."""
+    by_plan = {
+        "starter": settings.recipient_cap_starter,
+        "pro": settings.recipient_cap_pro,
+        "enterprise": settings.recipient_cap_enterprise,
+    }
+    return RecipientCap(settings.recipient_cap, {k: v for k, v in by_plan.items() if v is not None})
 
 
 def build_workflow_services(
@@ -151,6 +163,7 @@ def build_workflow_services(
     )
     return WorkflowServices(
         client=client,
+        recipient_cap=recipient_cap_of(settings),
         start=StartGeneration(generate.admit, starter, observer),
         start_extraction=StartAsyncExtraction(generate.admit, starter, observer),
         state=GetGenerationState(generation_tx, runs, scope),

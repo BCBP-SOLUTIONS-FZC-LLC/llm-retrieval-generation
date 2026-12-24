@@ -96,7 +96,7 @@ Reserved, not mounted: `C-I3`, `C-I9`. Retired: `C-T1`, `C-T2`.
 
 ### Errors
 
-RFC 9457 `application/problem+json` through `fastapicommon`: `errorCode` (upper snake case), `traceId`, `tenantId`, `timestamp`, `validationErrors`. 37 domain codes (`src/rag/domain/shared/errors.py`, LLD §24), mapped to statuses in `presentation/errors.py`.
+RFC 9457 `application/problem+json` through `fastapicommon`: `errorCode` (upper snake case), `traceId`, `tenantId`, `timestamp`, `validationErrors`. 40 domain codes (`src/rag/domain/shared/errors.py`, LLD §24), mapped to statuses in `presentation/errors.py`.
 
 ---
 
@@ -145,7 +145,7 @@ schemas/events/                   JSON Schemas derived from the event contracts
 
 | Library | Used for |
 |---|---|
-| `platform-fastapicommon` 0.8.x | App factory, RFC 9457 errors, RBAC dependencies, tracing, logging, metrics registry |
+| `platform-fastapicommon` 0.11.x | App factory, RFC 9457 errors, RBAC dependencies, tracing, logging, metrics registry |
 | `pgcommon` 0.4.x | asyncpg pool, tenant GUC provider for RLS, `run_in_tx`, migration runner |
 | `eventcommon` 0.6.x | Envelope, transactional outbox and relay, SQS consumer, DLQ forwarding, inbox ledger |
 
@@ -295,7 +295,7 @@ Troubleshooting: count stays 0 → `EVENTS_ENABLED` is still false or the app wa
 
 - `tests/architecture/test_dependency_rules.py` — layering and DEP-1..5.
 - `tests/unit/test_api_docs.py` — committed specs equal generated output; docs routes served.
-- `tests/unit/test_error_taxonomy.py` — the 36 error codes and their statuses.
+- `tests/unit/test_error_taxonomy.py` — the 40 error codes and their statuses.
 - `tests/repository/*` and `tests/e2e/test_security.py` — cross-tenant isolation under `FORCE` RLS.
 - `tests/unit/test_config.py` — every LLD §17 variable and default; the PgBouncer-mode startup refusal.
 

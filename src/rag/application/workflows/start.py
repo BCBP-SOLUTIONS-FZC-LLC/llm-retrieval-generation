@@ -121,6 +121,8 @@ class StartExtractionCommand:
     recipients: tuple[Recipient, ...] = ()
     correlation_id: str = ""
     domain: str | None = None
+    profile_version: str | None = None
+    document_ids: tuple[UUID, ...] = ()
     regime: str | None = None
     structure: str | None = None
 
@@ -324,8 +326,10 @@ class StartAsyncExtraction(_AsyncStart):
             cmd.trigger_document_version_id,
             sorted(map(str, scope.collection_ids)),
             sorted(scope.collection_types),
-            *profile_parts(cmd.domain),
+            *profile_parts(cmd.domain, cmd.profile_version),
             *tender_value_parts(cmd.regime, cmd.structure),
+            # only when sent, so a key stored before these fields existed still replays
+            *(("document_ids", *sorted(map(str, cmd.document_ids))) if cmd.document_ids else ()),
         )
         extras = {"schema_ref": cmd.schema_ref}
         if cmd.trigger_document_version_id is not None:
@@ -350,6 +354,8 @@ class StartAsyncExtraction(_AsyncStart):
                 extras=extras,
                 recipients=cmd.recipients,
                 domain=cmd.domain,
+                pinned_pack_version=cmd.profile_version,
+                document_ids=tuple(sorted(cmd.document_ids, key=str)),
                 regime=cmd.regime,
                 structure=cmd.structure,
             ),

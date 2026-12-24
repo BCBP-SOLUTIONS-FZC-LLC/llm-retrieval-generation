@@ -5,8 +5,9 @@ Asserts that (1) every collection's ``active_index_generation`` resolves to live
 (``S3ArtefactContentStore.exists``) and (2) every collection's ``purge_epoch`` is at or ahead of the
 highest epoch a ``retrieval_set_purges`` marker recorded for it (migration 0010). It reports and
 does not repair. A marker with no epoch (written before 0010) cannot be compared: it is counted in
-``legacy_markers``, never passed or failed. A check that is not built or not wired is listed in
-``unchecked`` and makes the run exit 2, so ``DR_MODE`` is never cleared on a partial answer.
+``legacy_markers`` and listed in ``unchecked``. A check that is not built or not wired is listed in
+``unchecked`` too, and anything in ``unchecked`` makes the run exit 2, so ``DR_MODE`` is never
+cleared on a partial answer.
 
 Usage: ``python -m rag.infrastructure.ops.restore_check`` (needs the sweep DSNs, as the sweeps do).
 """
@@ -92,7 +93,10 @@ class Report:
 async def run_checks(source: Source, points: PointProbe, objects: ObjectProbe) -> Report:
     """Run checks 1, 2 and 3 over every tenant; a probe that raises is a finding, not a pass."""
     report = Report()
-    for tenant in await source.tenants():
+    tenants = await source.tenants()
+    if not tenants:
+        report.unchecked.append("tenants: none found, so no check ran")
+    for tenant in tenants:
         rows = await source.collections(tenant)
         epochs = {c.id: c.purge_epoch for c in rows}
         marked, legacy = await source.marker_epochs(tenant)
@@ -135,6 +139,11 @@ async def run_checks(source: Source, points: PointProbe, objects: ObjectProbe) -
                 continue
             if not found:
                 report.findings.append(f"s3: {ref}: missing (tenant {tenant})")
+    if report.legacy_markers:
+        report.unchecked.append(
+            f"purge_epoch: {report.legacy_markers} purge markers have no epoch (written before "
+            "migration 0010) and cannot be compared"
+        )
     return report
 
 

@@ -28,7 +28,11 @@ from rag.application.workflows.bridges import OrphanRestarter
 from rag.domain.shared.enums import ArtefactKind, OutlineState, RunStatus
 from rag.infrastructure.config import Settings
 from rag.presentation.main import create_app
-from rag.presentation.workflows_dependencies import WorkflowServices, get_workflows
+from rag.presentation.workflows_dependencies import (
+    WorkflowServices,
+    get_workflows,
+    recipient_cap_of,
+)
 
 HEADERS = {"x-tenant-id": str(TENANT), "x-user-id": str(USER), "x-plan": "pro"}
 OPERATOR = {**HEADERS, "x-tenant-roles": "platform_operator"}
@@ -44,7 +48,8 @@ class Harness:
         r.base.dense.hits = [chunk(1, text="Crane erection access."), chunk(2)]
         r.base.lexical.hits = []
         services = WorkflowServices(
-            client=r.workflows, start=r.start, start_extraction=r.start_extraction,
+            client=r.workflows, recipient_cap=recipient_cap_of(settings),
+            start=r.start, start_extraction=r.start_extraction,
             state=r.state, approve=r.approve, revise=r.revise, cancel=r.cancel, resume=r.resume,
             rematerialise=r.rematerialise, regenerate_document=r.regenerate_document,
             regenerate_section=r.regenerate_section, resolve_conflict=r.resolve_conflict,
@@ -129,6 +134,26 @@ def test_w1_idempotency_key_is_required(h: Harness) -> None:
     r = h.post("/api/v1/generations", W1)
     assert r.status_code == 400 and r.json()["errorCode"] == "VALIDATION_FAILED"
     assert h.rig.world.runs == {}
+
+
+def test_w1_recipients_over_the_cap_are_a_422_and_nothing_is_written(h: Harness) -> None:
+    """F3: the cap is a setting (default 50); above it, ``422 RECIPIENTS_OVER_CAP``, no row."""
+    names = [{"kind": "user", "id": f"u-{i}"} for i in range(51)]
+    r = h.post("/api/v1/generations", {**W1, "recipients": names}, {**HEADERS, **KEY})
+    problem(r, 422, "RECIPIENTS_OVER_CAP")
+    assert h.rig.world.runs == {} and h.rig.workflows.starts == []
+    at_cap = h.post(
+        "/api/v1/generations",
+        {**W1, "recipients": names[:50]},
+        {**HEADERS, "Idempotency-Key": "k-cap"},
+    )
+    assert at_cap.status_code == 202  # exactly the cap is allowed
+    over = {"tender_id": str(TENDER), "schema_ref": SCHEMA.ref, "recipients": names}
+    problem(
+        h.post("/api/v1/extractions/async", over, {**HEADERS, "Idempotency-Key": "k-w6"}),
+        422,
+        "RECIPIENTS_OVER_CAP",
+    )
 
 
 def test_w1_recipient_kind_is_user_or_department(h: Harness) -> None:
@@ -249,6 +274,13 @@ def test_w3_w4_gate_routes(h: Harness) -> None:
     stale = h.post(f"{base}/outline/approve", {"outline_version": 1})
     problem(stale, 409, "WORKFLOW_STATE_CONFLICT")
     assert h.post(f"{base}/outline/approve", {}).status_code == 400  # outline_version is required
+    # an outline still being built is "not ready" (GATE_NOT_OPEN), not a stale one
+    _, building, _ = seed_document(
+        h.rig.world, status=RunStatus.OUTLINE_BUILDING, outline_state=OutlineState.BUILDING
+    )
+    nb = f"/api/v1/generations/{building.id}"
+    problem(h.post(f"{nb}/outline/approve", {"outline_version": 1}), 409, "GATE_NOT_OPEN")
+    problem(h.post(f"{nb}/outline", {"outline_version": 1, "sections": []}), 409, "GATE_NOT_OPEN")
     rev = h.post(
         f"{base}/outline", {"outline_version": 2, "sections": [{"ref": "a", "type": "intro"}]}
     )

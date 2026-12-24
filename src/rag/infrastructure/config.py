@@ -194,6 +194,14 @@ class Settings(PlatformSettings):
     be refused."""
     entitlements_timeout_ms: PosInt = 800
     """ENT-I1 client timeout: short, because a run start waits on it (one read, no retry)."""
+    # Most recipients one start call (W-1, W-6, A-5, A-6) may name, 422 above it (Tender's reply of
+    # 9 December 2026, F3). The per-plan values override the default; A-6 takes the plan where
+    # the header is present, else the default. 1000 is the request model's own bound
+    # (domain/workflows/recipient_cap.py).
+    recipient_cap: Annotated[int, Field(ge=1, le=1000)] = 50
+    recipient_cap_starter: Annotated[int, Field(ge=1, le=1000)] | None = None
+    recipient_cap_pro: Annotated[int, Field(ge=1, le=1000)] | None = None
+    recipient_cap_enterprise: Annotated[int, Field(ge=1, le=1000)] | None = None
     # The Model Gateway's wire details live here, not in the code, so a different gateway is a
     # configuration change. The task classes (the seven virtual model names) are the contract and
     # stay constants. Defaults are Agent Router's (it serves rerank as Cohere's v2 API).

@@ -33,6 +33,7 @@ origin          "original" | "regeneration"
 regime, structure (optional, rev 2.178) opaque strings Tender sent on R-3, R-4, W-1 or W-6, kept exactly as sent and never interpreted here (API-4); top-level keys, only when sent, read by the engine as `extras["regime"]` and `extras["structure"]`
 base_version_id (regeneration) , instruction (A-5: the reviewer's own words, <= 8000 chars (rev 2.178, as LLD §5.2); stored only, sent as instruction_ref)
 schema_ref, trigger_document_version_id   (W-6 only)
+document_ids[ uuid ]                      (W-6 only, optional, at most 100; narrows run_extraction to those documents; engine 1.10.0, rev 2.212; a worker on an older pin ignores it)
 recipients[ {kind, id} ]                  // echoed on every event of the run (LD-83, provisional)
 ```
 
@@ -153,6 +154,7 @@ this distribution, `rag.engine`, and the stdlib-only plain types `llm_models.wor
 |---|---|
 | Public API, version `ENGINE_API_VERSION` (semantic) | `src/rag/engine/__init__.py` (`__all__`) |
 | Recorded shape, compared by a contract test here and in `llm-retrieval-generation-workers` (WB-4) | `src/rag/engine/engine_api_v1.json`, regenerated with `python -m rag.engine.snapshot` |
+| Current version | `ENGINE_API_VERSION` is 1.10.0 (rev 2.212): `GenerationWorkflowInput` gains `document_ids`, which `run_extraction` reads. The Worker Pool repins to `engine-v1.10.0` before a W-6 run narrows to the documents the start named |
 | Metrics identity (1.2.0) | The engine's Tier 3 metrics are named `<domain>_<service>_<metric>` from the identity fastapicommon holds when `build_engine` runs, so a worker that initialises `llm-retrieval-generation-workers` first gets `llm_retrieval_generation_workers_*` and may pass `enable_metrics=True`. That flag also enables eventcommon's `platform_*` outbox metrics in the worker | `observability/prefix.py` |
 | Run writes | `begin_stage`, `suspend_for_quota`, `complete_run`, `fail_run`, `run_state` (`runs.py`) |
 | Outline and sections | `save_outline` (gated or not), `begin_section`, `save_section`, `save_section_gap`, `fail_section`, `load_section_text` (`sections.py`) **Engine 1.9.0, rev 2.208: `SectionDraft` takes an optional `citation_map` (`ComposedPrompt.refs`, `c-NN` to chunk id); `save_section` stores it on the version so the verdict, a replay and A-3 can resolve the phase 1 markers. A worker that does not pass it leaves its sections with none (`null`); unreleased until the next `engine-v*` tag.** |

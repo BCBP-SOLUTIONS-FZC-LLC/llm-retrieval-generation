@@ -497,6 +497,7 @@ async def run_extraction(ctx: RunContext) -> ExtractionResult:
             schema_ref=schema_ref,
             scope=_spec(ctx),
             trigger_document_version_id=inp.extras.get("trigger_document_version_id"),
+            document_ids=tuple(UUID(d) for d in inp.document_ids),
             correlation_id=inp.correlation_id,
         )
         outcome = await b.extractor.run_admitted(admitted, cmd, schemas["schema"])

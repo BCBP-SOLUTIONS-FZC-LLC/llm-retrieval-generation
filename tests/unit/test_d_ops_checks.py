@@ -87,9 +87,19 @@ async def test_a_marker_for_a_collection_the_corpus_lacks_is_a_finding() -> None
     assert not r.ok and "does not have" in r.findings[0]
 
 
-async def test_markers_without_an_epoch_are_counted_not_passed_or_failed() -> None:
+async def test_markers_without_an_epoch_leave_the_run_unchecked_so_it_fails_closed() -> None:
     r = await rc.run_checks(FakeSource([], {}, legacy=3), Points(1), Objects(set()))
-    assert r.legacy_markers == 3 and r.purge_epochs_checked == 0 and r.ok
+    assert r.legacy_markers == 3 and r.purge_epochs_checked == 0 and r.findings == []
+    assert not r.ok and "3 purge markers have no epoch" in r.unchecked[0]
+
+
+async def test_no_tenants_leaves_the_run_unchecked_so_it_fails_closed() -> None:
+    class NoTenants(FakeSource):
+        async def tenants(self) -> list[UUID]:
+            return []
+
+    r = await rc.run_checks(NoTenants([]), Points(1), Objects(set()))
+    assert not r.ok and "none found" in r.unchecked[0]
 
 
 async def test_a_generation_with_no_live_points_is_a_finding() -> None:

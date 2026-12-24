@@ -1,5 +1,5 @@
 {
-  "engine_api_version": "1.9.1",
+  "engine_api_version": "1.10.0",
   "engine_types": {
     "Blocks": {
       "admit": "AdmitGeneration",
@@ -219,6 +219,7 @@
       "base_version_id": "str | None",
       "capability": "str",
       "correlation_id": "str",
+      "document_ids": "tuple[str, ...]",
       "domain": "str | None",
       "domain_profile_version": "str",
       "extras": "Mapping[str, str]",

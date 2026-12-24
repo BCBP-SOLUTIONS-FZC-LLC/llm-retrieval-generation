@@ -2260,7 +2260,7 @@
             "items": {
               "$ref": "#/components/schemas/RecipientBody"
             },
-            "maxItems": 50,
+            "maxItems": 1000,
             "title": "Recipients",
             "type": "array"
           }
@@ -2320,7 +2320,7 @@
             "items": {
               "$ref": "#/components/schemas/RecipientBody"
             },
-            "maxItems": 50,
+            "maxItems": 1000,
             "title": "Recipients",
             "type": "array"
           },
@@ -3318,6 +3318,15 @@
       "StartExtractionRequest": {
         "description": "W-6 body: W-1's shape with ``schema_ref`` in place of ``capability``.",
         "properties": {
+          "document_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Document Ids",
+            "type": "array"
+          },
           "domain": {
             "anyOf": [
               {
@@ -3330,11 +3339,24 @@
             ],
             "title": "Domain"
           },
+          "profile_version": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Version"
+          },
           "recipients": {
             "items": {
               "$ref": "#/components/schemas/RecipientBody"
             },
-            "maxItems": 50,
+            "maxItems": 1000,
             "title": "Recipients",
             "type": "array"
           },
@@ -3451,7 +3473,7 @@
             "items": {
               "$ref": "#/components/schemas/RecipientBody"
             },
-            "maxItems": 50,
+            "maxItems": 1000,
             "title": "Recipients",
             "type": "array"
           },
@@ -4652,7 +4674,7 @@
                 }
               }
             },
-            "description": "PACK_INVALID."
+            "description": "PACK_INVALID, RECIPIENTS_OVER_CAP."
           },
           "500": {
             "content": {
@@ -5210,7 +5232,7 @@
                 }
               }
             },
-            "description": "CONTENT_CHECK_FAILED, PACK_INVALID, REQUIRED_INPUT_MISSING."
+            "description": "CONTENT_CHECK_FAILED, PACK_INVALID, RECIPIENTS_OVER_CAP, REQUIRED_INPUT_MISSING."
           },
           "429": {
             "content": {
@@ -6374,7 +6396,7 @@
                 }
               }
             },
-            "description": "PACK_INVALID."
+            "description": "PACK_INVALID, RECIPIENTS_OVER_CAP."
           },
           "500": {
             "content": {
@@ -6509,7 +6531,7 @@
                 }
               }
             },
-            "description": "PACK_INVALID."
+            "description": "PACK_INVALID, RECIPIENTS_OVER_CAP."
           },
           "500": {
             "content": {
@@ -6838,7 +6860,7 @@
                 }
               }
             },
-            "description": "WORKFLOW_STATE_CONFLICT."
+            "description": "GATE_NOT_OPEN, WORKFLOW_STATE_CONFLICT."
           },
           "500": {
             "content": {
@@ -6952,7 +6974,7 @@
                 }
               }
             },
-            "description": "WORKFLOW_STATE_CONFLICT."
+            "description": "GATE_NOT_OPEN, WORKFLOW_STATE_CONFLICT."
           },
           "500": {
             "content": {

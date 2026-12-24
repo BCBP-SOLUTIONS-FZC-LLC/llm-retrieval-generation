@@ -21,6 +21,8 @@ DEDICATED_QUEUE = "dedicated_queue"
 """The stored queue choice: the API's own, read back on a restart, never put on the wire."""
 INSTRUCTION_REF = "instruction_ref"
 """What replaces ``instruction`` on the wire: the run's own id, whose row holds the words."""
+MAX_DOCUMENT_IDS = 100
+"""R-4's own bound on ``document_ids``: W-6 takes the same list."""
 MAX_SCALAR_CHARS = 512
 """No identifier or reference is longer; a longer value is content by another name."""
 
@@ -87,6 +89,8 @@ class WorkflowInput:
     """Further identifiers (``schema_ref`` of W-6). Scalars only."""
     recipients: tuple[tuple[str, str], ...] = ()
     """``(kind, id)`` echoed on every event of the run (LD-83); identifiers only."""
+    document_ids: tuple[UUID, ...] = ()
+    """W-6: the documents an extraction narrows to. Identifiers only; at most 100."""
     dedicated_queue: bool | None = None
     """The queue choice made at start (rule 7 of the reply to Entitlements): API-internal.
 
@@ -104,6 +108,10 @@ class WorkflowInput:
             value = getattr(self, name)
             if value is not None and len(value) > MAX_SCALAR_CHARS:
                 raise InvariantViolation("ASYNC-12", f"{name} is not a short identifier")
+        if len(self.document_ids) > MAX_DOCUMENT_IDS:
+            raise InvariantViolation(
+                "ASYNC-12", "document_ids is longer than a list of identifiers"
+            )
         if self.origin != "original" and self.base_version_id is None:
             raise InvariantViolation("RUN-1", "a regeneration input names its base version")
 
@@ -137,6 +145,8 @@ class WorkflowInput:
             out["instruction"] = self.instruction
         if self.recipients:
             out["recipients"] = [{"kind": k, "id": i} for k, i in self.recipients]
+        if self.document_ids:
+            out["document_ids"] = [str(d) for d in self.document_ids]
         if self.dedicated_queue is not None:
             out[DEDICATED_QUEUE] = self.dedicated_queue
         out.update(self.extras)

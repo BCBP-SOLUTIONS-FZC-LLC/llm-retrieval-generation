@@ -151,8 +151,8 @@ GRANTED = {
     "A-7": (404, "FACT_CONFLICT_NOT_FOUND"),
     "A-9": (200, None),
     "W-2": (200, None),
-    "W-3": (409, "WORKFLOW_STATE_CONFLICT"),
-    "W-4": (409, "WORKFLOW_STATE_CONFLICT"),
+    "W-3": (409, "GATE_NOT_OPEN"),
+    "W-4": (409, "GATE_NOT_OPEN"),
     "W-5": (409, "WORKFLOW_STATE_CONFLICT"),
     "W-7": (409, "WORKFLOW_STATE_CONFLICT"),
 }
